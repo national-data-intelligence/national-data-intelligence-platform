@@ -54,6 +54,7 @@ seeds:
 
 on-run-end:
   - "GRANT USAGE ON SCHEMA bi_mdm TO bi_reader"
+  - "GRANT USAGE ON SCHEMA bi_governance TO bi_reader"
 
 models:
   nhdw_marts:
@@ -145,8 +146,7 @@ models:
       # bi_governance is declared in 3_storage/postgres/init/
       # 07_marts_schemas_extras.sql (cold boot). On a cluster booted before
       # that file knew the schema, dbt creates it as vault_writer and
-      # bi_reader would lack USAGE — grant it here (hooks are additive with
-      # the project-level owner/SELECT hooks) so the governed read path
-      # (Trino/bi_reader) always sees governance marts.
-      +post-hook:
-        - "GRANT USAGE ON SCHEMA {{ this.schema }} TO bi_reader"
+      # bi_reader would lack USAGE. The grant is issued ONCE in on-run-end
+      # (above), like bi_mdm: as a per-model post-hook, the governance tables
+      # built in parallel threads collided on the schema row ("tuple
+      # concurrently updated") and failed the marts run.
