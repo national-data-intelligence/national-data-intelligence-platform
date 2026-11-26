@@ -1,6 +1,7 @@
 /**
  * System Trust · Facility Mapping Coverage (Overview §3, card 2 of 4).
- * answers.md Q3-ov-trust-cards. facility_mapping = locations_resolved_to_mfr/total_source_locations*100.
+ * answers.md Q3-ov-trust-cards. Share of facilities with a DHIS2 org-unit path (the
+ * facility list is built from DHIS2, so this is hierarchy placement, not MFR resolution).
  * DATA CONTRACT (mock: ov-trust-mapping.json) single row:
  *   value:int(%) · suffix:str · note:str(target) · delta_text:str · delta_good:bool · spark:int[]
  * reactsTo: geography · programme · period.
@@ -15,8 +16,8 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No facility mapping coverage for the selected filters.'); return; }
     return statCard(ctx.el, {
-      subtitle: 'Locations resolved to an MFR id',
-      value: `${Number(r.value ?? 0)}${r.suffix ?? ''}`,
+      subtitle: 'Facilities placed in the DHIS2 hierarchy',
+      value: r.value == null ? '-' : `${Number(r.value)}${r.suffix ?? ''}`,
       note: r.note ?? '',
       delta: r.delta_text ?? '',
       deltaGood: r.delta_good !== false,
