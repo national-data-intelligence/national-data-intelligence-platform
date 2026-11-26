@@ -1,5 +1,7 @@
-/** EWARS alarm signal — bi_idsr.mart_ml_disease_input (+ml). Observed vs model
- *  mean, 95% band, alarm threshold + flags, per week for the FOCAL disease.
+/** Alarm signal: bi_idsr.mart_ml_disease_input (+ml). Observed vs model
+ *  mean, 95% range of expected, alarm threshold + flags, per week for the FOCAL disease.
+ *  The threshold and flag are the SCOPE's own (gateway aggregation); the caption
+ *  also names how many woredas the model has in alarm in the latest week.
  *  The fetcher returns all diseases × weeks for the geo scope; the widget picks
  *  the focal disease (the globally-locked disease, else highest current risk). */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
@@ -10,11 +12,13 @@ const MODEL_OPTS = [
   { id: 'ears_c1', label: 'EARS C1 (endemic channel)' },
   { id: 'farrington', label: 'Farrington flexible' },
   { id: 'seasonal_naive', label: 'Seasonal-naive' },
-  { id: 'ewars_csd', label: 'EWARS-CSD (climate-driven)' },
+  // The climate-driven GLM ('ewars_csd' to ewars_lite) is withheld while the
+  // climate feed is empty: it would run on filled-in zeros, so it is not a
+  // climate model yet. Re-add the option when the climate lane lands.
 ];
 
 /** Pick the focal disease's series from the flat rows. */
-function pickSeries(rows: Record<string, any>[], programme: string): { label: string; series: SignalSeries } | null {
+function pickSeries(rows: Record<string, any>[], programme: string): { label: string; series: SignalSeries; woredas: number | null } | null {
   const weekOf = (r: any) => r.iso_week ?? (r.year != null && r.week != null ? `${r.year}W${r.week}` : '');
   const byLabel: Record<string, any[]> = {};
   rows.forEach(r => { const l = String(r.disease_label ?? DISEASE_NAME[r.disease_code] ?? r.disease_code ?? '-'); (byLabel[l] ||= []).push(r); });
@@ -38,7 +42,9 @@ function pickSeries(rows: Record<string, any>[], programme: string): { label: st
     threshold: rs.map(r => num(r.alarm_threshold)),
     alarm: rs.map(r => (r.alarm_flag != null ? !!+r.alarm_flag : +(r.alarm_prob ?? 0) >= 0.5)),
   };
-  return { label, series };
+  const last = rs[rs.length - 1];
+  const woredas = last?.woredas_in_alarm == null ? null : Number(last.woredas_in_alarm);
+  return { label, series, woredas };
 }
 
 const def: WidgetDef = {
@@ -54,7 +60,7 @@ const def: WidgetDef = {
         <select class="dz-sig-model">${MODEL_OPTS.map(m => `<option value="${m.id}">${m.label}</option>`).join('')}</select>
         <span class="lc-spacer"></span>
         <span class="lc-toggle active" data-tog="alarms"><svg class="ico ico-sm"><use href="#i-alert"/></svg> Mark alarms</span>
-        <span class="lc-toggle active" data-tog="ci">95% CI band</span>
+        <span class="lc-toggle active" data-tog="ci">95% range</span>
       </div>
       <div class="dz-sig-mount"></div>
       <div class="dz-sig-cap text-xs muted mt-sm"></div>`;
@@ -76,7 +82,8 @@ const def: WidgetDef = {
           lwr: s.lwr.slice(-N), upr: s.upr.slice(-N), threshold: s.threshold.slice(-N), alarm: s.alarm.slice(-N),
         };
         chartCleanup = timeSeriesBand(mount, sliced, ctx.theme, { showCI, showAlarms });
-        cap.innerHTML = `Focal disease: <strong>${picked.label}</strong>`;
+        cap.innerHTML = `Focal disease: <strong>${picked.label}</strong>`
+          + (picked.woredas == null ? '' : `. Woredas in alarm, latest week: <strong>${picked.woredas}</strong>`);
       } catch {
         // Never leave the "Loading…" placeholder stuck if pickSeries/chart render throws.
         mount.innerHTML = '<div class="widget-empty">Could not load the alarm signal. Please try again.</div>';
