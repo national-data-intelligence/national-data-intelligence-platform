@@ -55,7 +55,7 @@ const def: WidgetDef = {
         label: 'Commodities at stockout risk',
         value: String(atRisk),
         status: atRisk > 0 ? 'alert' : 'good',
-        foot: `within ${HORIZON_DAYS} days · ${MODEL} @champion`,
+        foot: `national forecast, within ${HORIZON_DAYS} days`,
       },
       {
         icon: 'i-package',

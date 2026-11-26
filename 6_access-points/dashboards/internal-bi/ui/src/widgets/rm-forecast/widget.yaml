@@ -1,5 +1,5 @@
 id: rm-forecast
-title: Days to Stockout Timeline
+title: Days to Stockout by Warehouse
 kind: chart
 requires:
   subject: PRD

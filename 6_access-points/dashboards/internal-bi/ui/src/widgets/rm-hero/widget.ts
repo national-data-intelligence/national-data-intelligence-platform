@@ -13,6 +13,7 @@
  * reactsTo: geography · period · commodity.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
+import { monthLabel } from '../_shared/reference';
 
 const def: WidgetDef = {
   id: 'rm-hero',
@@ -39,19 +40,31 @@ const def: WidgetDef = {
         <div style="font-size:.72rem;color:${t.ink[3]}">${sub}</div>
       </div>`;
 
+    // The big number is NATIONAL (commodities whose national average months of
+    // stock is under 3); the region-pair chip carries the regional picture so a
+    // national 0 is never read as "no stockouts anywhere". Unmeasured tiles
+    // print "-", never 0.
+    const n = (v: any) => (v == null ? '-' : Number(v).toLocaleString());
+    const month = r.data_month ? monthLabel(r.data_month) : '';
+    const pairs = r.commodity_region_pairs == null ? null : Number(r.commodity_region_pairs);
+    const total = r.total_region_pairs == null ? null : Number(r.total_region_pairs);
+    const pill = (col: string, text: string) => `<span style="display:inline-flex;align-items:center;gap:.3rem;padding:.15rem .5rem;border-radius:999px;background:${tint(col, 0.10)};color:${col};font-size:.7rem;font-weight:700">
+            <span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor"></span>${text}</span>`;
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
         <div style="${CARD};grid-column:1 / -1">
           <div style="display:flex;align-items:center;gap:.55rem">${chip('i-package', t.status.watch)}${label('Commodities at risk of stockout')}</div>
           <div style="display:flex;align-items:baseline;gap:.55rem;margin-top:.1rem">
-            <div style="font-size:2.2rem;font-weight:800;letter-spacing:-.03em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${Number(r.commodities_at_risk ?? 0)}</div>
-            <div style="font-size:.72rem;color:${t.ink[3]}">of ${Number(r.commodity_region_pairs ?? 0)} commodity-region pairs</div>
+            <div style="font-size:2.2rem;font-weight:800;letter-spacing:-.03em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${n(r.commodities_at_risk)}</div>
+            <div style="font-size:.72rem;color:${t.ink[3]}">under 3 months of stock, national average${month ? `, ${month}` : ''}</div>
           </div>
-          <span style="display:inline-flex;align-items:center;gap:.3rem;align-self:flex-start;padding:.15rem .5rem;border-radius:999px;background:${tint(t.status.alert, 0.10)};color:${t.status.alert};font-size:.7rem;font-weight:700;margin-top:.25rem">
-            <span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor"></span>${Number(r.already_stockout ?? 0)} already in stockout</span>
+          <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.25rem">
+            ${pill(t.status.alert, `${n(r.already_stockout)} stocked out nationally`)}
+            ${pairs == null ? '' : pill(t.status.watch, `${pairs.toLocaleString()}${total == null ? '' : ` of ${total.toLocaleString()}`} region-commodity pairs under 3 months`)}
+          </div>
         </div>
-        ${stat('i-users', t.status.info, 'Services exposed', Number(r.services_exposed ?? 0).toLocaleString(), 'behind at-risk commodities')}
-        ${stat('i-alert', t.status.alert, 'Est. service disruption', Number(r.estimated_service_disruption ?? 0).toLocaleString(), 'estimated missed services')}
+        ${stat('i-users', t.status.info, 'Services exposed', n(r.services_exposed), 'behind at-risk commodities')}
+        ${stat('i-alert', t.status.alert, 'Est. service disruption', n(r.estimated_service_disruption), 'estimated missed services')}
       </div>`;
     return () => { /* pure DOM */ };
   },
