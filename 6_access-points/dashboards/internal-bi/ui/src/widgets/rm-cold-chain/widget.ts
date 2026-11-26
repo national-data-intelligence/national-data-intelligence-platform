@@ -35,7 +35,7 @@ const def: WidgetDef = {
       { v: r.temperature_excursions, icon: 'i-thermo', col: t.status.watch, label: 'Temperature excursions', sub: month ? `${month}, national` : 'latest month, national' },
       { v: r.prev_excursions, icon: 'i-thermo', col: t.navy['600'], label: 'Excursions, previous month', sub: prev ? `${prev}, national` : 'previous month' },
       { v: r.aefi_serious, icon: 'i-syringe', col: t.status.alert, label: 'Serious AEFI reports', sub: 'same month, not linked to batches' },
-      { v: r.aefi_mild, icon: 'i-users', col: t.status.info, label: 'Mild AEFI reports', sub: 'same month, not linked to batches' },
+      { v: r.aefi_mild, icon: 'i-users', col: t.status.info, label: 'Mild AEFI reports', sub: month ? `${month}, national` : 'same month' },
     ];
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:1rem;height:100%">

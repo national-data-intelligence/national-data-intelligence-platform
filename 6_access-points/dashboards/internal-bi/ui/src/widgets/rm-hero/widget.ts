@@ -59,8 +59,8 @@ const def: WidgetDef = {
             <div style="font-size:.72rem;color:${t.ink[3]}">under 3 months of stock, national average${month ? `, ${month}` : ''}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.25rem">
-            ${pill(t.status.alert, `${n(r.already_stockout)} stocked out nationally`)}
-            ${pairs == null ? '' : pill(t.status.watch, `${pairs.toLocaleString()}${total == null ? '' : ` of ${total.toLocaleString()}`} region-commodity pairs under 3 months`)}
+            ${r.already_stockout == null ? '' : pill(t.status.alert, `${n(r.already_stockout)} stocked out nationally`)}
+            ${pairs == null ? '' : pill(t.status.watch, `${pairs.toLocaleString()}${total == null ? '' : ` of ${total.toLocaleString()}`} regional pairs under 3 months`)}
           </div>
         </div>
         ${stat('i-users', t.status.info, 'Services exposed', n(r.services_exposed), 'behind at-risk commodities')}

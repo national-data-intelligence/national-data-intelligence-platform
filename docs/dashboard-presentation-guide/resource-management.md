@@ -254,8 +254,8 @@ to the Stockout Forecast section ("Risk ahead").*
 
 ### Widget: Days to Stockout by Warehouse (`rm-forecast`)
 
-*Now in the Stockout Forecast section (eyebrow "Risk ahead · ML model
-stockout_forecast"), full width under the model tile.*
+*Now in the Stockout Forecast section (eyebrow "Risk ahead"), full width under the
+model tile. It is a burn-rate calculation, not the model.*
 
 - **Data source.** `bi_supply.mart_supply_stockout_forecast` (hub × commodity), hub
   name from `nhdw_vault_business.v_sat_hcmis_environment_current` (the same lookup

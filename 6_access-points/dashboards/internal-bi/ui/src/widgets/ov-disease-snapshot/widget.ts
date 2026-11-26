@@ -51,7 +51,7 @@ const def: WidgetDef = {
     return statCard(ctx.el, {
       subtitle: asOf ? `New cases, week of ${asOf}` : 'New cases, latest reported week',
       value: r.new_cases == null ? '-' : Number(r.new_cases).toLocaleString(),
-      note: `${alertCount} disease${alertCount === 1 ? '' : 's'} in alarm, top 3 by alarm score`,
+      note: r.alert_count == null ? '' : `${alertCount} disease${alertCount === 1 ? '' : 's'} in alarm, top 3 by alarm score`,
       body: list,
     }, t);
   },
