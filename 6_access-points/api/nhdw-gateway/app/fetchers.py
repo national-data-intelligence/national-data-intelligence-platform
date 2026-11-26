@@ -758,13 +758,17 @@ FETCHERS: dict[str, Fetcher] = {
             # rp inherits b's row filters (incl. the programme cap) via the
             # commodity subselect — a raw WHERE on region_stock would leak
             # out-of-scope pairs to programme-scoped users.
-            f"rp AS (SELECT count(*) FILTER (WHERE mos < 3) AS pairs FROM bi_supply.mart_supply_region_stock s "
+            # pairs = region-commodity pairs under 3 months; total_pairs = every
+            # pair in the latest month (the card's "of N" denominator).
+            f"rp AS (SELECT count(*) FILTER (WHERE mos < 3) AS pairs, count(*) AS total FROM bi_supply.mart_supply_region_stock s "
             f"WHERE s.month_id = (SELECT m FROM mx) "
             f"AND s.commodity_name IN (SELECT DISTINCT commodity_name FROM b)) "
             f"SELECT CAST(nat.at_risk AS bigint) AS commodities_at_risk, CAST(rp.pairs AS bigint) AS commodity_region_pairs, "
             f"CAST(nat.stockout AS bigint) AS already_stockout, CAST(NULL AS double) AS value_at_risk_etb, "
             f"CAST(NULL AS bigint) AS services_exposed, CAST(NULL AS double) AS estimated_service_disruption, "
-            f"CAST(nat.stockout AS bigint) AS urgent_items FROM nat CROSS JOIN rp")),
+            f"CAST(nat.stockout AS bigint) AS urgent_items, "
+            f"CAST(rp.total AS bigint) AS total_region_pairs, (SELECT m FROM mx) AS data_month "
+            f"FROM nat CROSS JOIN rp")),
     # rm-statboard: commodity-status metric strip (kind,label,value,unit,target,
     # delta_text,delta_good,spark). target/delta/spark honest-null (no targets/prior).
     # period HIDDEN: latest-month commodity-status strip (current state — a
@@ -792,14 +796,20 @@ FETCHERS: dict[str, Fetcher] = {
     # a single-as_of forward-looking snapshot — a history window can't change
     # "current forecast", so binding as_of made every window identical (harness
     # lie). The widget hides honestly when period is narrowed.
+    # The mart is hub x commodity, so the same commodity can appear once per
+    # warehouse: hub carries the warehouse name (the same vault lookup
+    # mart_supply_stockout_events uses for hub_name) and as_of the stock date.
     "rm-forecast": Fetcher(
         schema="bi_supply", table="mart_supply_stockout_forecast",
         subject="PRD", data_class="DC.STK", geo_col=None,
         commodity_col="commodity_name",
         sql=lambda t, w: (
-            f"SELECT commodity_name AS commodity, CAST(projected_days_remaining AS bigint) AS days_left, "
-            f"0 AS floor_days, 90 AS horizon_days FROM {t}{w} "
-            f"ORDER BY projected_days_remaining, commodity_name LIMIT 12")),
+            f"WITH f AS (SELECT * FROM {t}{w}) "
+            f"SELECT f.commodity_name AS commodity, CAST(f.projected_days_remaining AS bigint) AS days_left, "
+            f"0 AS floor_days, 90 AS horizon_days, e.name AS hub, f.as_of "
+            f"FROM f LEFT JOIN nhdw_vault_business.v_sat_hcmis_environment_current e "
+            f"ON e.hk_hcmis_environment = f.hk_hcmis_environment "
+            f"ORDER BY f.projected_days_remaining, f.commodity_name, e.name LIMIT 12")),
     # rm-wastage (friend contract: commodity, wastage_score, use_band). Score =
     # % of received units wasted; band from the score.
     "rm-wastage": Fetcher(
@@ -981,10 +991,19 @@ FETCHERS["rm-cold-chain"] = Fetcher(
     schema="bi_hmis", table="mart_epi_cold_chain_safety",
     subject="PRG", data_class="DC.CAT",
     sql=lambda t, w: (
-        f"WITH b AS (SELECT * FROM {t}{w}), mx AS (SELECT max(month_id) AS m FROM b) "
+        # Contract columns kept (affected_batches / recipients_exposed / batch_notes
+        # stay NULL: no batch-level feed). Added: the month, the previous month's
+        # excursions and the AEFI split, all straight from the mart. AEFI counts
+        # are reported in the same month, not linked to batches or excursions.
+        f"WITH b AS (SELECT * FROM {t}{w}), mx AS (SELECT max(month_id) AS m FROM b), "
+        f"pv AS (SELECT max(month_id) AS m FROM b WHERE month_id < (SELECT m FROM mx)) "
         f"SELECT CAST(b.excursions AS bigint) AS temperature_excursions, CAST(NULL AS bigint) AS affected_batches, "
         f"CAST(NULL AS bigint) AS recipients_exposed, CAST(b.aefi_total AS bigint) AS linked_aefi_events, "
-        f"CAST(NULL AS varchar) AS batch_notes FROM b CROSS JOIN mx WHERE b.month_id = mx.m"))
+        f"CAST(NULL AS varchar) AS batch_notes, b.month_id, "
+        f"CAST(b.aefi_serious AS bigint) AS aefi_serious, CAST(b.aefi_mild AS bigint) AS aefi_mild, "
+        f"(SELECT m FROM pv) AS prev_month_id, "
+        f"(SELECT CAST(p.excursions AS bigint) FROM b p WHERE p.month_id = (SELECT m FROM pv)) AS prev_excursions "
+        f"FROM b CROSS JOIN mx WHERE b.month_id = mx.m"))
 
 
 # ── Region-grained supply (HCMIS EPSS hub → region_id) ─────────────────────
@@ -1009,8 +1028,13 @@ FETCHERS["rm-events"] = Fetcher(
     commodity_col="commodity_name",
     period_col="episode_start_month", period_kind="month",   # episodes STARTING in window
     sql=lambda t, w: (
+        # severity = how long the warehouse was empty: 3+ months Critical, 2 High,
+        # 1 Moderate (the mart's alert/watch/critical names read the wrong way
+        # round next to their colours).
         f"SELECT region_id, commodity_name, episode_start_month, "
-        f"months_out, days_out, severity, status "
+        f"months_out, days_out, "
+        f"CASE WHEN months_out >= 3 THEN 'Critical' WHEN months_out = 2 THEN 'High' ELSE 'Moderate' END AS severity, "
+        f"status, hub_name "
         f"FROM {t}{w} ORDER BY episode_start_month DESC, region_id, commodity_name, episode_id LIMIT 50"))
 
 
