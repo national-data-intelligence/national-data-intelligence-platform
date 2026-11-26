@@ -319,9 +319,15 @@ def _dz_region_map_sql(t: str, w: str, p: dict) -> str:
         f"rdy AS (SELECT region_id, CAST(round(100.0 * count_if(mos >= 1) "
         f"/ NULLIF(count(*), 0), 1) AS double) AS readiness_pct "
         f"FROM bi_supply.mart_supply_region_stock GROUP BY region_id), "
-        # burden = 12-week cases per 100k, population from bi_facility.mart_health_workforce.
-        f"pop AS (SELECT region_id, sum(population) AS pop "
-        f"FROM bi_facility.mart_health_workforce GROUP BY region_id), "
+        # burden = 12-week cases per 100k over the population of the woredas that
+        # REPORT into the IDSR feed (the same woredas whose cases are summed), not
+        # the whole region: the feed is a sample of 1 to 6 woredas per region, and
+        # a whole-region denominator diluted every region except Dire Dawa.
+        # Woreda population from bi_idsr.mart_ml_disease_input, as the woreda shape.
+        f"pop AS (SELECT region_id, sum(p) AS pop FROM ("
+        f"SELECT region_id, woreda_uid, max(population) AS p FROM bi_idsr.mart_ml_disease_input "
+        f"WHERE population IS NOT NULL AND woreda_uid IN (SELECT woreda_uid FROM scope) "
+        f"GROUP BY 1, 2) GROUP BY 1), "
         f"inc AS (SELECT b.region_id, CAST(round(1e5 * sum(b.new_cases) "
         f"/ NULLIF(max(pop.pop), 0), 1) AS double) AS burden_incidence_100k "
         f"FROM b JOIN pop ON pop.region_id = b.region_id "
@@ -433,11 +439,16 @@ FETCHERS: dict[str, Fetcher] = {
             f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1), "
             f"top AS (SELECT n.woreda_name, tw.ap FROM tw JOIN names n ON n.woreda_uid = tw.district "
             f"ORDER BY tw.ap DESC NULLS LAST, tw.district LIMIT 1), "
-            f"ob AS (SELECT count(*) AS active FROM bi_idsr.mart_idsr_outbreaks WHERE status = 'active') "
+            # the outbreak count follows the same scope as the other tiles: only
+            # episodes in the regions and diseases present in the scoped weekly rows.
+            f"ob AS (SELECT count(*) AS active FROM bi_idsr.mart_idsr_outbreaks o "
+            f"WHERE o.status = 'active' "
+            f"AND o.region_id IN (SELECT DISTINCT region_id FROM b) "
+            f"AND o.disease_code IN (SELECT DISTINCT disease_code FROM b)) "
             f"SELECT tile, value, unit, subtitle, delta_text, delta_direction, "
             f"footnote_label, footnote_value, icon FROM ("
             f"SELECT 1 AS ord, 'Active Outbreaks' AS tile, CAST((SELECT active FROM ob) AS varchar) AS value, "
-            f"'count' AS unit, 'Currently active' AS subtitle, CAST(NULL AS varchar) AS delta_text, "
+            f"'count' AS unit, 'Regional episodes, platform rule' AS subtitle, CAST(NULL AS varchar) AS delta_text, "
             f"CAST(NULL AS varchar) AS delta_direction, 'Reporting completeness' AS footnote_label, "
             f"CAST(round(100.0 * (SELECT obs FROM rep) / (SELECT exp FROM rep)) AS varchar) || '%' AS footnote_value, "
             f"'triangle-alert' AS icon "
@@ -450,7 +461,7 @@ FETCHERS: dict[str, Fetcher] = {
             f"UNION ALL SELECT 3, 'Case Fatality · 30D', CAST(round(100.0 * (SELECT deaths_28 FROM cw) / nullif((SELECT cases_28 FROM cw), 0), 1) AS varchar), 'percent', "
             f"'Last 4 weeks', CAST(NULL AS varchar), 'alert', 'Death reporting completeness', CAST(NULL AS varchar), 'shield' "
             f"UNION ALL SELECT 4, 'Highest-Risk Woreda', COALESCE((SELECT woreda_name FROM top), '—'), 'text', "
-            f"'P(alarm) ' || CAST(round(100 * COALESCE((SELECT ap FROM top), 0)) AS varchar) || '%', "
+            f"'Alarm score ' || CAST(round(100 * COALESCE((SELECT ap FROM top), 0)) AS varchar) || '%, model', "
             f"CAST(NULL AS varchar), 'alert', 'Woreda reliability', CAST(NULL AS varchar), 'triangle-alert' "
             # tiles 5+6 (friend's 6-tile design): both REAL — completeness from the
             # observed vs expected woreda-weeks; alarm coverage = share of in-scope
@@ -467,8 +478,16 @@ FETCHERS: dict[str, Fetcher] = {
             f") AS x ORDER BY ord")),
     # Alarm Signal (flagship): observed line + model mean/95% CI band +
     # alarm threshold + alarm flags, per disease × week over the run window.
-    # Woreda-grain forecasts are summed to the disease × week grain; alarm
-    # prob/flag take the max (any woreda in alarm ⇒ the week is flagged).
+    # Woreda-grain forecasts are aggregated to the disease × week grain of the
+    # scope. Means add; spreads do NOT (standard deviations are not additive),
+    # so the band and the threshold are rebuilt from the summed mean plus the
+    # root-sum-square of each woreda's distance above (or below) its own mean:
+    #   threshold = sum(mean) + sqrt(sum((threshold_i - mean_i)^2))
+    # which equals sum(mean) + k * sqrt(sum(sd_i^2)) for a mean + k*sd rule
+    # (independent woredas). Summing woreda thresholds overstated the scope's
+    # threshold. alarm_flag is then the SCOPE's own test (observed above that
+    # threshold), not "any woreda in alarm"; woredas_in_alarm carries the
+    # woreda count separately so a single-woreda alarm is still visible.
     "dz-signal-chart": Fetcher(
         schema="bi_idsr", table="mart_ml_disease_input",
         subject="PRG", data_class="DC.PRO",
@@ -483,19 +502,26 @@ FETCHERS: dict[str, Fetcher] = {
             f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
             f"ml AS ({_ml_latest_run(p['model'])}), "
             f"pred AS (SELECT m.disease, m.year, m.week, "
-            f"sum(m.pred_cases_mean) AS pred_mean, sum(m.pred_cases_lwr95) AS pred_lwr, "
-            f"sum(m.pred_cases_upr95) AS pred_upr, sum(m.endemic_mean) AS endemic, "
-            f"sum(m.alarm_threshold) AS threshold, max(m.alarm_prob) AS alarm_prob, "
-            f"max(m.alarm_flag) AS alarm_flag "
+            f"sum(m.pred_cases_mean) AS pred_mean, "
+            f"sqrt(sum(power(m.pred_cases_mean - m.pred_cases_lwr95, 2))) AS lwr_dev, "
+            f"sqrt(sum(power(m.pred_cases_upr95 - m.pred_cases_mean, 2))) AS upr_dev, "
+            f"sum(m.endemic_mean) AS endemic, "
+            f"sqrt(sum(power(m.alarm_threshold - m.endemic_mean, 2))) AS thr_dev, "
+            f"max(m.alarm_prob) AS alarm_prob, "
+            f"CAST(sum(COALESCE(m.alarm_flag, 0)) AS bigint) AS woredas_in_alarm "
             f"FROM ml m JOIN scope s ON s.woreda_uid = m.district AND s.disease_code = m.disease "
             f"GROUP BY 1, 2, 3) "
             f"SELECT COALESCE(o.disease_code, pr.disease) AS disease_code, o.disease_label, "
             f"COALESCE(o.year, pr.year) AS year, COALESCE(o.week, pr.week) AS week, "
             f"format('%d-W%02d', COALESCE(o.year, pr.year), COALESCE(o.week, pr.week)) AS iso_week, "
             f"o.observed, round(pr.pred_mean, 1) AS pred_cases_mean, "
-            f"round(pr.pred_lwr, 1) AS pred_cases_lwr95, round(pr.pred_upr, 1) AS pred_cases_upr95, "
-            f"round(pr.endemic, 1) AS endemic_mean, round(pr.threshold, 1) AS alarm_threshold, "
-            f"round(pr.alarm_prob, 3) AS alarm_prob, pr.alarm_flag "
+            f"round(greatest(pr.pred_mean - pr.lwr_dev, 0), 1) AS pred_cases_lwr95, "
+            f"round(pr.pred_mean + pr.upr_dev, 1) AS pred_cases_upr95, "
+            f"round(pr.endemic, 1) AS endemic_mean, round(pr.endemic + pr.thr_dev, 1) AS alarm_threshold, "
+            f"round(pr.alarm_prob, 3) AS alarm_prob, "
+            f"CASE WHEN o.observed IS NULL OR pr.thr_dev IS NULL THEN NULL "
+            f"WHEN o.observed > pr.endemic + pr.thr_dev THEN 1 ELSE 0 END AS alarm_flag, "
+            f"pr.woredas_in_alarm "
             f"FROM obs o FULL JOIN pred pr ON pr.disease = o.disease_code "
             f"AND pr.year = o.year AND pr.week = o.week "
             f"ORDER BY 1, 3, 4")),
@@ -566,7 +592,7 @@ FETCHERS: dict[str, Fetcher] = {
             f"recent.woreda, recent.region, recent.cases_12w, "
             f"CAST(round(1e5 * recent.cases_12w / NULLIF(pop.pop, 0), 1) AS double) AS incidence_100k, "
             f"round(100.0 * recent.deaths_12w / NULLIF(recent.cases_12w, 0), 2) AS cfr_pct, "
-            f"round(pr.p_alarm, 3) AS p_alarm, "
+            f"CAST(round(100 * pr.p_alarm) AS integer) AS p_alarm, "
             f"rdy.readiness, rel.reliability "
             f"FROM recent LEFT JOIN pr ON pr.district = recent.woreda_uid "
             f"LEFT JOIN pop ON pop.woreda_uid = recent.woreda_uid "
@@ -610,13 +636,24 @@ FETCHERS: dict[str, Fetcher] = {
         schema="bi_idsr", table="mart_idsr_outbreaks",
         subject="PRG", data_class="DC.PRO", geo_col="region_id",
         period_col="declared_date",   # period = outbreaks DECLARED in the window
+        # new_7d = the region x disease cases in the newest reported week, for
+        # ACTIVE episodes only (a contained episode has no current week: NULL).
+        # Active episodes sort first so the roster opens on what is live.
         sql=lambda t, w: (
-            f"SELECT outbreak_id AS id, disease_label AS disease, region_id AS region, "
-            f"CAST(NULL AS varchar) AS woreda, declared_date AS declared, "
-            f"CAST(weeks_active * 7 AS bigint) AS days, CAST(cases_total AS bigint) AS total, "
-            f"CAST(NULL AS bigint) AS new_7d, round(cfr_pct, 1) AS cfr_pct, status, "
+            f"WITH o AS (SELECT * FROM {t}{w}), "
+            f"mx AS (SELECT max(week_start) AS m FROM bi_idsr.mart_idsr_disease_weekly), "
+            f"lw AS (SELECT d.region_id, d.disease_code, sum(d.new_cases) AS c "
+            f"FROM bi_idsr.mart_idsr_disease_weekly d CROSS JOIN mx "
+            f"WHERE d.week_start = mx.m GROUP BY 1, 2) "
+            f"SELECT o.outbreak_id AS id, o.disease_label AS disease, o.region_id AS region, "
+            f"CAST(NULL AS varchar) AS woreda, o.declared_date AS declared, "
+            f"CAST(o.weeks_active * 7 AS bigint) AS days, CAST(o.cases_total AS bigint) AS total, "
+            f"CAST(CASE WHEN o.status = 'active' THEN COALESCE(lw.c, 0) END AS bigint) AS new_7d, "
+            f"round(o.cfr_pct, 1) AS cfr_pct, o.status, "
             f"CAST(NULL AS varchar) AS rrt, CAST(NULL AS varchar) AS readiness "
-            f"FROM {t}{w} ORDER BY declared_date DESC, outbreak_id LIMIT 100")),
+            f"FROM o LEFT JOIN lw ON lw.region_id = o.region_id AND lw.disease_code = o.disease_code "
+            f"ORDER BY CASE WHEN o.status = 'active' THEN 0 ELSE 1 END, o.declared_date DESC, o.outbreak_id "
+            f"LIMIT 100")),
 
     # ── internal-bi · service — bi_hmis / bi_service ─────────────────────────
     # Clinical-guideline compliance (friend contract: kind, month, programme,
