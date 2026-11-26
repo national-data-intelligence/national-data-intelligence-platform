@@ -21,14 +21,14 @@ const def: WidgetDef = {
     // One bar per WAREHOUSE stock (hub x commodity): the same commodity can
     // appear once per hub, so each bar names its hub.
     const hubShort = (h: any) => String(h ?? '').replace(/^EPSS\s+/i, '').replace(/\s+Hub$/i, '');
-    const data = rows.map(r => ({
+    const data = rows.filter(r => r.days_left != null).map(r => ({
       name: r.hub ? `${String(r.commodity ?? '-')}, ${hubShort(r.hub)} hub` : String(r.commodity ?? '-'),
       value: Number(r.days_left ?? 0),
     })).sort((a, b) => a.value - b.value).slice(0, 12);
     const horizon = Number(rows[0]?.horizon_days ?? 30);
     const asOf = asOfLabel(rows[0]?.as_of);
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">The ${data.length} warehouse stocks with the fewest days of cover left: stock on hand divided by average monthly use.</p>
+      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">The ${data.length} warehouse stocks with the fewest days of cover left.</p>
       <div class="rm-fc-mount"></div>
       <div style="font-size:.7rem;color:${t.ink[4]};margin-top:.35rem">${asOf ? `Stock as of ${asOf}, ` : ''}${horizon}-day horizon</div>`;
     const mount = ctx.el.querySelector('.rm-fc-mount') as HTMLElement;

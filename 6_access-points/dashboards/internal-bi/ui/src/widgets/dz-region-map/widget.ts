@@ -137,7 +137,7 @@ const def: WidgetDef = {
         .dzm-mapwrap{position:relative;flex:1;min-width:0;align-self:stretch;min-height:440px;border-radius:16px;overflow:hidden;background:${t.paper};box-shadow:0 2px 10px rgba(15,23,42,.07),0 0 0 1px rgba(15,23,42,.04)}
         .dz-map-mount{width:100%;height:100%;min-height:440px}
         /* vertical metric legend in its own column beside the map, so it never covers a region */
-        .dzm-maplegend{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:.34rem;padding:.46rem .4rem .4rem;border-radius:11px;background:rgba(255,255,255,.7);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 1px 5px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.05)}
+        .dzm-maplegend{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:.34rem;padding:.46rem .4rem .4rem;border-radius:11px;}
         .dzm-maplegend-cap{font-size:.55rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[2]};max-width:5.4rem;text-align:center;line-height:1.1}
         .dzm-maplegend-scale{display:flex;flex-direction:column;align-items:center;gap:.26rem}
         .dzm-maplegend-bar{width:10px;height:104px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(15,23,42,.1)}
@@ -212,8 +212,8 @@ const def: WidgetDef = {
               </div>
               <div class="dzm-stats">
                 <div class="dzm-stat" title="${ALARM_SCORE_TIP}"><div class="k">Alarm score</div><div class="v dzm-s-alarm">-</div></div>
-                <div class="dzm-stat"><div class="k">Cases 7d</div><div class="v dzm-s-cases">—</div></div>
-                <div class="dzm-stat"><div class="k">CFR</div><div class="v dzm-s-cfr">—</div></div>
+                <div class="dzm-stat"><div class="k">Cases 7d</div><div class="v dzm-s-cases">-</div></div>
+                <div class="dzm-stat"><div class="k">CFR</div><div class="v dzm-s-cfr">-</div></div>
               </div>
               <div class="dzm-spark"><div class="dzm-spark-svg"></div><div class="dzm-spark-cap"></div></div>
             </div>
