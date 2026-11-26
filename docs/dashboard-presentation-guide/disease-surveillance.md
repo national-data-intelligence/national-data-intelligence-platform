@@ -33,7 +33,7 @@ Catalog: `.../catalog/pages/internal-bi--disease.yaml` + the five
   forecast model feeds the alarm columns.
 
 Sections, grouped by eyebrow: **Current outbreaks** (Signal Header, Outbreak
-Operations), **Forward-looking** (Anomaly & Trend), **Underlying risk and One
+Operations), **Early warning signals** (Anomaly & Trend), **Underlying risk and One
 Health** (Geographic Risk, Climate Drivers). The page is one scroll; the groups
 are ordered by section `ordering` in the catalog.
 
