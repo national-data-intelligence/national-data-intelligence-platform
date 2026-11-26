@@ -11,7 +11,7 @@ import { useAuth } from '../api/useAuth';
 const PAGE_TITLES: Record<string, string> = {
   overview: 'Overview Dashboard',
   disease:  'Disease Surveillance',
-  resource: 'Resource Management',
+  resource: 'Commodity Management',
   'control-tower': 'Supply Control Tower',
   service:  'Service Performance',
   export:   'Data Export & Query',

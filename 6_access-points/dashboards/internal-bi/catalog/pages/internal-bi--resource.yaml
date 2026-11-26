@@ -1,5 +1,5 @@
 id: internal-bi/resource
-title: Resource Management
+title: Commodity Management
 ordering: 30
 filters:
 - region
@@ -8,7 +8,9 @@ filters:
 - commodity
 sections:
 - internal-bi/resource/stockout-headline
-- internal-bi/resource/stockout-model-kpi
+- internal-bi/resource/stock-distribution
+- internal-bi/resource/act-this-week
 - internal-bi/resource/supply-stress-geography
-- internal-bi/resource/commodity-detail
+- internal-bi/resource/stockout-model-kpi
 - internal-bi/resource/stockout-impact-service
+- internal-bi/resource/commodity-detail

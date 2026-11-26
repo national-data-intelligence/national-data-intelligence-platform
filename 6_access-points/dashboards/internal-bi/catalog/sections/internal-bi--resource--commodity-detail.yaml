@@ -1,7 +1,7 @@
 id: internal-bi/resource/commodity-detail
 page_id: internal-bi/resource
 title: Commodity Detail
-ordering: 30
+ordering: 40
 columns: 12
 dense: true
 widgets:
