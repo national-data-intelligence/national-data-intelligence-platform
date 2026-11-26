@@ -56,10 +56,12 @@ green = good, amber = watch, muted red = alert (reserved), blue = info.
 
 ### Burden incidence per 100k (`burden_incidence_100k` / `incidence_100k`)
 - **Definition.** Disease case burden normalised to population.
-- **Formula.** `1e5 · (12-week cases) ÷ population`. Region version uses the
-  region population (`bi_facility.mart_health_workforce`); woreda version uses the
-  real woreda population (`bi_idsr.mart_ml_disease_input.population`, from DHIS2
-  POP-TOTAL).
+- **Formula.** `1e5 · (12-week cases) ÷ population`. Both versions use woreda
+  population from `bi_idsr.mart_ml_disease_input.population` (DHIS2 POP-TOTAL; demo
+  values are generated). The region version sums the population of the **reporting
+  woredas only**, the same woredas whose cases are counted: the IDSR feed covers 1
+  to 6 woredas per region, and a whole-region denominator diluted every region
+  except Dire Dawa (which then ranked first by artefact).
 - **Unit.** Cases per 100,000 people over 12 weeks. **Window is fixed at 84 days**
   regardless of the period filter size.
 - **Zero-denominator / missing.** `NULLIF(population, 0)` → NULL where no
@@ -67,32 +69,41 @@ green = good, amber = watch, muted red = alert (reserved), blue = info.
 - **Why it matters / example.** Compares regions/woredas fairly by size. "Gambella
   120 /100k vs Oromia 8 /100k" = far higher per-capita burden in Gambella.
 
-### Alarm probability — P(alarm) (`alarm_prob` / `p_alarm`)
-- **Definition.** The forecasting model's estimated probability that a woreda ×
-  disease is in **aberration** this week.
+### Alarm score (`alarm_prob` / `p_alarm`; formerly labelled "P(alarm)")
+- **Definition.** An **anomaly score**, not a probability and not a forecast: how
+  far a woreda × disease's cases in the **latest reported week** sit above the
+  usual level for that week. Shown on the pages as 0 to 100 with a % sign.
+- **Formula (EARS, the default model, `bundle/seed-pack/app/ml/ears/train.py`).**
+  baseline mean and SD of the same ISO week in other years for that woreda and
+  disease (SD floored at the square root of the mean); threshold = mean + 3 SD;
+  score = `clip((observed - mean) ÷ (6 · SD), 0, 1)`. The week is in alarm when the
+  score is 0.5 or more, which is the same as observed at or above the threshold.
+- **Reading it.** 0 = at or below the usual level; 50 = exactly on the alert
+  threshold; 100 = six or more standard deviations above the usual level.
 - **Source.** `ops_ml.ml_predictions.alarm_prob` from the latest **successful**
   run of the selected model (default `ears`; also `outbreak`, `seasonal`,
-  `ewars_lite`). Region/woreda values take the **max** across the relevant grain
-  (any woreda in alarm ⇒ the region-week is flagged).
-- **Unit.** Probability 0–1 (often shown as a %). **Aggregation.** Max within grain
-  for the model's latest ISO week.
-- **Action bands (act-first widget).** `≥0.8` → Immediate, `≥0.5` → This week,
-  else Monitor.
-- **Why it matters / example.** Prioritises attention. "P(alarm) 0.86 for Measles
-  in Woreda X" = high model-estimated aberration risk — investigate.
-- **Limitation.** A probability of aberration, **not** a confirmed outbreak or a
-  case count. Method detail lives in the ML models — **_requires confirmation_**
-  of the exact model math per model id.
+  `ewars_lite`), re-scored nightly by `ml_batch_predict`. Region/woreda values
+  take the **max** across diseases for the model's latest ISO week.
+- **Action bands (Where to Act Now).** score `≥80` Immediate, `≥50` This week,
+  else Monitor. Every woreda in alarm is listed.
+- **Limitation.** Backward-looking: it describes the latest reported week, not
+  next week. It is not a confirmed outbreak. On the current demo data the EARS
+  baseline is thin (often one prior-year value), so treat scores as indicative
+  until the model baseline fix lands.
 
 ### Model band outputs — endemic mean, alarm threshold, 95% CI, alarm flag
 - **Definition.** The signal chart's expected band. `pred_cases_mean` with
   `pred_cases_lwr95`/`pred_cases_upr95` (95% prediction interval), `endemic_mean`
   (baseline expectation), `alarm_threshold` (the level above which a week flags),
-  `alarm_flag` (0/1). Woreda forecasts are **summed** to disease×week; flag/prob
-  take the **max**.
+  `alarm_flag` (0/1). For the scope's chart, woreda means are **summed**; the 95%
+  range and the threshold are rebuilt from that sum plus the root-sum-square of
+  each woreda's spread (`Σmean + sqrt(Σ(threshold - mean)²)`), because standard
+  deviations do not add. `alarm_flag` is the scope's own test (observed above that
+  threshold); the number of woredas in alarm is reported separately in the caption.
 - **Source.** `ml_predictions` via Trino `ops` catalog. **Unit.** Cases (band),
-  0/1 (flag). **Interpretation.** Observed line above the threshold / upper band =
-  aberration.
+  0/1 (flag). **On the chart.** Observed is the dark solid line, Expected the thin
+  solid blue line, the alarm threshold the dashed orange line, and the grey band the
+  95% range of expected (not a range around observed).
 
 ### Alarm coverage
 - **Definition.** Share of in-scope woredas the model actually scored in its latest
@@ -104,8 +115,10 @@ green = good, amber = watch, muted red = alert (reserved), blue = info.
 - **Definition.** Did the expected surveillance reports arrive?
 - **Formula.** `100 · (observed woreda-weeks) ÷ (expected woreda-weeks)`, where
   expected = `distinct woredas × distinct ISO weeks` in scope. The overview tile
-  variant uses `100 · (distinct woredas reporting a given week) ÷ (total known
-  woredas)` per week, with a 6-week sparkline.
+  variant uses `100 · (distinct woredas reporting a given week) ÷ (woredas present
+  anywhere in the IDSR feed)` per week, with a 6-week sparkline. The denominator is
+  the feed's own woredas (44 on the demo data), not every woreda in the country, so
+  a complete seed reads 100%.
 - **Unit.** Percent. **Comparison.** Overview tile: latest week vs prior week (pp).
 - **Colour.** `good/watch` by whether it rose.
 - **Source.** `bi_idsr.mart_idsr_disease_weekly`.
@@ -280,19 +293,36 @@ green = good, amber = watch, muted red = alert (reserved), blue = info.
 ### Wastage score & units (`rm-wastage`, `rm-statboard`)
 - **Definition.** Share of received units wasted. **Formula.** `100 · wastage_units
   ÷ received`, where `wastage_units = expired + damaged`. Bands: `≥10` High, `≥3`
-  Moderate, else Low. Unit: percent. Only commodities with `received>0`. Source
-  `mart_resource_allocation`.
+  Moderate, else Low. Unit: percent of received stock (each treemap box shows it
+  with a % sign). Summed over the selected period; with no period, all months.
+  Only commodities with `received>0`. Source `mart_resource_allocation`.
+- **Wastage bands panel.** Share of the commodities shown in each band (High,
+  Moderate, Low). A use-versus-service-output consistency check is **not**
+  computed yet; the panel used to carry that title and showed 0% for labels the
+  data never sent.
 
 ### Days to stockout (`rm-forecast` `days_left` / `projected_days_remaining`)
-- **Definition.** Projected days until a commodity hits zero. **Formula (mart).**
-  latest on-hand ÷ (12-month AMC per day). Chart floor = 0, horizon = 90 days.
-  Unit: days. A **burn-rate projection**, not a demand model. Source
+- **Definition.** Projected days until a **warehouse stock** (hub × commodity)
+  hits zero. **Formula (mart).** latest on-hand ÷ (12-month AMC per day). Chart
+  floor = 0, horizon = 90 days. Unit: days. A **burn-rate projection**, not a
+  demand model. The card shows the 12 stocks with the fewest days left (a display
+  cap, not a count); each bar names its hub, and a commodity can appear once per
+  hub. Stock as of the mart's `as_of` date. Source
   `bi_supply.mart_supply_stockout_forecast`.
+- **Three "at risk" numbers on the page.** Stockout Headline = commodities whose
+  **national average** months of stock is under 3; Stockout Forecast tile =
+  commodities the `stockout_forecast` model projects under 90 days (national
+  forecast); Days to Stockout = the 12 individual warehouse stocks closest to zero.
+  They use different grains and do not have to agree.
 
 ### Stockout episode metrics (`rm-events`)
 - **Definition.** One row per stockout **episode**: `days_out`, `months_out`,
-  `severity`, `status`, `episode_start_month`. An episode = a run of zero-stock, not
-  one day. Source `bi_supply.mart_supply_stockout_events`.
+  `severity`, `status`, `episode_start_month`, warehouse (`hub_name`). An episode =
+  a run of months in which the hub's stock summed to zero, copied to each region in
+  the hub's catchment. Source `bi_supply.mart_supply_stockout_events`.
+- **Severity.** How long the warehouse was empty: 1 month **Moderate**, 2 months
+  **High**, 3 or more **Critical** (Critical in alert red). Named in the gateway; the
+  mart's own `alert` / `watch` / `critical` labels read the wrong way round.
 
 ### Estimated missed services & service disruption % (`rm-stockout-impact`)
 - **Definition.** The service cost of a stockout, via an explicit commodity→
@@ -320,10 +350,12 @@ green = good, amber = watch, muted red = alert (reserved), blue = info.
   now" line uses.
 
 ### Cold-chain: temperature excursions & AEFI (`rm-cold-chain`)
-- **Definition.** Latest-month national counts: `temperature_excursions` (cold-chain
-  breaches) and `linked_aefi_events` (Adverse Events Following Immunization).
-  Batch-level detail is honest NULL. Source `bi_hmis.mart_epi_cold_chain_safety`.
-  "Linked" = same month, not a proven causal link.
+- **Definition.** Latest-month national counts from monthly facility reporting:
+  temperature excursions this month and the previous month, and serious and mild
+  AEFI reports (Adverse Events Following Immunization). AEFI are counted in the
+  **same month**, not linked to batches or excursions. No batch-level or
+  vaccine-recipient feed exists, so those tiles are not shown. Source
+  `bi_hmis.mart_epi_cold_chain_safety`.
 
 ### Supply availability (consumption-weighted) {#supply-availability-consumption-weighted}
 - **Definition.** Share of **consumption volume** (not commodity count) with ≥3
@@ -338,24 +370,34 @@ green = good, amber = watch, muted red = alert (reserved), blue = info.
 ## D. Data trust & facility base
 
 ### Source completeness & status (`ov-source-pulse`, `mart_data_quality`)
-- **Definition.** Per **source**, did the expected records/reports arrive?
-- **Formula.** `avg(completeness_pct)` with `reports_received`/`reports_expected`;
-  `status` = `≥90` ok, `80–90` watch, `<80` poor (HLR §3.2.4 norms); `no_metric`
-  where no honest completeness signal exists (EWARS/Climate). Per-source derivation:
-  DHIS2 (facilities reporting vs expected), HCMIS (item coverage; SOH≥0 validity),
-  mBrana (facilities logging vs registered base), EthioEMR (encounters), MFR
-  (registry). Source `bi_quality.mart_data_quality`.
+- **Definition.** Per **source**, did the expected records/reports arrive, at the
+  source's **latest period** (MFR has no period: its whole registry snapshot).
+- **Formula.** Pooled: `Σ received ÷ Σ expected` where an expected count exists
+  (DHIS2), else row completeness weighted by records received. The count under the
+  % is the same slice, in the source's own unit (reports, stock events, encounters,
+  registry records, cases, requisitions); no denominator is printed where none
+  exists. `status` = `≥90` ok, `80 to 90` watch, `<80` poor (HLR §3.2.4 norms);
+  `no_metric` where no completeness rule exists (the IDSR weekly feed, eLMIS
+  history). Per-source derivation: DHIS2 (facilities reporting vs expected), HCMIS
+  (item coverage; SOH≥0 validity), mBrana (facilities logging vs registered base),
+  EthioEMR (encounters with a facility reference), MFR (registry records with a
+  national facility id: about 55%). The mart's `EWARS/Climate` row is shown as
+  **IDSR weekly**: it is the IDSR case feed held in DHIS2, and no EWARS system is
+  connected. Source `bi_quality.mart_data_quality`.
 
 ### Facility mapping coverage (`ov-trust-mapping`)
-- **Definition / formula.** `100 · count(dhis2_path IS NOT NULL) ÷ count(*)` — share
+- **Definition / formula.** `100 · count(dhis2_path IS NOT NULL) ÷ count(*)`: share
   of facilities placed in the DHIS2 org hierarchy. Registry-path presence, **not**
-  GPS. ~100% in every region (hence hidden under a region filter). Source
-  `bi_facility.mart_facility_capacity`.
+  GPS and **not** MFR resolution: the facility list is itself built from DHIS2, so
+  it is 100% by construction (hence hidden under a region filter). MFR resolution
+  is the MFR tile of the Source Pulse. Source `bi_facility.mart_facility_capacity`.
 
-### Active-but-silent facilities (`ov-trust-silent`)
-- **Definition / formula.** `count(*) FILTER (reporting_status='silent')` —
-  facilities registered/active but not reporting. Unit: count (negative signal).
-  Source `mart_facility_capacity`.
+### Facilities without stock reports (`ov-trust-silent`; formerly "Active-but-silent")
+- **Definition / formula.** `count(*) FILTER (reporting_status='silent')`: facilities
+  with **no HCMIS stock event within 60 days** of the newest HCMIS stock date. It
+  does not test DHIS2 reporting: on the demo data the counted facilities are those
+  whose HCMIS record could not be matched to the facility registry, and they do
+  report in DHIS2. Unit: count (negative signal). Source `mart_facility_capacity`.
 
 ### Benchmarks — facilities, population, regions, woredas covered (`ov-benchmarks`)
 - **Facilities** = `count(*)` of the facility registry (in scope). **Population** =
