@@ -39,22 +39,32 @@ const def: WidgetDef = {
     let chartCleanup: (() => void) | undefined;
     let rowsByRegion: Record<string, any> = {};
 
+    // Views whose metric has no value in any region (facility gap, readiness gap:
+    // no source yet) are not offered; the buttons return once data arrives.
+    let opts: { id: Metric; label: string }[] = OPTS;
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="margin:0 0 .6rem;font-size:.8rem;line-height:1.35;color:var(--ink-3)">Regions shaded by composite supply stress, darkest where supply is tightest. Click a region to inspect its drivers.</p>
-      <div class="local-controls"><span class="lc-label">View</span><div class="seg">
-        ${OPTS.map((o, i) => `<button data-metric="${o.id}"${i === 0 ? ' class="active"' : ''}>${o.label}</button>`).join('')}
-      </div></div>
+      <p class="widget-lead" style="margin:0 0 .6rem;font-size:.8rem;line-height:1.35;color:var(--ink-3)">Regions shaded by the share of their commodities with under 3 months of stock, darkest where supply is tightest. Click a region to inspect it.</p>
+      <div class="local-controls"><span class="lc-label">View</span><div class="seg"></div></div>
       <div class="rm-map-mount" style="min-height:340px"></div>
       <div class="region-info"><span class="ri-name"></span><span class="ri-stats">Click a region to inspect.</span></div>`;
     const mount = ctx.el.querySelector('.rm-map-mount') as HTMLElement;
     const infoName = ctx.el.querySelector('.ri-name') as HTMLElement;
     const infoStats = ctx.el.querySelector('.ri-stats') as HTMLElement;
+    const SHORT: Record<Metric, string> = { composite_score: 'Composite', drug_stress: 'Drug', facility_gap: 'Facility', readiness_gap: 'Readiness' };
+    const parts = (r: any, sep: string) => opts
+      .filter(o => r[o.id] != null)
+      .map(o => `${SHORT[o.id]} <b>${Number(r[o.id]).toFixed(1)}%</b>`).join(sep);
     const updateInfo = (region: string) => {
       infoName.textContent = region;
       const r = rowsByRegion[region];
-      infoStats.innerHTML = r
-        ? `Composite <b>${Number(r.composite_score ?? 0).toFixed(1)}</b><span class="sep"></span>Drug <b>${Number(r.drug_stress ?? 0).toFixed(1)}</b><span class="sep"></span>Facility <b>${Number(r.facility_gap ?? 0).toFixed(1)}</b><span class="sep"></span>Readiness <b>${Number(r.readiness_gap ?? 0).toFixed(1)}</b>`
-        : 'No supply data for this region.';
+      infoStats.innerHTML = r ? parts(r, '<span class="sep"></span>') : 'No supply data for this region.';
+    };
+    const paintButtons = () => {
+      const seg = ctx.el.querySelector('.seg') as HTMLElement;
+      seg.innerHTML = opts.map(o => `<button data-metric="${o.id}"${o.id === metric ? ' class="active"' : ''}>${o.label}</button>`).join('');
+      seg.querySelectorAll<HTMLElement>('[data-metric]').forEach(b => {
+        b.onclick = () => { metric = b.dataset.metric as Metric; paintButtons(); draw(); };
+      });
     };
 
     const draw = async () => {
@@ -68,6 +78,12 @@ const def: WidgetDef = {
         // Mart rows key regions by 2-letter region_id (AA/AF/…) — translate to the
         // SPA display name so the geojson feature join (normRegion) actually matches.
         // Without this every region reads "no data" and the map renders flat.
+        const live = OPTS.filter(o => rows.some((r: any) => r[o.id] != null));
+        if (live.length && live.map(o => o.id).join() !== opts.map(o => o.id).join()) {
+          opts = live;
+          if (!opts.some(o => o.id === metric)) metric = opts[0].id;
+          paintButtons();
+        }
         for (const r of rows) { const name = regionName(String(r.region)); rowsByRegion[name] = r; valuesByRegion[name] = Number(r[metric] ?? 0); }
         const geo = await loadRegionGeo();
         // supplyStress is ordered high→low; choropleth maps 0→first, so reverse → high stress = dark slate.
@@ -75,22 +91,16 @@ const def: WidgetDef = {
         const tooltip = (name: string) => {
           const r = rowsByRegion[name];
           if (!r) return `<b>${name}</b><br/>No data`;
-          return `<b>${name}</b><br/>Composite ${Number(r.composite_score ?? 0).toFixed(1)}<br/>Drug ${Number(r.drug_stress ?? 0).toFixed(1)}, Facility ${Number(r.facility_gap ?? 0).toFixed(1)}, Readiness ${Number(r.readiness_gap ?? 0).toFixed(1)}`;
+          return `<b>${name}</b><br/>${parts(r, ', ')}`;
         };
-        chartCleanup = choropleth(mount, { valuesByRegion, fmt: (v: number) => v.toFixed(1), onSelect: updateInfo, ramp, tooltip, focusRegion: focusName || undefined, selected: focusName || undefined }, ctx.theme, geo);
+        chartCleanup = choropleth(mount, { valuesByRegion, fmt: (v: number) => `${v.toFixed(1)}%`, onSelect: updateInfo, ramp, tooltip, focusRegion: focusName || undefined, selected: focusName || undefined }, ctx.theme, geo);
       } catch {
         // Never leave the "Loading…" placeholder stuck if the map/geo render throws.
         mount.innerHTML = '<div class="widget-empty">Could not load the supply stress map. Please try again.</div>';
       }
     };
 
-    ctx.el.querySelectorAll<HTMLElement>('[data-metric]').forEach(b => {
-      b.onclick = () => {
-        metric = b.dataset.metric as Metric;
-        ctx.el.querySelectorAll<HTMLElement>('[data-metric]').forEach(x => x.classList.toggle('active', x.dataset.metric === metric));
-        draw();
-      };
-    });
+    paintButtons();
     draw();
     return () => { if (chartCleanup) chartCleanup(); };
   },

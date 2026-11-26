@@ -2,6 +2,11 @@
  *  episodes). Honestly empty when stock is healthy. */
 import type { WidgetDef } from '../../runtime/types';
 import { paginatedTable } from '../_shared/charts';
+
+// Severity = how long the warehouse was empty (gateway): 3+ months Critical,
+// 2 months High, 1 month Moderate. Longest is the strongest colour.
+const SEVERITY_TONE: Record<string, string> = { Critical: 'alert', High: 'watch', Moderate: 'neutral' };
+const STATUS_TONE: Record<string, string> = { active: 'alert', resolved: 'neutral' };
 import { regionName } from '../_shared/reference';
 
 const def: WidgetDef = {
@@ -14,7 +19,8 @@ const def: WidgetDef = {
       when: r.episode_start_month ?? '-',
       commodity: r.commodity_name ?? '-',
       region: regionName(r.region_id),
-      days: Number(r.days_out ?? 0),
+      hub: r.hub_name ?? null,
+      days: r.days_out == null ? null : Number(r.days_out),
       severity: String(r.severity ?? '-'),
       status: String(r.status ?? '-'),
     }));
@@ -22,9 +28,11 @@ const def: WidgetDef = {
       { id: 'when', label: 'Started' },
       { id: 'commodity', label: 'Commodity' },
       { id: 'region', label: 'Region' },
+      { id: 'hub', label: 'Warehouse' },
       { id: 'days', label: 'Days out' },
-      { id: 'severity', label: 'Severity', format: 'pill' },
-      { id: 'status', label: 'Status', format: 'pill' },
+      { id: 'severity', label: 'Severity', format: 'pill', tone: SEVERITY_TONE,
+        title: 'How long the warehouse was empty: 1 month Moderate, 2 months High, 3 or more Critical.' },
+      { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE },
     ], ctx.theme, { search: true, sort: true, pageSize: 8 });
   },
 };
