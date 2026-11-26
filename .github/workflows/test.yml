@@ -84,6 +84,8 @@ jobs:
           python3 -c "import app.main"
       - name: masking primitives contract
         run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_masking.py
+      - name: Internal BI fetchers display contract
+        run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_fetchers_display.py
 
   mdm:
     runs-on: ubuntu-latest
