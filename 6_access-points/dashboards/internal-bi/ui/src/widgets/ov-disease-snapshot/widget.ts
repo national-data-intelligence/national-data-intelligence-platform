@@ -1,6 +1,8 @@
 /**
  * System Trust · Disease Snapshot (This Week) (Overview §3, card 4 of 4).
- * answers.md Q3-ov-trust-cards. Top three current disease alerts by P(alarm).
+ * answers.md Q3-ov-trust-cards. Top three current disease alerts by alarm score
+ * (the same EARS score as Where to Act Now; backward-looking, not a forecast).
+ * Metric = new cases in the latest reported week only.
  * DATA CONTRACT (mock: ov-disease-snapshot.json) single row:
  *   new_cases:int · alert_count:int · top_alerts: [disease:str, region:str, p_alarm:int][]
  * P(alarm) colour band: ≥70 alert · 55–69 watch · <55 neutral.
@@ -14,6 +16,7 @@
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { statCard } from '../_shared/charts';
+import { ALARM_SCORE_TIP, asOfLabel } from '../_shared/reference';
 
 function pctColor(v: number, t: WidgetCtx['theme']): string {
   return v >= 70 ? t.status.alert : v >= 55 ? t.status.watch : t.ink[2];
@@ -40,14 +43,15 @@ const def: WidgetDef = {
       return `<div style="display:flex;align-items:center;gap:.5rem;height:26px;border-bottom:1px solid ${t.line}">
         <span style="font-weight:600;color:${t.ink[0]};font-size:.8rem;${clamp}">${disease}</span>
         <span style="color:${t.ink[3]};font-size:.74rem;flex:1;${clamp}">${region}</span>
-        ${p == null ? '' : `<span style="font-weight:700;font-size:.78rem;font-variant-numeric:tabular-nums;color:${pctColor(p, t)}">${p}%</span>`}
+        ${p == null ? '' : `<span title="${ALARM_SCORE_TIP}" style="font-weight:700;font-size:.78rem;font-variant-numeric:tabular-nums;color:${pctColor(p, t)}">${p}%</span>`}
       </div>`;
     }).join('');
     const alertCount = Number(r.alert_count ?? 0);
+    const asOf = asOfLabel(r.data_through);
     return statCard(ctx.el, {
-      subtitle: 'New cases reported this week',
-      value: Number(r.new_cases ?? 0).toLocaleString(),
-      note: `${alertCount} model alert${alertCount === 1 ? '' : 's'}, top 3 by P(alarm)`,
+      subtitle: asOf ? `New cases, week of ${asOf}` : 'New cases, latest reported week',
+      value: r.new_cases == null ? '-' : Number(r.new_cases).toLocaleString(),
+      note: `${alertCount} disease${alertCount === 1 ? '' : 's'} in alarm, top 3 by alarm score`,
       body: list,
     }, t);
   },
