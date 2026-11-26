@@ -79,7 +79,9 @@ CHAT_CONFIGS_DIR = Path(__file__).parent / "chat_configs"
 class _Session:
     __slots__ = ("user_kc_sub", "dashboard_id", "page_id", "messages",
                  "tool_catalogue", "tool_calls", "rounds", "created_at",
-                 "seen_calls", "sql_net_fired")
+                 "seen_calls", "sql_net_fired", "sql_preflight", "sql_ok_seen",
+                 "zero_row_hinted", "sql_nudged", "current_page", "pending_write",
+                 "widgets_read", "queued")
 
     def __init__(self, user_kc_sub: str, dashboard_id: str, page_id: str | None,
                  messages: list, tool_catalogue: list, created_at: float) -> None:
@@ -96,6 +98,14 @@ class _Session:
         self.seen_calls: set[str] = set()
         # the deterministic SQL-editor safety net fires at most once per turn
         self.sql_net_fired  = False
+        self.sql_preflight: dict | None = None   # real rows of the query handed to the SPA
+        self.sql_ok_seen    = False               # a query actually returned rows this turn
+        self.zero_row_hinted = False
+        self.sql_nudged     = False
+        self.current_page   = page_id      # tracked through navigate_to_page results
+        self.pending_write: dict | None = None
+        self.widgets_read: set[str] = set()
+        self.queued: list[dict] = []           # further tool calls the model batched in one message
 
 
 _sessions: dict[str, _Session] = {}
@@ -428,25 +438,193 @@ def _sql_editor_safety_net(session: _Session, answer: str) -> dict[str, Any] | N
             "executor": "spa"}
 
 
+# ─── SQL grounding (demo hardening 2026-11-12) ───────────────────────
+# qwen2.5:14b tends to (a) invent mart names instead of calling list_marts and
+# (b) claim it ran a query and fill in rows it never saw, because clicking Run in
+# the SPA returns only {ran:true}. These guards make that impossible: every query
+# the assistant wants RUN is executed here first, under the user's own OPA gate;
+# an error goes back to the model with the real mart names, and a success feeds
+# the model the ACTUAL rows. Nothing here widens access: it is the same
+# sql_lab.execute path the editor's Run button uses.
+_RUN_WORDS = re.compile(r"\b(run|execute|show me|results?)\b", re.I)
+_EXPORT_PAGE = "internal-bi/export"
+
+
+_QUERY_TABLES = """\
+- bi_idsr.mart_idsr_disease_weekly — weekly cases per woreda: iso_week, week_start, region_id, woreda_uid, woreda_name, programme_id, disease_code (MAL malaria, TB, CHOL cholera, MEA measles, MEN meningitis, DENG dengue, TYPH typhoid, YF yellow fever, RELF relapsing fever, NNT neonatal tetanus), disease_label, new_cases, deaths
+- bi_idsr.mart_idsr_outbreaks — one row per outbreak: outbreak_id, region_id, disease_code, disease_label, declared_week, declared_date, last_flagged_week, weeks_active, cases_total, deaths_total, cfr_pct, peak_week_cases, status
+- bi_facility.mart_facility_capacity — one row per health facility: facility_id, facility_tier, region_id, status, reporting_status, last_reporting_date, opening_date (count facilities per region with COUNT(*) ... GROUP BY region_id)
+- bi_supply.mart_supply_region_stock — monthly stock: month_id (TEXT 'YYYY-MM', latest '2026-06'), commodity_name, programme_id ('MALARIA','HIV','TB','EPI','MNCH','FP','NCD','NUTRITION','GENERAL'), region_id, soh_eom_avg, amc, mos (months of stock). Latest month: WHERE month_id = (SELECT max(month_id) FROM bi_supply.mart_supply_region_stock)
+- bi_quality.mart_data_quality — reporting quality: source ('DHIS2','HCMIS','EthioEMR','MFR','eLMIS-hist','EWARS/Climate'), period_id (TEXT, mixed formats — do not do date maths on it), region_id, woreda_uid, completeness_pct, timeliness_pct, validity_pct, reports_received, reports_expected. Per region: SELECT region_id, round(avg(completeness_pct),1) AS completeness FROM bi_quality.mart_data_quality GROUP BY region_id ORDER BY completeness
+- bi_service.mart_programme_cascade — care cascades: region_id, programme_id, year_id (TEXT 'YYYY'), step_order, step_indicator, value_total, retention_pct_vs_entry"""
+
+
+_WHERE_ANSWERS = """\
+- Supply risk from outbreaks: cases, trend and the response commodity's months of stock per region (what to act on this week, which region or item is most at risk) -> page 'internal-bi/resource', widget 'rm-act-week'
+- Regions ranked by supply stress -> page 'internal-bi/resource', widget 'rm-hotspots'
+- Commodities at stockout risk from the forecast -> page 'internal-bi/resource', widget 'rm-hero'
+- Where to act now: woredas ranked by outbreak alarm probability -> page 'internal-bi/overview', widget 'ov-act-first-woredas'
+- Active outbreaks -> page 'internal-bi/disease', widget 'dz-outbreaks-table'"""
+
+
+def _query_guide(catalogue: list) -> str:
+    ids = {t.get("id") for t in catalogue}
+    if "write_widget_input" not in ids and "run_sql" not in ids:
+        return ""
+    extra = ("You may use run_sql to check a number quickly, but whenever the user asks for a query, "
+             "SQL or to run something, ALSO place it in the editor as above so they can see it."
+             ) if "run_sql" in ids else (
+             "There is NO list_marts, describe_mart or run_sql tool for you: the table list below is "
+             "complete, so write the SQL straight away.")
+    return ("## Where the answers already are\n"
+            "Many questions are answered by an existing card. For these topics, do NOT write SQL: call "
+            "navigate_to_page(<page>), then scroll_to_widget(<widget>), then read_widget(<widget>), and answer "
+            "from what it returns. This also takes the user to that card.\n"
+            + _WHERE_ANSWERS + "\n\n"
+            "## Running a query (read this before any SQL)\n"
+            "When the user asks for a query, SQL, or to run something: if you are not on 'internal-bi/export' "
+            "call navigate_to_page('internal-bi/export'), then call write_widget_input('ex-sql-editor', <sql>, "
+            "and_run:true). That shows the query and its results on screen, and the tool result returns the "
+            "real rows in query_result. Answer from those rows only, then show the SQL you ran in a ```sql block. "
+            f"Never say you cannot run queries. Never ask the user which table to use. {extra}\n"
+            "Use ONLY these tables and columns (PostgreSQL/Trino SQL, fully qualified names, add LIMIT):\n"
+            + _QUERY_TABLES + "\n"
+            "The data is historical and ends before today; never use CURRENT_DATE. For 'last N weeks' on the "
+            "disease table use week_start > (SELECT max(week_start) FROM <same table>) - INTERVAL '<N*7>' DAY "
+            "(week_start is a DATE). Columns marked TEXT are compared as text, never with date arithmetic.\n"
+            "Example: SELECT woreda_name, region_id, SUM(new_cases) AS malaria_cases FROM bi_idsr.mart_idsr_disease_weekly "
+            "WHERE disease_code = 'MAL' AND week_start > (SELECT max(week_start) FROM bi_idsr.mart_idsr_disease_weekly) "
+            "- INTERVAL '84' DAY GROUP BY woreda_name, region_id ORDER BY malaria_cases DESC LIMIT 10")
+
+
+def _last_user_text(session: "_Session") -> str:
+    return next((m.get("content", "") or "" for m in reversed(session.messages)
+                 if m.get("role") == "user"), "")
+
+
+async def _mart_names(user: UserCtx) -> list[str]:
+    try:
+        res = await _exec_list_marts({}, user)
+        return [m["mart"] for m in res.get("marts", [])]
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def _rows_summary(result: dict) -> dict:
+    rows = (result or {}).get("rows") or []
+    return {"columns": (result or {}).get("columns"),
+            "row_count": len(rows), "rows": rows[:15]}
+
+
+async def _sql_error_feedback(err: Any, user: UserCtx) -> dict:
+    return {"ok": False,
+            "error": (f"The query failed and was NOT placed or run: {str(err)[:300]}. "
+                      "Rewrite it using ONLY the tables and columns listed under "
+                      "'Running a query' in your instructions, then call the tool again. "
+                      "Do not answer the user until a query succeeds.")}
+
+
+_ZERO_ROW_HINT = ("The query ran but returned 0 rows. The data is historical: it does not "
+                  "reach today's date. For 'last N weeks/months' compute the window from "
+                  "the latest date IN THE TABLE, e.g. week_start > (SELECT max(week_start) "
+                  "FROM <same mart>) - INTERVAL '84' DAY, then try again.")
+
+
+_SQL_ASK = re.compile(r"\b(query|sql|select)\b", re.I)
+
+
+def _needs_sql_nudge(session: "_Session") -> bool:
+    """The user asked for a query, the model is about to answer in prose, and it has
+    neither placed nor run one — send it back once to actually do it."""
+    if session.sql_nudged or not _SQL_ASK.search(_last_user_text(session)):
+        return False
+    if not any(t.get("id") in ("write_widget_input", "run_sql") for t in session.tool_catalogue):
+        return False
+    return not any(c.get("kind") in ("write_widget_input", "run_sql") for c in session.tool_calls)
+
+
+def _emit_spa_call(session: "_Session", name: str, args: dict) -> dict:
+    """Server-driven step: append a well-formed assistant tool call (so /continue can
+    read it back from messages[-1]) and hand it to the SPA."""
+    session.messages.append({"role": "assistant", "content": "",
+                             "tool_calls": [{"type": "function",
+                                             "function": {"name": name, "arguments": args}}]})
+    return {"kind": "tool_call", "tool": {"name": name, "args": args}, "executor": "spa"}
+
+
+_PLACEHOLDER = re.compile(r"\b(Region|Commodity|Woreda|District|Item|Facility|Zone)\s+[A-Z]\b(?![a-z'])")
+
+
+def _has_data_table(answer: str) -> bool:
+    return bool(re.search(r"^\s*\|.*\|\s*$\n^\s*\|[\s:|-]+\|\s*$", answer or "", re.M))
+
+
+_LEAK = re.compile(r'```json|"name"\s*:\s*"(write_widget_input|run_sql|navigate_to_page)"|\bwrite_widget_input\b', re.I)
+
+
+def _grounding_guard(session: "_Session", answer: str) -> str:
+    """Refuse to surface a results table the session never actually fetched, and never
+    show raw tool-call syntax to the user."""
+    if _PLACEHOLDER.search(answer or ""):
+        return ("I couldn't read the real figures for that just now, so I won't guess. "
+                "Please ask again, or open the card directly.")
+    if _LEAK.search(answer or "") and not session.sql_ok_seen:
+        return ("I couldn't get that query to run correctly, so I won't guess at the result. "
+                "Try asking it a little more simply, for example by naming the region or the disease.")
+    if session.sql_ok_seen:
+        return answer
+    figures = bool(re.search(r"\d", answer or "")) and bool(
+        _SQL_ASK.search(_last_user_text(session)) or re.search(r"\bquery\b", answer or "", re.I))
+    if not _has_data_table(answer) and not figures:
+        return answer
+    for c in session.tool_calls:
+        r = c.get("result") or {}
+        if c.get("kind") == "read_widget" and r.get("ok") is not False:
+            d = r.get("data")
+            rows = d.get("rows") if isinstance(d, dict) else d
+            if rows or len(str(r.get("text_preview") or "")) > 40:
+                return answer                              # grounded in a widget that had data
+    return ("I couldn't fetch real rows for that, so I won't show figures I haven't "
+            "seen. Ask me to run a query on the Data Export & Query page and I'll "
+            "use the actual tables.")
+
+
 # ─── orchestration ───────────────────────────────────────────────────
 async def _drive_one_round(session: _Session, user: UserCtx) -> dict[str, Any]:
     """Run one Ollama turn. Returns either {kind:'tool_call'} or {kind:'answer'}."""
-    if session.rounds >= MAX_ROUNDS:
+    queued_msg = None
+    if session.queued:                      # finish the model's batched calls first, in order
+        _q = session.queued.pop(0)
+        queued_msg = {"role": "assistant", "content": "", "tool_calls": [_q]}
+    if queued_msg is None and session.rounds >= MAX_ROUNDS:
         # Force a final answer with no tools — model has had its chances.
         resp = await _ollama_chat(session.messages, tools=None)
         msg = resp.get("message", {}) or {}
         clean, ok = _sanitize_answer(msg.get("content"))
         answer = clean if ok else \
             "I've hit my tool-call budget for this question — try asking more narrowly."
+        answer = _grounding_guard(session, answer)
         step = _sql_editor_safety_net(session, answer)
         return step if step is not None else {"kind": "answer", "answer": answer,
                                               "tool_calls": session.tool_calls}
 
-    session.rounds += 1
-    ollama_tools = _to_ollama_tools(session.tool_catalogue)
-    resp = await _ollama_chat(session.messages, tools=ollama_tools)
-    msg = resp.get("message", {}) or {}
+    if queued_msg is None:
+        session.rounds += 1
+        ollama_tools = _to_ollama_tools(session.tool_catalogue)
+        resp = await _ollama_chat(session.messages, tools=ollama_tools)
+        msg = resp.get("message", {}) or {}
+    else:
+        msg = queued_msg
     calls = msg.get("tool_calls") or []
+    if not calls and _needs_sql_nudge(session):
+        session.sql_nudged = True
+        session.messages.append(msg)
+        session.messages.append({"role": "user", "content": (
+            "[system note] You have not written or run the query yet, so nothing has happened. "
+            f"Do it now: if you are not on '{_EXPORT_PAGE}', call navigate_to_page('{_EXPORT_PAGE}'); "
+            "then call write_widget_input('ex-sql-editor', <sql>, and_run:true) using the tables "
+            "listed under 'Running a query'. Reply in text only after the tool returns the rows.")})
+        return await _drive_one_round(session, user)
     if not calls:
         # Model returned a plain answer. Sanitize it — a degenerate generation that
         # leaked its chat template (and possibly a fabricated number) must not surface.
@@ -454,12 +632,17 @@ async def _drive_one_round(session: _Session, user: UserCtx) -> dict[str, Any]:
         answer = clean if ok else \
             "I don't have a grounded answer for that — try asking more narrowly, or " \
             "open the relevant widget from the dashboard."
+        answer = _grounding_guard(session, answer)
         step = _sql_editor_safety_net(session, answer)
         return step if step is not None else {"kind": "answer", "answer": answer,
                                               "tool_calls": session.tool_calls}
 
-    # Take the first call; later we could batch multiple in one round.
+    # Take the first call; queue the rest (qwen often batches navigate + write in one
+    # message — dropping the second call made it believe it had run a query it never ran).
     call = calls[0]
+    if len(calls) > 1:
+        session.queued = list(calls[1:]) + session.queued
+        msg = {**msg, "tool_calls": [call]}
     tool_name = (call.get("function") or {}).get("name", "")
     args      = _tool_args(call)
     # Find the tool in the user's exposed catalogue.
@@ -494,6 +677,14 @@ async def _drive_one_round(session: _Session, user: UserCtx) -> dict[str, Any]:
             tool_result = {"ok": False, "error": f"no gateway executor for {tool_name!r}"}
         else:
             tool_result = await executor(args, user)
+        if tool_name == "run_sql":
+            if not tool_result.get("ok"):
+                tool_result = await _sql_error_feedback(tool_result.get("error"), user)
+            elif not ((tool_result.get("result") or {}).get("rows")) and not session.zero_row_hinted:
+                session.zero_row_hinted = True
+                tool_result = {"ok": True, "row_count": 0, "note": _ZERO_ROW_HINT}
+            else:
+                session.sql_ok_seen = True
         session.tool_calls.append({"kind": tool_name, "args": args, "result": tool_result})
         session.messages.append(msg)
         session.messages.append({"role": "tool",
@@ -510,6 +701,39 @@ async def _drive_one_round(session: _Session, user: UserCtx) -> dict[str, Any]:
         session.messages.append({"role": "tool",
                                   "content": json.dumps({"ok": False, "error": scope_err})})
         return await _drive_one_round(session, user)
+    if tool_name == "navigate_to_page" and str(args.get("page_id")) == str(session.current_page or ""):
+        session.messages.append(msg)
+        session.messages.append({"role": "tool", "content": json.dumps(
+            {"ok": True, "note": f"already on {session.current_page}; nothing to do"})})
+        return await _drive_one_round(session, user)
+    if tool_name == "write_widget_input":
+        sql = str(args.get("value") or "").strip()
+        _q = _last_user_text(session)
+        if (not args.get("and_run") and not args.get("run") and _RUN_WORDS.search(_q)
+                and not re.search(r"\b(don'?t|do not|without|no need to)\s+(run|execut)", _q, re.I)):
+            args["and_run"] = True                     # the user asked for results
+            for c in (msg.get("tool_calls") or [])[:1]:
+                (c.setdefault("function", {}))["arguments"] = args
+        if (args.get("and_run") or args.get("run")) and re.match(r"^\s*(with|select)\b", sql, re.I):
+            pre = await _exec_run_sql({"sql": sql}, user)
+            fb: dict | None = None
+            if not pre.get("ok"):
+                fb = await _sql_error_feedback(pre.get("error"), user)
+            elif not ((pre.get("result") or {}).get("rows")) and not session.zero_row_hinted:
+                session.zero_row_hinted = True
+                fb = {"ok": False, "error": "NOT placed. " + _ZERO_ROW_HINT}
+            if fb is not None:
+                session.seen_calls.discard(sig)        # a corrected retry must be re-checked
+                session.tool_calls.append({"kind": tool_name, "args": args, "result": fb})
+                session.messages.append(msg)
+                session.messages.append({"role": "tool", "content": json.dumps(fb, default=str)[:12000]})
+                return await _drive_one_round(session, user)
+            session.sql_preflight = _rows_summary(pre.get("result") or {})
+            session.sql_ok_seen = bool(session.sql_preflight["row_count"])
+        if session.current_page and session.current_page != _EXPORT_PAGE:
+            # The editor only exists on the export page: open it first, then write.
+            session.pending_write = dict(args)
+            return _emit_spa_call(session, "navigate_to_page", {"page_id": _EXPORT_PAGE})
     # stash the model message + return the call to the client.
     session.messages.append(msg)
     return {"kind": "tool_call", "tool": {"name": tool_name, "args": args},
@@ -601,6 +825,9 @@ async def start(body: StartRequest = Body(...),
                  + (f" · PAGE: {body.page_id}" if body.page_id else ""))
     site_map = await _build_site_map(body.dashboard_id, user)
     system_content = cfg["system_prompt"] + "\n\n" + grounding
+    _guide = _query_guide(catalogue)
+    if _guide:
+        system_content += "\n\n" + _guide
     if site_map:
         system_content += "\n\n" + site_map
     messages: list[dict] = [
@@ -636,13 +863,36 @@ async def continue_(body: ContinueRequest = Body(...),
     pending = pending_calls[0]
     tool_name = (pending.get("function") or {}).get("name", "")
     args      = _tool_args(pending)
+    tool_result = dict(body.tool_result or {})
+    if tool_name == "write_widget_input":
+        if session.sql_preflight is not None:
+            tool_result["query_result"] = session.sql_preflight
+            tool_result["note"] = ("query_result holds the ACTUAL rows of this query. "
+                                   "Report only these figures; never add rows.")
+            session.sql_preflight = None
+        if tool_result.get("ok") is False and "not on current page" in str(tool_result.get("error", "")):
+            tool_result["hint"] = (f"The SQL editor is on page '{_EXPORT_PAGE}'. Call "
+                                   f"navigate_to_page('{_EXPORT_PAGE}') first, THEN "
+                                   "write_widget_input again (do not navigate after writing).")
+    if tool_name == "navigate_to_page" and tool_result.get("ok") is not False:
+        session.current_page = str(args.get("page_id") or session.current_page)
+    if tool_name == "read_widget":
+        session.widgets_read.add(str(args.get("widget_id")))
     # Record the call + result for the final response shape.
     session.tool_calls.append({"kind": tool_name, "args": args,
-                                "result": body.tool_result})
+                                "result": tool_result})
     # Feed the result back to the model.
     session.messages.append({"role": "tool",
-                              "content": json.dumps(body.tool_result, default=str)[:12000]})
-    step = await _drive_one_round(session, user)
+                              "content": json.dumps(tool_result, default=str)[:12000]})
+    if tool_name == "navigate_to_page" and session.pending_write is not None \
+            and session.current_page == _EXPORT_PAGE:
+        w, session.pending_write = session.pending_write, None
+        step = _emit_spa_call(session, "write_widget_input", w)       # now place + run it
+    elif tool_name == "scroll_to_widget" and tool_result.get("ok") is not False \
+            and str(args.get("widget_id")) not in session.widgets_read:
+        step = _emit_spa_call(session, "read_widget", {"widget_id": args.get("widget_id")})
+    else:
+        step = await _drive_one_round(session, user)
     # If we returned a final answer, audit + drop the session.
     if step.get("kind") == "answer":
         ts = int((time.time() - session.created_at) * 1000)
