@@ -215,6 +215,9 @@ export interface TableColumn {
    *  omitted the cell value itself is the href. Only http(s) URLs render as an
    *  <a> — anything else falls back to a muted dash (scheme validation). */
   href?: string;
+  /** Optional header tooltip (the native title attribute on the <th>): a short
+   *  definition of the column, so the header itself stays a plain label. */
+  title?: string;
 }
 
 /** Client-paginated / searchable / sortable table. Owns its own view state in a
@@ -291,7 +294,7 @@ export function paginatedTable(
     const stickyTh = `position:sticky;top:0;z-index:1;background:var(--surface,#fff)${opts.sort ? ';cursor:pointer;user-select:none' : ''}`;
     const arrow = (c: TableColumn) => state.sort === c.id ? (state.sortDir < 0 ? ' ↓' : ' ↑') : '';
     wrap.innerHTML = `<table class="dash">
-      <thead><tr>${columns.map(c => `<th data-col="${c.id}" style="${stickyTh}">${c.label}${opts.sort ? arrow(c) : ''}</th>`).join('')}</tr></thead>
+      <thead><tr>${columns.map(c => `<th data-col="${c.id}" style="${stickyTh}"${c.title ? ` title="${escAttr(c.title)}"` : ''}>${c.label}${opts.sort ? arrow(c) : ''}</th>`).join('')}</tr></thead>
       <tbody>${pageRows.map((r, i) => `<tr>${columns.map(c => cell(r, c, startIdx + i)).join('')}</tr>`).join('')}</tbody>
     </table>`;
     el.appendChild(wrap);
@@ -703,11 +706,11 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);
   const markAreaData = intervals.map(([a, b]) => [{ xAxis: w[a] }, { xAxis: w[b] }]);
   const legendNames = ['Observed', 'Expected', 'Alarm threshold'];
-  if (opts.showCI) legendNames.push('95% CI');
+  if (opts.showCI) legendNames.push('95% range of expected');
   if (opts.showAlarms) legendNames.push('Alarm-flagged week');
   const ci = opts.showCI ? [
     { name: 'CI lo', type: 'line', symbol: 'none', data: bandLo, lineStyle: { opacity: 0 }, stack: 'ci', tooltip: { show: false } },
-    { name: '95% CI', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
+    { name: '95% range of expected', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
   ] : [];
   const al = opts.showAlarms ? [{ name: 'Alarm-flagged week', type: 'scatter', data: alarmPoints, symbolSize: 8, itemStyle: { color: '#9F1239', borderColor: theme.paper, borderWidth: 1 }, z: 12 }] : [];
   chart.setOption({
@@ -720,7 +723,10 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
     series: [
       ...ci,
       { name: 'Alarm threshold', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
-      { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.navy['600'], width: 1.5, type: 'dashed' }, itemStyle: { color: theme.navy['600'] } },
+      // Expected is a thin SOLID blue line (the palette's anomaly-low blue), so it
+      // stays distinct from the dark Observed line and never reads as a second
+      // threshold: the orange threshold is the only dashed series.
+      { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.ramps.anomalyZScore[0], width: 1.5, type: 'solid' }, itemStyle: { color: theme.ramps.anomalyZScore[0] }, z: 5 },
       { name: 'Observed', type: 'line', symbol: 'none', smooth: true, data: s.observed, lineStyle: { color: '#1E293B', width: 2.2 }, itemStyle: { color: '#1E293B' }, z: 6, markArea: markAreaData.length ? { silent: true, itemStyle: { color: 'rgba(159,18,57,0.06)' }, data: markAreaData } : undefined },
       ...al,
     ],
