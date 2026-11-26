@@ -49,10 +49,11 @@ const def: WidgetDef = {
       region: regionName(String(r.region ?? '')),
       woreda: r.woreda ?? '-',
       declared: r.declared ?? '-',
-      days: Number(r.days ?? 0),
-      total: Number(r.total ?? 0).toLocaleString(),
-      new_7d: Number(r.new_7d ?? 0),
-      cfr: `${Number(r.cfr_pct ?? 0).toFixed(1)}%`,
+      // Missing stays missing ("-"): a NULL is not a zero.
+      days: r.days == null ? null : Number(r.days),
+      total: r.total == null ? null : Number(r.total).toLocaleString(),
+      new_7d: r.new_7d == null ? null : Number(r.new_7d),
+      cfr: r.cfr_pct == null ? null : `${Number(r.cfr_pct).toFixed(1)}%`,
       status: String(r.status ?? '-'),
       rrt: r.rrt ?? '-',
       readiness: String(r.readiness ?? '-'),
@@ -62,21 +63,25 @@ const def: WidgetDef = {
       { id: 'disease', label: 'Disease' },
       { id: 'region', label: 'Region' },
       { id: 'woreda', label: 'Woreda' },
-      { id: 'declared', label: 'Declared' },
+      { id: 'declared', label: 'First flagged', title: 'First week the platform rule flagged the episode; not an official declaration.' },
       { id: 'days', label: 'Days' },
       { id: 'total', label: 'Total' },
-      { id: 'new_7d', label: 'New 7D' },
+      { id: 'new_7d', label: 'New 7D', title: 'Cases in the newest reported week, active episodes only.' },
       { id: 'cfr', label: 'CFR' },
-      { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE },
+      { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE,
+        title: 'Platform rule: weekly regional cases above the 8-week mean plus 2 SD and a per-disease minimum. Active = flagged in the last 14 days.' },
       { id: 'rrt', label: 'RRT' },
       { id: 'readiness', label: 'Readiness', format: 'pill', tone: READY_TONE },
     ];
 
+    // The label counts ACTIVE episodes only; contained episodes stay in the
+    // roster below them (rows arrive active first).
+    const active = rows.filter(r => String(r.status ?? '').toLowerCase() === 'active').length;
     ctx.el.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:flex-end;gap:1rem;margin-bottom:.5rem">
         <div style="display:flex;align-items:center;gap:.7rem;flex-shrink:0">
           <button type="button" class="dz-ob-sub" style="border:1px solid ${t.line};background:${t.paper};color:${t.ink[1]};border-radius:8px;padding:.3rem .7rem;font-size:.78rem;font-weight:600;cursor:pointer">Subscribe to alerts</button>
-          <span style="font-size:.72rem;color:${t.ink[3]}">${rows.length.toLocaleString()} active outbreaks</span>
+          <span style="font-size:.72rem;color:${t.ink[3]}">${active.toLocaleString()} active of ${rows.length.toLocaleString()} episodes</span>
         </div>
       </div>
       <div class="dz-ob-tbl"></div>`;

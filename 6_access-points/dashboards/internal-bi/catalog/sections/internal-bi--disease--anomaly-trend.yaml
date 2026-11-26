@@ -1,7 +1,9 @@
 id: internal-bi/disease/anomaly-trend
 page_id: internal-bi/disease
 title: Anomaly & Trend
-ordering: 40
+eyebrow: Forward-looking
+description: "Weekly cases against the model's expected level. Grey band: usual range. Dashed orange: alarm threshold. Dots: weeks above it."
+ordering: 30
 columns: 12
 dense: true
 widgets:
