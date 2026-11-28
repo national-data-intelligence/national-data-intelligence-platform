@@ -13,6 +13,11 @@ const def: WidgetDef = {
     }
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No climate-driver data for the current scope.'); return; }
+    // Honest state: when no row carries a weather value, the climate feed is not
+    // flowing here; say so instead of drawing case bars under empty legends.
+    if (!rows.some(r => r.rainfall_mm != null || r.temp_celsius != null || r.humidity_pct != null)) {
+      ctx.empty('Climate feed not connected.'); return;
+    }
     const byWeek: Record<string, { start: string; cases: number; rain: number[]; temp: number[]; hum: number[] }> = {};
     for (const r of rows) {
       const wk = String(r.iso_week ?? r.week_start ?? '');

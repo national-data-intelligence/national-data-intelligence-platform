@@ -175,8 +175,9 @@ width), `ov-benchmarks` (full width).*
 
 - **Purpose.** Turn the disease model's output into a **prioritised action queue**
   of woredas.
-- **How to interpret.** Ranked by model alarm probability; the top rows are where
-  to send a team first.
+- **How to interpret.** Ranked by the model alarm score for the latest reported
+  week; the top rows are where cases sit furthest above their usual level. The
+  subtitle names the week the score refers to.
 - **Questions it answers.** Which specific districts should get a response this
   week?
 - **Presentation message.** "This is the model earning its keep — a ranked
@@ -184,32 +185,38 @@ width), `ov-benchmarks` (full width).*
 
 ### Widget: Act-First Woredas (`ov-act-first-woredas`)
 
-- **Purpose & business meaning.** The highest-alarm woredas from the latest ML
-  forecast run, with a plain-language reason and a priority band.
+- **Purpose & business meaning.** The highest-scoring woredas from the latest ML
+  scoring run, with a plain-language reason and a priority band.
 - **Data source.** `bi_idsr.mart_idsr_disease_weekly` joined to the latest
   successful model run in `ops_ml.ml_predictions` (via Trino's `ops` catalog).
   Default model `ears`. `data_class` = `DC.PRO`.
-- **Fields shown.** rank, woreda, region, **p_alarm**, readiness_index
-  (`NULL`), reporting_reliability_pct (`NULL`), **evidence** (e.g. "Elevated MAL
-  alarm"), **action_priority**.
-- **Calculation logic.** For each woreda, take the **max alarm probability across
+- **Fields shown.** rank, woreda, region, **Alarm score** (`p_alarm`, 0 to 100,
+  printed with a %), Readiness (`NULL`, shown as "-"), Reporting % (`NULL`, shown as
+  "-"), **evidence** (e.g. "Elevated Malaria (confirmed) alarm"),
+  **action_priority**, and `data_through` (the latest reported week).
+- **Calculation logic.** For each woreda, take the **max alarm score across
   diseases** in the model's latest ISO week; rank descending. `action_priority`
-  bands: `p_alarm ≥ 0.8` → **Immediate**, `≥ 0.5` → **This week**, else
-  **Monitor**. `evidence` = "Elevated `<top disease>` alarm".
+  bands on the raw score: `0.8` or more **Immediate**, `0.5` or more **This week**,
+  else **Monitor**. `evidence` = "Elevated `<top disease label>` alarm". Every
+  woreda in alarm (score 50 or more) is listed, topped up to 8 rows.
 - **Filters / period / geo.** Supports region and programme. **Period is
   intentionally unsupported** — the list ranks by the *current* latest-run alarm,
   which a historical window can't change, so it **hides** if you pick a period
   (rather than return an unchanged list and pretend it reacted).
 - **Assumptions / limitations.** `readiness_index` and
   `reporting_reliability_pct` are **honest NULL** (no per-woreda readiness/
-  reliability mart wired into this widget). Top 8 rows only.
-- **Common misinterpretations.** A high `p_alarm` is a **probability of
-  aberration**, not a confirmed outbreak or a case count.
+  reliability mart wired into this widget) and print "-", never 0.
+- **Common misinterpretations.** The alarm score is **not a probability and not a
+  forecast**: it says how far the latest week's cases sit above the usual level for
+  that week (50 = alert threshold, 100 = six or more SD above). It is not a
+  confirmed outbreak. See [metric-glossary.md](metric-glossary.md).
 - **Talking points.** "The model doesn't just draw a line — it hands you a ranked
   list with a reason and an urgency tier."
-- **Likely questions.** *"What's `p_alarm`?"* The model's estimated probability
-  that woreda×disease is aberrant this week (0–1). *"Why is period greyed out
-  here?"* It's an as-of-now priority list; see [general.md §2](general.md).
+- **Likely questions.** *"What's the alarm score?"* A 0 to 100 score of how far
+  the latest week's cases are above the usual level for that week in that woreda
+  (EARS method, re-scored nightly); it looks back, not forward. *"Why is period
+  greyed out here?"* It's an as-of-now priority list; see
+  [general.md §2](general.md).
 
 ---
 
@@ -235,10 +242,17 @@ width), then four quarter-width tiles: `ov-trust-completeness`, `ov-trust-mappin
   geography). `data_class` = `DC.PRO`.
 - **Fields.** source, completeness_pct, reports_received, reports_expected,
   latest_period, **status**.
-- **Calculation.** `status` from avg completeness graded on the HLR §3.2.4 norms:
-  `≥ 90` ok, `80–90` watch, `< 80` poor; a source with no computed metric shows
-  **`no_metric`** (honest). Sources covered: DHIS2, HCMIS, mBrana, EthioEMR, MFR
-  (EWARS/Climate show no metric where none exists).
+- **Calculation.** Each tile is the source's **latest period** (MFR: its whole
+  registry snapshot). The % is pooled: received over expected where an expected
+  count exists (DHIS2), else row completeness weighted by records. The count under
+  it is the same slice, in the source's own unit (reports, stock events,
+  encounters, registry records, cases, requisitions), with no "/ 0" where no
+  expected count exists. `status` graded on the HLR §3.2.4 norms: `≥ 90` ok, `80 to
+  90` watch, `< 80` poor; a source with no completeness rule shows **`no_metric`**.
+  The mart's `EWARS/Climate` row is labelled **IDSR weekly** (the IDSR case feed in
+  DHIS2; no EWARS system is connected). Hovering a tile says what the source is and
+  what its % measures. On the demo data MFR reads about 55% (poor): only 898 of
+  1,625 registry records carry a national facility id.
 - **Filters / geo.** Supports region — a region-scoped user sees *their* region's
   source trust.
 - **Common misinterpretations.** `no_metric` ≠ "broken"; it means no completeness
@@ -251,10 +265,12 @@ width), then four quarter-width tiles: `ov-trust-completeness`, `ov-trust-mappin
 
 - **Purpose.** Headline reporting-completeness KPI with a 6-week sparkline.
 - **Data source.** `bi_idsr.mart_idsr_disease_weekly`.
-- **Calculation.** value = share of known woredas reporting in the **latest ISO
-  week** (`100·distinct reporting woredas ÷ total known woredas`). Sparkline =
-  that share for each of the last 6 ISO weeks; delta = latest vs prior week (in
-  percentage points, ▲/▼, coloured good/watch).
+- **Calculation.** value = share of the IDSR feed's woredas reporting in the
+  **latest ISO week** (`100·distinct reporting woredas ÷ woredas present anywhere in
+  the feed`); the note reads "44 of 44 IDSR woredas, latest week" on the demo data.
+  The denominator is the feed's own woredas, not the country's, so a complete seed
+  reads 100%. Sparkline = that share for each of the last 6 ISO weeks; delta =
+  latest vs prior week in percentage points, coloured good/watch.
 - **Supports.** region, programme, period.
 - **Common misinterpretation.** This is **surveillance (IDSR weekly) reporting
   completeness**, distinct from the HMIS facility completeness on the Service
@@ -270,32 +286,38 @@ width), then four quarter-width tiles: `ov-trust-completeness`, `ov-trust-mappin
 - **Geo — HIDDEN under a region filter.** The value is ~100% in every region, so a
   region narrow can't change it; the widget therefore **hides** when a region is
   selected rather than show a byte-identical number.
-- **Common misinterpretation.** This is **registry-hierarchy** mapping, not GPS
-  geolocation.
+- **Common misinterpretation.** This is **registry-hierarchy** mapping (labelled
+  "Facilities placed in the DHIS2 hierarchy"), not GPS geolocation and not MFR
+  resolution: the facility list is built from DHIS2, so it is 100% by construction.
+  MFR resolution is the MFR tile of the Source Pulse.
 
-### Tile: Active-but-Silent Facilities (`ov-trust-silent`)
+### Tile: Facilities Without Stock Reports (`ov-trust-silent`)
 
-- **Purpose.** Count of facilities that are registered/active but **not
-  reporting**.
+- **Purpose.** Count of facilities with **no HCMIS stock event within 60 days** of
+  the newest HCMIS stock date.
 - **Data source.** `bi_facility.mart_facility_capacity`, `reporting_status =
   'silent'`.
 - **Calculation.** `count(*) FILTER (reporting_status = 'silent')`. Coloured as a
   negative signal (`delta_good = false`).
 - **Supports.** region.
-- **Talking point.** "A silent facility is a blind spot — registered but sending
-  nothing. This is the count to drive down."
+- **Common misinterpretation.** It does not test DHIS2 reporting. On the demo data
+  the 39 counted facilities are those whose HCMIS record could not be matched to
+  the facility registry; they do report in DHIS2. Read it as a stock-system
+  matching gap, not as silent facilities.
 
-### Tile: Disease Snapshot — This Week (`ov-disease-snapshot`)
+### Tile: Disease Snapshot (`ov-disease-snapshot`)
 
-- **Purpose.** This-week disease headline: new cases, alert count, and the top
-  diseases currently in alarm (with the region where each peaks).
+- **Purpose.** Latest-week disease headline: new cases, the number of diseases in
+  alarm, and the top diseases in alarm (with the region where each peaks).
 - **Data source.** `bi_idsr.mart_idsr_disease_weekly` + latest `ml_predictions`
   run; region names from `bi_public.public_region_reference`.
-- **Fields.** new_cases (summed over the period window), alert_count (diseases
-  flagged in the latest model week), top_alerts = up to 3 `[disease, region,
-  P(alarm)%]` triples.
-- **Supports.** region, programme, period. `new_cases` is genuinely windowed
-  (cases within the selected period).
+- **Fields.** new_cases (the **latest reported week only**; the subtitle names the
+  week), alert_count (diseases flagged in the latest model week), top_alerts = up
+  to 3 `[disease, region, alarm score %]` triples, data_through.
+- **Supports.** region, programme. Period is unsupported: a window cannot change
+  the latest week (the Overview has no period filter).
+- **Common misinterpretation (score).** The percentages are the same EARS alarm
+  score as Where to Act Now, not a separate forecast.
 - **Common misinterpretation.** `alert_count` counts **diseases in alarm**, not
   outbreaks or cases.
 

@@ -1,8 +1,8 @@
 id: internal-bi/resource/stockout-model-kpi
 page_id: internal-bi/resource
 title: Stockout Forecast
-eyebrow: ML model · stockout_forecast @champion
-ordering: 15
+eyebrow: Risk ahead
+ordering: 20
 columns: 12
 dense: true
 widgets:
@@ -10,3 +10,7 @@ widgets:
   col_span: 12
   row_span: 2
   ordering: 0
+- id: rm-forecast
+  col_span: 12
+  row_span: 3
+  ordering: 1

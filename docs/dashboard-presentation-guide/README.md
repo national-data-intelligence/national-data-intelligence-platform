@@ -37,7 +37,7 @@ an audience is likely to ask.
 | [general.md](general.md) | Shared design system: card & section hierarchy, colour/trend semantics, filter behaviour, data refresh, empty/error states, shared terminology, time periods, geographic levels, denominators, data-quality rules, interpretation guidance. |
 | [bi-dashboard.md](bi-dashboard.md) | **Internal BI → Overview** page (the Decision Brief, national reliability, act-first woredas, system-trust band). |
 | [disease-surveillance.md](disease-surveillance.md) | **Internal BI → Disease Surveillance** page (EWARS-style signal, burden map, outbreaks, anomaly trend, climate drivers). |
-| [resource-management.md](resource-management.md) | **Internal BI → Resource Management** page (stockout watch, supply-stress geography, commodity detail, stockout→service impact). |
+| [resource-management.md](resource-management.md) | **Internal BI: Commodity Management** page (route `resource`): stockout watch, stock distribution, supply-stress geography, forecast, stockout impact on service, commodity detail. |
 | [service-performance.md](service-performance.md) | **Internal BI → Service Performance** page (topline KPIs, flagship attainment, care cascades, reported-vs-recorded trust). |
 | [public-portal.md](public-portal.md) | The **public** open-data portal (hero, KPIs, charts, Open Data catalogue, articles, access request). |
 | [admin-dashboard.md](admin-dashboard.md) | The **admin** cockpit (topology/health, dashboard control, alert routing, quality & lineage, users, roles, SSO, documentation). |

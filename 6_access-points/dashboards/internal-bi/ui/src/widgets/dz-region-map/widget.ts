@@ -9,8 +9,8 @@
  *
  * LAYOUT:
  *   · header      — subtitle + Burden/Readiness/Reliability segmented toggle (top-right)
- *   · LEFT        — choropleth map (+/- zoom) with a VERTICAL burden legend overlaid on the
- *                   water/land backdrop, just left of the Ethiopia shape (Low↓ → High↑)
+ *   · LEFT        - choropleth map (+/- zoom) with a VERTICAL metric legend in its own
+ *                   narrow column beside the map (never laid over the country shape)
  *   · RIGHT side  — "Selected region" card (name + level badge, P(alarm)·Cases 7d·CFR, weekly
  *                   sparkline) · ranked bars (Top-5 regions, OR woreda burden hotspots in a
  *                   single-region scope). The panel is the WIDER column (map narrowed).
@@ -24,7 +24,7 @@
  * unchanged: Top-5 regions + national median.
  *
  * DATA CONTRACT (dz-region-map fetcher) — one row per region (all REAL marts):
- *   region:str(id) · burden_incidence_100k:num(12wk cases/100k, workforce pop) ·
+ *   region:str(id) · burden_incidence_100k:num(12wk cases/100k, reporting-woreda pop) ·
  *   readiness_pct:int(supply tracer ≥1mo stock) · reliability_pct:int(DQ completeness) ·
  *   p_alarm:num(region peak forecast alarm) · cases_7d:int(latest week) ·
  *   cfr_pct:num(deaths/cases) · data_through:date(latest week)
@@ -36,7 +36,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { choropleth, sparklineSvg } from '../_shared/charts';
 import { loadRegionContextGeo } from '../_shared/geo';
-import { regionName, COUNTRY, levelName } from '../_shared/reference';
+import { regionName, COUNTRY, levelName, ALARM_SCORE_TIP } from '../_shared/reference';
 
 type Metric = 'burden' | 'readiness' | 'reliability';
 const META: Record<Metric, { col: string; label: string; icon: string; higherWorse: boolean; fmt: (v: number) => string; bands: string[] }> = {
@@ -129,14 +129,14 @@ const def: WidgetDef = {
       <style>
         .dzm{display:flex;flex-direction:column;height:100%;gap:.5rem;font-family:${t.fontSans}}
         .dzm-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
-        .dzm-sub{font-size:.78rem;color:${t.ink[2]};line-height:1.28;max-width:56ch}
         .dzm-seg .ico{margin-right:.32rem}
-        /* map narrowed to ~0.9fr, metrics panel widened (ask #5) */
-        .dzm-main{display:grid;grid-template-columns:minmax(0,0.82fr) 384px;gap:.7rem;flex:1;min-height:362px}
-        .dzm-mapwrap{position:relative;min-width:0;min-height:350px;border-radius:16px;overflow:hidden;background:${t.paper};box-shadow:0 2px 10px rgba(15,23,42,.07),0 0 0 1px rgba(15,23,42,.04)}
-        .dz-map-mount{width:100%;height:100%;min-height:350px}
-        /* vertical burden legend, overlaid on the backdrop left of Ethiopia (ask #3) */
-        .dzm-maplegend{position:absolute;left:14px;top:50%;transform:translateY(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:.34rem;padding:.46rem .4rem .4rem;border-radius:11px;background:rgba(255,255,255,.7);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 1px 5px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.05)}
+        /* the map takes most of the width and is taller; the panel stays readable */
+        .dzm-main{display:grid;grid-template-columns:minmax(0,1.2fr) 360px;gap:.7rem;flex:1;min-height:452px}
+        .dzm-mapcol{display:flex;align-items:center;gap:.5rem;min-width:0}
+        .dzm-mapwrap{position:relative;flex:1;min-width:0;align-self:stretch;min-height:440px;border-radius:16px;overflow:hidden;background:${t.paper};box-shadow:0 2px 10px rgba(15,23,42,.07),0 0 0 1px rgba(15,23,42,.04)}
+        .dz-map-mount{width:100%;height:100%;min-height:440px}
+        /* vertical metric legend in its own column beside the map, so it never covers a region */
+        .dzm-maplegend{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:.34rem;padding:.46rem .4rem .4rem;border-radius:11px;}
         .dzm-maplegend-cap{font-size:.55rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[2]};max-width:5.4rem;text-align:center;line-height:1.1}
         .dzm-maplegend-scale{display:flex;flex-direction:column;align-items:center;gap:.26rem}
         .dzm-maplegend-bar{width:10px;height:104px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(15,23,42,.1)}
@@ -181,7 +181,6 @@ const def: WidgetDef = {
       </style>
       <div class="dzm">
         <div class="dzm-head">
-          <div class="dzm-sub">Explore health burden and system readiness across ${COUNTRY.name ? `${esc(COUNTRY.name)}'s ` : ''}${esc(levelName('admin1', true).toLowerCase())}${focusName ? `, focused on <b>${esc(focusName)}</b>` : ''}.</div>
           <div class="seg dzm-seg">
             <button data-metric="burden" class="active"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Burden</button>
             <button data-metric="readiness"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Readiness</button>
@@ -189,8 +188,7 @@ const def: WidgetDef = {
           </div>
         </div>
         <div class="dzm-main">
-          <div class="dzm-mapwrap">
-            <div class="dz-map-mount"></div>
+          <div class="dzm-mapcol">
             <div class="dzm-maplegend" aria-hidden="true">
               <span class="dzm-maplegend-cap">Burden</span>
               <div class="dzm-maplegend-scale">
@@ -198,6 +196,9 @@ const def: WidgetDef = {
                 <div class="dzm-maplegend-bar"></div>
                 <span class="dzm-maplegend-lo">Low</span>
               </div>
+            </div>
+            <div class="dzm-mapwrap">
+              <div class="dz-map-mount"></div>
             </div>
           </div>
           <div class="dzm-side">
@@ -208,9 +209,9 @@ const def: WidgetDef = {
                 <span class="dzm-badge dzm-sel-badge"></span>
               </div>
               <div class="dzm-stats">
-                <div class="dzm-stat"><div class="k">P(alarm)</div><div class="v dzm-s-alarm">—</div></div>
-                <div class="dzm-stat"><div class="k">Cases 7d</div><div class="v dzm-s-cases">—</div></div>
-                <div class="dzm-stat"><div class="k">CFR</div><div class="v dzm-s-cfr">—</div></div>
+                <div class="dzm-stat" title="${ALARM_SCORE_TIP}"><div class="k">Alarm score</div><div class="v dzm-s-alarm">-</div></div>
+                <div class="dzm-stat"><div class="k">Cases 7d</div><div class="v dzm-s-cases">-</div></div>
+                <div class="dzm-stat"><div class="k">CFR</div><div class="v dzm-s-cfr">-</div></div>
               </div>
               <div class="dzm-spark"><div class="dzm-spark-svg"></div><div class="dzm-spark-cap"></div></div>
             </div>
@@ -251,9 +252,10 @@ const def: WidgetDef = {
       badge.style.background = tint(badgeCol, 0.16);
       badge.style.color = badgeCol;
       badge.textContent = `${m.bands[bandIdx]} ${m.label.toLowerCase()}`;
-      q<HTMLElement>('.dzm-s-alarm').textContent = `${Math.round(Number(r?.p_alarm ?? 0) * (Number(r?.p_alarm ?? 0) <= 1 ? 100 : 1))}%`;
-      q<HTMLElement>('.dzm-s-cases').textContent = Number(r?.cases_7d ?? 0).toLocaleString();
-      q<HTMLElement>('.dzm-s-cfr').textContent = `${Number(r?.cfr_pct ?? 0).toFixed(1)}%`;
+      // Missing stays missing ("-"), never a 0.
+      q<HTMLElement>('.dzm-s-alarm').textContent = r?.p_alarm == null ? '-' : `${Math.round(Number(r.p_alarm) * (Number(r.p_alarm) <= 1 ? 100 : 1))}`;
+      q<HTMLElement>('.dzm-s-cases').textContent = r?.cases_7d == null ? '-' : Number(r.cases_7d).toLocaleString();
+      q<HTMLElement>('.dzm-s-cfr').textContent = r?.cfr_pct == null ? '-' : `${Number(r.cfr_pct).toFixed(1)}%`;
     };
 
     // ── Weekly-case sparkline (REAL series via ?spark=1) ────────────────
@@ -304,13 +306,13 @@ const def: WidgetDef = {
         const r = rowsByName[name];
         if (!r) return `<b>${esc(name)}</b><br/>No data`;
         const pa = Number(r.p_alarm ?? 0); const paPct = Math.round(pa <= 1 ? pa * 100 : pa);
-        return `<b>${esc(name)}</b><br/>Burden ${Math.round(Number(r.burden_incidence_100k ?? 0))}/100k, Readiness ${Math.round(Number(r.readiness_pct ?? 0))}%<br/>P(alarm) ${paPct}%, Cases 7d ${Number(r.cases_7d ?? 0).toLocaleString()}`;
+        return `<b>${esc(name)}</b><br/>Burden ${Math.round(Number(r.burden_incidence_100k ?? 0))}/100k (12 weeks), Readiness ${Math.round(Number(r.readiness_pct ?? 0))}%<br/>Alarm score ${paPct}%, Cases 7d ${Number(r.cases_7d ?? 0).toLocaleString()}`;
       };
       chartCleanup = choropleth(mapMount, {
         valuesByRegion, fmt: m.fmt, onSelect: selectRegion, ramp, tooltip,
         showScale: false,                                     // we draw our own overlaid legend
         worldContext: true,                                   // real surrounding land on water
-        height: 300,
+        height: 420,
         focusRegion: mapFocus,
         selected: selectedName || mapFocus,
       }, t, geo);
@@ -382,28 +384,25 @@ const def: WidgetDef = {
            <span class="m" title="${esc(topWName)}">${esc(topWName)}<span class="dzm-sumbadge" style="background:${tint(topWCol, 0.16)};color:${topWCol}">${Math.round(topWVal)}</span></span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.navy['600'], 0.12)};color:${t.navy['600']}"><svg class="ico"><use href="#i-chart-bar"/></svg></span>
-           <span style="min-width:0"><span class="l">${esc(soleName!)} median burden</span><span class="m">${Math.round(wMed)}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span>
-           <span class="s">across ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}</span></span>`;
+           <span style="min-width:0"><span class="l">${esc(soleName!)} median burden</span><span class="m">${Math.round(wMed)}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span></span>`;
       } else {
         const sorted = [...rows].sort((a, b) => Number(b[m.col] ?? 0) - Number(a[m.col] ?? 0));
         const highest = sorted[0];
-        const highName = highest ? regionName(String(highest.region)) : '—';
+        const highName = highest ? regionName(String(highest.region)) : '-';
         const highVal = highest ? Number(highest[m.col] ?? 0) : 0;
         const highCol = colorAt(stops, Math.max(0, Math.min(1, highVal / max)));
         const med = median(vals);
         q<HTMLElement>('.dzm-sum-high').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.status.alert, 0.13)};color:${t.status.alert}"><svg class="ico"><use href="#i-star"/></svg></span>
-           <span style="min-width:0"><span class="l">Highest ${esc(m.label.toLowerCase())} region</span>
+           <span style="min-width:0"><span class="l">${metric === 'burden' ? 'Highest 12-week incidence' : `Highest ${esc(m.label.toLowerCase())} region`}</span>
            <span class="m" title="${esc(highName)}">${esc(highName)}<span class="dzm-sumbadge" style="background:${tint(highCol, 0.16)};color:${highCol}">${esc(m.fmt(highVal))}</span></span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.navy['600'], 0.12)};color:${t.navy['600']}"><svg class="ico"><use href="#i-chart-bar"/></svg></span>
-           <span style="min-width:0"><span class="l">National median</span><span class="m">${esc(m.fmt(med))}</span>
-           <span class="s">across ${rows.length} region${rows.length === 1 ? '' : 's'} in scope</span></span>`;
+           <span style="min-width:0"><span class="l">National median</span><span class="m">${esc(m.fmt(med))}</span></span>`;
       }
       q<HTMLElement>('.dzm-sum-fresh').innerHTML =
         `<span class="dzm-sumchip" style="background:${tint(t.navy['500'], 0.12)};color:${t.navy['500']}"><svg class="ico"><use href="#i-clock"/></svg></span>
-         <span style="min-width:0"><span class="l">Data freshness</span><span class="m">${dataThrough ? esc(fmtDate(dataThrough)) : '—'}</span>
-         <span class="s">latest reported week</span></span>`;
+         <span style="min-width:0"><span class="l">Data freshness</span><span class="m">${dataThrough ? esc(fmtDate(dataThrough)) : '-'}</span></span>`;
 
       updateSelected();
     };

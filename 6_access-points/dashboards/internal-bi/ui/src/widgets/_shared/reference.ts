@@ -269,6 +269,28 @@ export function isClimateSensitive(programme: string): boolean {
   return d ? d.climate : false;
 }
 
+/** The model alarm score, shown as 0 to 100. One sentence, reused as the
+ *  tooltip wherever the score appears, so every page defines it the same way. */
+export const ALARM_SCORE_TIP =
+  'Alarm score: how far the latest week\'s cases sit above the usual level for that week ' +
+  '(an anomaly score, not a forecast or a probability). 50 = the alert threshold, 100 = far above.';
+
+/** "2026-06-29" becomes "29 Jun 2026" (as-of labels). Unparseable input returns ''. */
+export function asOfLabel(v: unknown): string {
+  const s = String(v ?? '');
+  const d = new Date(s.length <= 10 ? `${s}T00:00:00` : s);
+  if (!s || isNaN(d.getTime())) return '';
+  const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+  return `${d.getDate()} ${mo} ${d.getFullYear()}`;
+}
+
+/** "2026-06" becomes "Jun 2026" (month as-of labels). Anything else is returned as is. */
+export function monthLabel(v: unknown): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(v ?? ''));
+  if (!m) return String(v ?? '');
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[2] - 1]} ${m[1]}`;
+}
+
 /** Signal-chart UI model label → real ml run model id. */
 export const signalModelId = (uiLabel: string): string =>
   ({ ears_c1: 'ears', farrington: 'outbreak', seasonal_naive: 'seasonal', ewars_csd: 'ewars_lite' } as Record<string, string>)[uiLabel] || 'ears';

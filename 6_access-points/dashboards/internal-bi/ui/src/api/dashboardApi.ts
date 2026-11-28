@@ -30,7 +30,7 @@ const PAGE_PREFIXES: Record<string, string> = {
 const PAGE_TITLES: Record<string, string> = {
   overview: 'Overview',
   disease:  'Disease Surveillance',
-  resource: 'Resource Management',
+  resource: 'Commodity Management',
   service:  'Service Performance',
   export:   'Data Export & Query',
   settings: 'Profile & Settings',
