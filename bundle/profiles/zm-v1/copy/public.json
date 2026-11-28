@@ -2,8 +2,8 @@
   "_note": "Zambia copy deck. Figures are published national indicators with their source named on each line — a demo that invents coverage numbers for a real country is worse than one that shows none.",
   "govbar": {
     "skip": "Skip to content",
-    "mark_text": "{platform.abbr}",
-    "mark_tag": "{ministry.name} · {country.name}",
+    "mark_text": "{platform.name}",
+    "mark_tag": "Powered by Palladium",
     "nav": {
       "home": "Home",
       "data": "Open data",
