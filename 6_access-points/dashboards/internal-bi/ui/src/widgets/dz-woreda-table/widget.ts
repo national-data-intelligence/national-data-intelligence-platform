@@ -18,7 +18,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
-import { regionName, levelName, ALARM_SCORE_TIP } from '../_shared/reference';
+import { regionName, levelName } from '../_shared/reference';
 
 // Value → pill token. Both cases covered so tone stays case-robust like the pre-X5 lookup.
 const READY_TONE: Record<string, string> = {
@@ -40,14 +40,12 @@ const def: WidgetDef = {
       rank: r.rank ?? '',
       woreda: r.woreda ?? '-',
       region: regionName(String(r.region ?? '')),
-      // Missing stays missing ("-"). Readiness arrives as a % (share of tracer
-      // commodities with 1+ month of stock in the woreda's region).
-      cases: r.cases_12w == null ? null : Number(r.cases_12w).toLocaleString(),
-      incidence: r.incidence_100k == null ? null : Number(r.incidence_100k),
-      cfr: r.cfr_pct == null ? null : `${Number(r.cfr_pct).toFixed(1)}%`,
-      p_alarm: r.p_alarm == null ? null : Math.round(Number(r.p_alarm)),
-      readiness: r.readiness == null ? null : `${Math.round(Number(r.readiness))}%`,
-      reliability: r.reliability == null ? null : String(r.reliability),
+      cases: Number(r.cases_12w ?? 0).toLocaleString(),
+      incidence: Number(r.incidence_100k ?? 0),
+      cfr: `${Number(r.cfr_pct ?? 0).toFixed(1)}%`,
+      p_alarm: Number(r.p_alarm ?? 0),
+      readiness: String(r.readiness ?? '-'),
+      reliability: String(r.reliability ?? '-'),
     }));
     const columns: TableColumn[] = [
       { id: 'rank', label: '#' },
@@ -56,13 +54,13 @@ const def: WidgetDef = {
       { id: 'cases', label: 'Cases (12w)' },
       { id: 'incidence', label: 'Incidence /100k' },
       { id: 'cfr', label: 'CFR %' },
-      { id: 'p_alarm', label: 'Alarm score', title: ALARM_SCORE_TIP },
-      { id: 'readiness', label: 'Readiness', format: 'pill', tone: READY_TONE,
-        title: 'Region stock readiness: share of tracer commodities with at least 1 month of stock.' },
+      { id: 'p_alarm', label: 'P(alarm)', format: 'pct' },
+      { id: 'readiness', label: 'Readiness', format: 'pill', tone: READY_TONE },
       { id: 'reliability', label: 'Reliability', format: 'pill', tone: RELIA_TONE },
     ];
 
     ctx.el.innerHTML = `
+      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Woredas with the heaviest disease burden over the last 12 weeks, ranked worst-first with readiness and reporting reliability so signal meets response.</p>
       <div class="dz-wt-tbl"></div>`;
     const mount = ctx.el.querySelector<HTMLElement>('.dz-wt-tbl')!;
     return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });

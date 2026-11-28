@@ -54,7 +54,7 @@ SPA widget → GET /gw/permissions/widget/<id>/data  (proxy → gateway /api/…
 | `dz-climate-ts` | `bi_idsr.mart_idsr_climate_drivers` | — | DC.PRO |
 | `dz-climate-corr` | `bi_idsr.mart_idsr_climate_drivers` | — | DC.PRO |
 
-### Commodity Management page (route `resource`)
+### Resource Management page
 
 | Widget | Primary mart | Also reads | data_class |
 |--------|--------------|-----------|-----------|

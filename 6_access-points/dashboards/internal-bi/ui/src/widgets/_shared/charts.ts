@@ -215,9 +215,6 @@ export interface TableColumn {
    *  omitted the cell value itself is the href. Only http(s) URLs render as an
    *  <a> — anything else falls back to a muted dash (scheme validation). */
   href?: string;
-  /** Optional header tooltip (the native title attribute on the <th>): a short
-   *  definition of the column, so the header itself stays a plain label. */
-  title?: string;
 }
 
 /** Client-paginated / searchable / sortable table. Owns its own view state in a
@@ -245,7 +242,7 @@ export function paginatedTable(
     if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : '-'}</td>`;
     if (col.format === 'pill') {
       const tok = col.tone?.[String(v)] ?? pillClass(v);
-      return v == null || v === '-' ? `<td${sa}>-</td>` : `<td${sa}><span class="pill ${tok}">${v}</span></td>`;
+      return `<td${sa}><span class="pill ${tok}">${v != null ? v : '-'}</span></td>`;
     }
     if (col.format === 'link') {
       const raw = col.href ? r[col.href] : v;
@@ -253,7 +250,7 @@ export function paginatedTable(
       const label = v != null && v !== '' ? String(v) : 'Open';
       return ok
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
-        : `<td${sa}><span style="color:${theme.ink[3]}">-</span></td>`;
+        : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
     }
     return `<td${sa}>${v != null ? v : '-'}</td>`;
   };
@@ -294,7 +291,7 @@ export function paginatedTable(
     const stickyTh = `position:sticky;top:0;z-index:1;background:var(--surface,#fff)${opts.sort ? ';cursor:pointer;user-select:none' : ''}`;
     const arrow = (c: TableColumn) => state.sort === c.id ? (state.sortDir < 0 ? ' ↓' : ' ↑') : '';
     wrap.innerHTML = `<table class="dash">
-      <thead><tr>${columns.map(c => `<th data-col="${c.id}" style="${stickyTh}"${c.title ? ` title="${escAttr(c.title)}"` : ''}>${c.label}${opts.sort ? arrow(c) : ''}</th>`).join('')}</tr></thead>
+      <thead><tr>${columns.map(c => `<th data-col="${c.id}" style="${stickyTh}">${c.label}${opts.sort ? arrow(c) : ''}</th>`).join('')}</tr></thead>
       <tbody>${pageRows.map((r, i) => `<tr>${columns.map(c => cell(r, c, startIdx + i)).join('')}</tr>`).join('')}</tbody>
     </table>`;
     el.appendChild(wrap);
@@ -348,13 +345,11 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
   // Row symmetry across the WHOLE strip (owner 2026-07-07): if ANY tile carries a
   // sub / delta / foot row, EVERY tile renders that row (empty where absent) so
   // labels, values and captions all fall on the same horizontal line.
-  // Owner rule 2026-11-28: a tile is its label and its value. Sub-lines,
-  // deltas and footnotes are not drawn (callers may still pass them).
-  const hasSub = false;
-  const hasDelta = false;
-  const hasFoot = false;
+  const hasSub = cells.some(c => c.sub);
+  const hasDelta = cells.some(c => c.delta);
+  const hasFoot = cells.some(c => c.foot || c.note);
   el.innerHTML =
-    `<div style="display:grid;grid-template-columns:repeat(${trackCols},minmax(0,1fr));gap:.7rem;height:100%">` +
+    `<div style="display:grid;grid-template-columns:repeat(${trackCols},1fr);gap:.7rem;height:100%">` +
     cells.map(c => {
       const ic = c.iconColor || theme.navy['600'];
       const head = c.icon
@@ -708,11 +703,11 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);
   const markAreaData = intervals.map(([a, b]) => [{ xAxis: w[a] }, { xAxis: w[b] }]);
   const legendNames = ['Observed', 'Expected', 'Alarm threshold'];
-  if (opts.showCI) legendNames.push('95% range of expected');
+  if (opts.showCI) legendNames.push('95% CI');
   if (opts.showAlarms) legendNames.push('Alarm-flagged week');
   const ci = opts.showCI ? [
     { name: 'CI lo', type: 'line', symbol: 'none', data: bandLo, lineStyle: { opacity: 0 }, stack: 'ci', tooltip: { show: false } },
-    { name: '95% range of expected', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
+    { name: '95% CI', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
   ] : [];
   const al = opts.showAlarms ? [{ name: 'Alarm-flagged week', type: 'scatter', data: alarmPoints, symbolSize: 8, itemStyle: { color: '#9F1239', borderColor: theme.paper, borderWidth: 1 }, z: 12 }] : [];
   chart.setOption({
@@ -725,10 +720,7 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
     series: [
       ...ci,
       { name: 'Alarm threshold', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
-      // Expected is a thin SOLID blue line (the palette's anomaly-low blue), so it
-      // stays distinct from the dark Observed line and never reads as a second
-      // threshold: the orange threshold is the only dashed series.
-      { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.ramps.anomalyZScore[0], width: 1.5, type: 'solid' }, itemStyle: { color: theme.ramps.anomalyZScore[0] }, z: 5 },
+      { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.navy['600'], width: 1.5, type: 'dashed' }, itemStyle: { color: theme.navy['600'] } },
       { name: 'Observed', type: 'line', symbol: 'none', smooth: true, data: s.observed, lineStyle: { color: '#1E293B', width: 2.2 }, itemStyle: { color: '#1E293B' }, z: 6, markArea: markAreaData.length ? { silent: true, itemStyle: { color: 'rgba(159,18,57,0.06)' }, data: markAreaData } : undefined },
       ...al,
     ],
@@ -991,10 +983,7 @@ export interface StatCardSpec {
  *  Reference-golden layout: subtitle wraps naturally (goldens show 2-line
  *  descriptors), value(+spark) row, target note, optional body block, ▲/▼ delta
  *  pinned to the card bottom — note/delta rows render only when present. */
-export function statCard(el: HTMLElement, spec: StatCardSpec, theme: Theme): () => void {
-  // Owner rule 2026-11-28: the card title (host chrome) and the value carry the
-  // card; subtitle, note and delta lines are not drawn.
-  const s: StatCardSpec = { ...spec, subtitle: undefined, note: undefined, delta: undefined };
+export function statCard(el: HTMLElement, s: StatCardSpec, theme: Theme): () => void {
   const deltaColor = s.delta ? (s.deltaGood === false ? theme.status.alert : theme.status.good) : '';
   el.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;gap:.3rem">

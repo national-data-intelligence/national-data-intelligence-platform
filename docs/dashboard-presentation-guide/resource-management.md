@@ -1,12 +1,11 @@
-# Internal BI: Commodity Management (route `resource`)
+# Internal BI → Resource Management
 
 *Part of the NHDW Dashboard Presentation Guide — see [README.md](README.md). Read
 [general.md](general.md) first. Metric formulas: [metric-glossary.md](metric-glossary.md).
 Data provenance: [data-sources.md](data-sources.md).*
 
-Catalog: `.../catalog/pages/internal-bi--resource.yaml` + the seven
-`sections/internal-bi--resource--*.yaml` files. The page was titled "Resource
-Management"; only the label changed (route id, page id and grants are the same).
+Catalog: `.../catalog/pages/internal-bi--resource.yaml` + the four
+`sections/internal-bi--resource--*.yaml` files.
 
 ---
 
@@ -34,20 +33,14 @@ Management"; only the label changed (route id, page id and grants are the same).
 > catchment weighting (so all 14 regions are covered and nothing is
 > double-counted). There is **no honest facility-level supply cut**.
 
-Sections, grouped by eyebrow (one scroll, ordered by section `ordering`):
-**Now** (Stockout Headline, National Stock Distribution, Act This Week, Supply
-Stress Geography), **Risk ahead** (Stockout Forecast with Days to Stockout),
-**History** (Stockout Impact on Service, Commodity Detail).
-
-> **Data as of.** Every lane on this page ends in **June 2026** (stock 2026-06,
-> IDSR week of 29 Jun 2026, cold chain 2026-06). The supply data is a simulated
-> national HCMIS profile, not client data.
+Sections: **Stockout Headline** → **Supply Stress Geography** → **Commodity
+Detail** → **Stockout Impact on Service**.
 
 ---
 
 ## Section: Stockout Headline
 
-*`internal-bi--resource--stockout-headline.yaml`, eyebrow "Now · commodity availability".
+*`internal-bi--resource--stockout-headline.yaml`, eyebrow "Commodity availability".
 Widgets: `rm-hero` (5 cols, 3 rows), `rm-statboard` (7 cols, 3 rows).*
 
 - **Purpose.** The at-a-glance current supply state.
@@ -62,15 +55,9 @@ Widgets: `rm-hero` (5 cols, 3 rows), `rm-statboard` (7 cols, 3 rows).*
 - **Data source.** `bi_supply.mart_resource_allocation` (month × commodity,
   national) + a subselect on `bi_supply.mart_supply_region_stock`. `data_class` =
   `DC.STK`.
-- **Fields.** commodities_at_risk (national average `mos<3`),
-  commodity_region_pairs (region-commodity pairs with `mos<3`), total_region_pairs
-  (all pairs in the latest month), already_stockout (`mos<1`), urgent_items
-  (`mos<1`), data_month, and **honest NULLs** (printed "-", never 0):
+- **Fields.** commodities_at_risk (`mos<3`), commodity_region_pairs (`mos<3`),
+  already_stockout (`mos<1`), urgent_items (`mos<1`), and **honest NULLs**:
   value_at_risk_etb, services_exposed, estimated_service_disruption.
-- **What the card says.** "8 under 3 months of stock, national average, Jun 2026",
-  then two chips: "0 stocked out nationally" and "194 of 476 region-commodity pairs
-  under 3 months" (demo data). The old line "of 194 commodity-region pairs" read as
-  a total; 194 is the number of pairs at risk.
 - **Calculation.** All at the **latest month**. "at risk" = `mos < 3` months of
   stock; "stockout/urgent" = `mos < 1`.
 - **Filters / geo / period.** Supports programme and commodity. **Period is
@@ -80,8 +67,7 @@ Widgets: `rm-hero` (5 cols, 3 rows), `rm-statboard` (7 cols, 3 rows).*
 - **Limitations.** Monetary value-at-risk and service-exposure are honest NULL (no
   pricing or commodity→service linkage feed at this grain).
 - **Common misinterpretations.** "At risk" (`mos<3`) is a warning band, not
-  "stocked out"; "stocked out" is `mos<1`. A national 0 stocked out does not mean
-  no regional stockouts: the heatmap shows region cells under 1 month.
+  "stocked out"; "stocked out" is `mos<1`.
 - **Talking points.** "Two thresholds: under 3 months = watch, under 1 month =
   act now." / "We don't show a birr value — no pricing feed, so we won't invent
   one."
@@ -102,11 +88,12 @@ Widgets: `rm-hero` (5 cols, 3 rows), `rm-statboard` (7 cols, 3 rows).*
 ## Section: Supply Stress Geography
 
 *`internal-bi--resource--supply-stress-geography.yaml`. Widgets: `rm-map` (7 cols),
-`rm-hotspots` (5 cols). The heatmap now has its own section (below).*
+`rm-hotspots` (5 cols), `rm-stock-heatmap` (full width).*
 
-- **Purpose.** Where supply is stressed, ranked and mapped.
-- **Interpretation.** Map + hotspots read the same region stress metric: the share
-  of a region's commodities with under 3 months of stock (shown with a %).
+- **Purpose.** Where supply is stressed, ranked and mapped, plus the full
+  commodity × region stock matrix.
+- **Interpretation.** Map + hotspots read the same region stress metric; the
+  heatmap is the drill-in.
 - **Questions answered.** Which regions have the most commodities under stress?
   Which commodity is short in which region?
 - **Message.** "The map tells you where; the heatmap tells you what."
@@ -115,10 +102,7 @@ Widgets: `rm-hero` (5 cols, 3 rows), `rm-statboard` (7 cols, 3 rows).*
 
 - **Data source.** `bi_supply.mart_supply_region_stock` (latest month).
 - **Fields.** region, composite_score = **drug_stress** = % of a region's
-  commodities with `mos < 3`; facility_gap & readiness_gap are honest NULL. A view
-  button is offered only when its metric has a value in some region, so the
-  Facility gap and Readiness gap buttons are hidden until a source lands; the
-  region strip and tooltip list only the components with data.
+  commodities with `mos < 3`; facility_gap & readiness_gap are honest NULL.
 - **Filters / geo / period.** Supports region. **Period hidden** (latest-month
   regional stress — current state).
 - **Common misinterpretations.** Higher `drug_stress` = worse (more commodities
@@ -127,25 +111,17 @@ Widgets: `rm-hero` (5 cols, 3 rows), `rm-statboard` (7 cols, 3 rows).*
 ### Widget: Supply Hotspots (`rm-hotspots`)
 
 - **Data source.** `bi_supply.mart_supply_region_stock` (latest month).
-- **Fields.** rank, region, **composite** (= % commodities with `mos<3`, column
-  "Under 3 months"), exposed_services / service_volume_month / trend all honest
-  NULL. Columns with no value in any row are not drawn. No service-volume
-  weighting is applied (the lead used to claim one).
+- **Fields.** rank, region, **composite** (= % commodities with `mos<3`),
+  exposed_services / service_volume_month / trend all honest NULL.
 - **Filters / geo / period.** Supports region. **Period hidden.** Deterministic
   rank (region tiebreak). Top 12.
 - **Talking point.** "Same stress metric as the map, ranked — the worst regions
   first."
 
-## Section: National Stock Distribution
-
-*`internal-bi--resource--stock-distribution.yaml` (ordering 12, directly under the
-Stockout Headline). Widget: `rm-stock-heatmap` (full width). The section title is
-the widget title, so the card shows no second heading.*
-
 ### Widget: National Stock Distribution (`rm-stock-heatmap`)
 
-*(Formerly the "drug-stock heatmap"; it sat at the bottom of Supply Stress
-Geography.)*
+*(This is the widget formerly described as the "drug-stock heatmap" — now titled
+"National Stock Distribution".)*
 
 - **Data source.** `bi_supply.mart_supply_region_stock` (latest month).
 - **Fields.** commodity_name, region_id, **mos** (rounded to 1 dp) — the widget
@@ -173,17 +149,11 @@ Geography.)*
   excursions / adverse events?
 - **Message.** "Availability isn't the whole story — waste and cold-chain matter."
 
-### Widget: Wastage (`rm-wastage`; formerly "Wastage & Consistency")
+### Widget: Wastage & Consistency (`rm-wastage`)
 
 - **Data source.** `bi_supply.mart_resource_allocation`.
 - **Fields.** commodity, **wastage_score** = `100·wastage_units ÷ received`,
   **use_band** (`≥10` High, `≥3` Moderate, else Low).
-- **What the card shows.** Treemap boxes carry the score with a % sign (% of
-  received stock expired or damaged, summed over the window). The right panel,
-  **Wastage bands**, shows the share of the shown commodities in High, Moderate
-  and Low. It used to be titled "Use vs service output" and looked for
-  adequate/high/low labels the data never sends, so every line read 0%. A
-  use-versus-service consistency check is not computed yet.
 - **Filters / geo / period.** Supports programme, commodity, **and period (month
   grain)**. Only commodities with `received > 0`. Top 14 by wastage.
 - **Common misinterpretations.** wastage_score is **% of received units wasted**
@@ -193,49 +163,38 @@ Geography.)*
 
 - **Data source.** `bi_hmis.mart_epi_cold_chain_safety` (latest month, national).
   `data_class` = `DC.CAT`.
-- **Fields.** temperature_excursions, prev_excursions (previous month),
-  aefi_serious, aefi_mild, linked_aefi_events (total), month_id, prev_month_id (all
-  real); affected_batches, recipients_exposed, batch_notes are honest NULL and no
-  longer drawn.
-- **Tiles.** Temperature excursions (latest month, national), Excursions previous
-  month, Serious AEFI reports, Mild AEFI reports. Captions name the month; the old
-  "logged this quarter" and "doses, FHIR-linked" captions were not true.
+- **Fields.** temperature_excursions, linked_aefi_events (both real); affected
+  _batches, recipients_exposed, batch_notes are honest NULL.
 - **Filters / geo / period.** No geo (national). **Period hidden** (latest-month
   snapshot).
 - **Common misinterpretations.** AEFI = Adverse Events Following Immunization;
   "linked" here means counted in the same month, not causally linked to a specific
   excursion.
-- **Talking point.** "Fridge temperature alarms and vaccine side-effect reports,
-  national, from monthly facility reporting. They are reported side by side, not
-  linked: there is no batch-level cold-chain feed yet."
+- **Talking point.** "Excursions and AEFI are real; batch-level detail is honestly
+  blank — no batch-level cold-chain feed yet."
 
 ---
 
 ## Section: Stockout Impact on Service
 
-*`internal-bi--resource--stockout-impact-service.yaml`, eyebrow "History". Widgets:
-`rm-stockout-impact` (full width), `rm-events` (full width). Days to Stockout moved
-to the Stockout Forecast section ("Risk ahead").*
+*`internal-bi--resource--stockout-impact-service.yaml`. Widgets: `rm-stockout-impact`
+(7 cols), `rm-forecast` (5 cols), `rm-events` (full width).*
 
-- **Purpose.** Translate past stock shortages into **service consequences**.
-- **Interpretation.** Impact table = missed services; events = the actual stockout
-  episodes.
-- **Questions answered.** Which stockouts cost the most services? What stockout
-  episodes actually happened?
+- **Purpose.** Translate stock shortages into **service consequences** and
+  forward risk.
+- **Interpretation.** Impact table = missed services; forecast = days to stockout;
+  events = the actual stockout episodes.
+- **Questions answered.** Which stockouts cost the most services? What runs out
+  soonest? What stockout episodes actually happened?
 - **Message.** "This is the 'so what' — stock numbers become missed appointments."
 
 ### Widget: Stockout Impact (`rm-stockout-impact`)
 
 - **Data source.** `bi_supply.mart_stockout_service_impact`. `data_class` =
   `DC.STK`.
-- **Fields.** commodity, region, days_out_ytd (a rolling 12 months, shown as
-  "Days out (last 12 months)"; it is not year to date), **estimated_missed
-  _services** (a derived estimate or NULL, shown as "No linked service"),
-  service_disruption_pct ("-" when NULL); facilities_affected & trend are honest
-  NULL and their columns are not drawn while every row is empty.
-- **Known limitation.** The mart anchors its 12-month window on today's date, not
-  on the data's latest month, so the list shrinks as time passes with no new data.
-  The fix is a dbt view change (not in this release).
+- **Fields.** commodity, region, days_out_ytd (12-month), **estimated_missed
+  _services** (a derived estimate or NULL), service_disruption_pct; facilities
+  _affected & trend are honest NULL.
 - **Calculation.** estimated_missed_services ≈ `days_out × (enabled indicator's
   monthly regional volume ÷ 30)` — the commodity→service linkage rides the
   `commodity_reference.enables_indicator` seed; where no linkage exists the value
@@ -252,25 +211,14 @@ to the Stockout Forecast section ("Risk ahead").*
   treat it as directional. **_Requires confirmation_** of the exact per-indicator
   volume basis if pressed (defined in the mart).
 
-### Widget: Days to Stockout by Warehouse (`rm-forecast`)
+### Widget: Days to Stockout Timeline (`rm-forecast`)
 
-*Now in the Stockout Forecast section (eyebrow "Risk ahead"), full width under the
-model tile. It is a burn-rate calculation, not the model.*
-
-- **Data source.** `bi_supply.mart_supply_stockout_forecast` (hub × commodity), hub
-  name from `nhdw_vault_business.v_sat_hcmis_environment_current` (the same lookup
-  `mart_supply_stockout_events` uses). `data_class` = `DC.STK`.
-- **Fields.** commodity, hub, as_of, **days_left** (`projected_days_remaining`),
-  floor_days (0), horizon_days (90).
+- **Data source.** `bi_supply.mart_supply_stockout_forecast`. `data_class` =
+  `DC.STK`.
+- **Fields.** commodity, **days_left** (`projected_days_remaining`), floor_days
+  (0), horizon_days (90).
 - **Calculation.** Days-to-stockout = latest on-hand ÷ (12-month AMC per day),
-  computed in the mart. The chart shows a 0-line and a 90-day horizon. The 12
-  warehouse stocks with the fewest days: a display cap, not a count. Each bar is
-  labelled "Commodity, Hub hub"; the footer stamps the stock date. The old
-  hard-coded "Batch, updated 2 days ago" and "14-day floor" lines are gone.
-- **Three "at risk" numbers.** The headline 8 (national average under 3 months),
-  the forecast tile 7 (national forecast under 90 days) and these 12 (individual
-  warehouse stocks) use different grains; see
-  [metric-glossary.md](metric-glossary.md).
+  computed in the mart. The chart shows a 0-line and a 90-day horizon. Soonest 12.
 - **Filters / geo / period.** Supports commodity. **Period hidden** — a
   forward-looking single-as-of snapshot (a history window can't change "current
   forecast").
@@ -280,20 +228,16 @@ model tile. It is a burn-rate calculation, not the model.*
 ### Widget: Recent stockout events (`rm-events`)
 
 - **Data source.** `bi_supply.mart_supply_stockout_events`. `data_class` = `DC.STK`.
-- **Fields.** region_id, commodity_name, hub_name (shown as Warehouse),
-  episode_start_month, months_out, days_out, severity, status.
-- **Severity.** How long the warehouse was empty: 1 month Moderate, 2 months High,
-  3 or more Critical (Critical in alert red, High amber, Moderate grey). The mart's
-  alert / watch / critical names had the colours the wrong way round.
+- **Fields.** region_id, commodity_name, episode_start_month, months_out, days_out,
+  severity, status.
 - **Filters / geo / period.** Supports region, programme, commodity, **period**
   (episodes **starting** in the window, `episode_start_month`, month grain). Most
   recent 50.
 - **Common misinterpretations.** One row = one stockout **episode** (a run of
   zero-stock), not one day.
 
-> **Note on `rm-act-week`** ("Act This Week", eyebrow "Outbreaks vs response
-> stock"): placed on this page (section `internal-bi--resource--act-this-week.yaml`,
-> ordering 14, in the "Now" group). It joins outbreak pressure to response-commodity
-> stock from `bi_supply.mart_supply_outbreak_response`; the same logic also feeds
-> line 1 of the Overview **Decision Brief**
+> **Note on `rm-act-week`** ("Act this week"): a fetcher exists
+> (`bi_supply.mart_supply_outbreak_response`) that joins outbreak pressure to
+> response-commodity stock, but it is **not placed** in the current Resource page
+> catalog. Its logic instead surfaces as line 1 of the Overview **Decision Brief**
 > (see [bi-dashboard.md](bi-dashboard.md#the-decision-brief-narrative-86--per-narrative-block)).

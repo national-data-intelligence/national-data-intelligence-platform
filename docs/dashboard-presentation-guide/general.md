@@ -30,7 +30,7 @@ laid out on a 12-column grid.
 
 ### Section anatomy
 - **Title** (e.g. "Where to Act Now") and an optional **eyebrow** (a small
-  kicker above the title, e.g. "Current outbreaks · IDSR weekly reports in DHIS2").
+  kicker above the title, e.g. "EWARS · notifiable diseases").
 - `dense: true` on every section — a compact grid with tight gutters.
 - Widgets flow left-to-right, wrapping to a new row when their spans overflow 12
   columns. `col_span: 12` = full width; `col_span: 3` = a quarter-width tile
@@ -56,7 +56,7 @@ Each page declares which filters it shows (`filters:` in the page YAML):
 |------|-----------------|
 | Overview | region |
 | Disease Surveillance | region, period, programme |
-| Commodity Management (route `resource`) | region, period, programme, commodity |
+| Resource Management | region, period, programme, commodity |
 | Service Performance | region, period, programme |
 
 Filter **option lists** are fixed reference tables in
@@ -262,7 +262,7 @@ role-scoping, this is the mechanism to point at.
 | Term | Meaning in this system |
 |------|------------------------|
 | **IDSR** | Integrated Disease Surveillance & Response — Ethiopia's notifiable-disease reporting, carried through DHIS2 as weekly aggregates. |
-| **EARS** | Early Aberration Reporting System: the anomaly-detection method behind the disease alarm score (default model `ears`). EWARS (Early Warning, Alert and Response System) is the WHO surveillance approach; no EWARS system is connected to this platform. |
+| **EWARS / EARS** | Early-Warning Alert & Response System / Early Aberration Reporting System — the anomaly-detection approach behind the disease signal + alarm widgets. |
 | **HMIS** | Health Management Information System — routine monthly service data (DHIS2). |
 | **DHIS2** | The district health information platform; source of HMIS + IDSR + population data. |
 | **HCMIS / EPSS** | Health Commodity Management Information System / Ethiopian Pharmaceuticals Supply Service — the drug supply-chain source (stock, consumption). |
@@ -272,7 +272,7 @@ role-scoping, this is the mechanism to point at.
 | **MOS** | Months of Stock = stock on hand ÷ average monthly consumption. |
 | **AMC** | Average Monthly Consumption (12-month moving). |
 | **CFR** | Case Fatality Rate = deaths ÷ cases. |
-| **Alarm score / alarm_prob** (formerly "P(alarm)") | Anomaly score, not a probability and not a forecast: how far a woreda×disease's cases in the latest reported week sit above the usual level for that week (EARS). Shown 0 to 100; 50 = alert threshold, 100 = far above. |
+| **P(alarm) / alarm_prob** | Model-estimated probability a woreda×disease is in aberration this week (from the ML forecast run). |
 | **Completeness** | Reports/records received ÷ expected. |
 | **Cascade / continuum** | A care funnel (e.g. tested → positive → on treatment → suppressed); each step as a % of the entry step. |
 | **HSDIP** | Health Sector Development / Investment Plan — the public dashboard's target reference (see [public-portal.md](public-portal.md)). |
