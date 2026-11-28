@@ -43,7 +43,6 @@ const def: WidgetDef = {
     // no source yet) are not offered; the buttons return once data arrives.
     let opts: { id: Metric; label: string }[] = OPTS;
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="margin:0 0 .6rem;font-size:.8rem;line-height:1.35;color:var(--ink-3)">Regions shaded by the share of their commodities with under 3 months of stock, darkest where supply is tightest. Click a region to inspect it.</p>
       <div class="local-controls"><span class="lc-label">View</span><div class="seg"></div></div>
       <div class="rm-map-mount" style="min-height:340px"></div>
       <div class="region-info"><span class="ri-name"></span><span class="ri-stats">Click a region to inspect.</span></div>`;

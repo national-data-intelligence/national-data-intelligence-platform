@@ -63,7 +63,6 @@ const def: WidgetDef = {
     ];
 
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Woredas ranked by the model alarm score for the latest reported week, with 12-week cases, region stock readiness and reporting reliability.</p>
       <div class="dz-wt-tbl"></div>`;
     const mount = ctx.el.querySelector<HTMLElement>('.dz-wt-tbl')!;
     return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });

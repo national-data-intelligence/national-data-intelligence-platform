@@ -24,7 +24,6 @@ const def: WidgetDef = {
     const delta = latest - prev;   // data-derived, not hard-coded
 
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Share of audited encounters that fully followed clinical guidelines, with the monthly trend and a per-programme breakdown.</p>
       <div style="display:flex;gap:1rem;align-items:flex-start">
         <div style="flex:1;min-width:0">
           <div style="font-size:2rem;font-weight:800;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${latest}%</div>

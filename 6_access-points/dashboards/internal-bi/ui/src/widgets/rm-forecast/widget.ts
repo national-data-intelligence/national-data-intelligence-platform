@@ -28,7 +28,6 @@ const def: WidgetDef = {
     const horizon = Number(rows[0]?.horizon_days ?? 30);
     const asOf = asOfLabel(rows[0]?.as_of);
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">The ${data.length} warehouse stocks with the fewest days of cover left.</p>
       <div class="rm-fc-mount"></div>
       <div style="font-size:.7rem;color:${t.ink[4]};margin-top:.35rem">${asOf ? `Stock as of ${asOf}, ` : ''}${horizon}-day horizon</div>`;
     const mount = ctx.el.querySelector('.rm-fc-mount') as HTMLElement;
