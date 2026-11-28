@@ -53,7 +53,9 @@ const def: WidgetDef = {
     ];
 
     ctx.el.innerHTML = `
-      <div class="sv-fl-tbl"></div>`;
+      <p style="font-size:.82rem;color:${t.ink[2]};margin:0 0 .5rem">Official indicators with confidence and lineage</p>
+      <div class="sv-fl-tbl"></div>
+      <p style="margin:.5rem 0 0;font-size:.72rem;color:${t.ink[3]}">Confidence context = data-trust, not coverage. Targets: ${planLabel('flagship')} (blank = none set).</p>`;
     const mount = ctx.el.querySelector<HTMLElement>('.sv-fl-tbl')!;
     return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });
   },

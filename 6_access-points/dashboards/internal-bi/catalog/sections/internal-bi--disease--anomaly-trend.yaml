@@ -1,7 +1,7 @@
 id: internal-bi/disease/anomaly-trend
 page_id: internal-bi/disease
 title: Anomaly & Trend
-ordering: 30
+ordering: 40
 columns: 12
 dense: true
 widgets:

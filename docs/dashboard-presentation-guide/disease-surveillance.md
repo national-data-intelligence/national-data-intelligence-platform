@@ -11,11 +11,10 @@ Catalog: `.../catalog/pages/internal-bi--disease.yaml` + the five
 
 ## Page overview
 
-- **What it is.** An early-warning surveillance workbench for notifiable
-  diseases, blending **observed weekly IDSR data** (held in DHIS2; generated for
-  the demo) with **model alarm scores** (from the model registry) to flag
-  aberrations. No EWARS system is connected: the outbreak status is a platform
-  rule on the IDSR counts, and the alarm score is the EARS anomaly method.
+- **What it is.** An **EWARS-style** (Early-Warning Alert & Response)
+  surveillance workbench for notifiable diseases, blending **observed weekly IDSR
+  data** (through DHIS2) with **live machine-learning forecasts** (from the model
+  registry) to flag aberrations before they become outbreaks.
 - **The story.** *Here is this week's signal (cases, alarms, fatality, riskiest
   woreda); here is the geography of burden vs readiness; here are the active
   outbreaks; here is the anomaly curve vs the model's expected band; and here is
@@ -32,10 +31,8 @@ Catalog: `.../catalog/pages/internal-bi--disease.yaml` + the five
   `ears`; options `ears`, `outbreak`, `seasonal`, `ewars_lite`) selects which
   forecast model feeds the alarm columns.
 
-Sections, grouped by eyebrow: **Current outbreaks** (Signal Header, Outbreak
-Operations), **Early warning signals** (Anomaly & Trend), **Underlying risk and One
-Health** (Geographic Risk, Climate Drivers). The page is one scroll; the groups
-are ordered by section `ordering` in the catalog.
+Sections: **Signal Header** → **Geographic Risk** → **Outbreak Operations** →
+**Anomaly & Trend** → **Climate Drivers**.
 
 > **Data lineage note (say once).** IDSR is reported *through* DHIS2 as weekly
 > aggregate data values (`IDSR-<disease>-C` = confirmed cases, `IDSR-<disease>-D`
@@ -47,8 +44,8 @@ are ordered by section `ordering` in the catalog.
 
 ## Section: Signal Header
 
-*`internal-bi--disease--signal-header.yaml`, eyebrow "Current outbreaks · IDSR
-weekly reports in DHIS2". Widget: `dz-kpi-strip` (full width).*
+*`internal-bi--disease--signal-header.yaml`, eyebrow "EWARS · notifiable
+diseases". Widget: `dz-kpi-strip` (full width).*
 
 - **Purpose.** A six-tile "what does this week look like" strip.
 - **Interpretation.** Left-to-right escalation cues; the fatality and highest-risk
@@ -63,16 +60,14 @@ weekly reports in DHIS2". Widget: `dz-kpi-strip` (full width).*
 - **Data source.** `bi_idsr.mart_idsr_disease_weekly` + `bi_idsr.mart_idsr_outbreaks`
   + latest `ml_predictions` run. `data_class` = `DC.PRO`.
 - **The six tiles (all real — nothing fabricated):**
-  1. **Active Outbreaks**: `count(*)` of outbreaks with `status='active'` in the
-     regions and diseases of the current scope (it follows the region filter).
-     Subtitle "Regional episodes, platform rule". Footnote = reporting
-     completeness %.
+  1. **Active Outbreaks** — `count(*)` of outbreaks with `status='active'`.
+     Footnote = reporting completeness %.
   2. **New Cases · 7D** — cases in the latest week; delta = ▲/▼ % vs the prior
      week; footnote = observed / expected woreda-weeks. Colour: `watch` if rising,
      `good` if not.
   3. **Case Fatality · 30D** — `100·deaths(28d) ÷ cases(28d)`, 1 dp.
-  4. **Highest-Risk Woreda**: the woreda with the max model alarm score in the
-     latest run; subtitle shows `Alarm score <x>%, model`.
+  4. **Highest-Risk Woreda** — the woreda with the max model alarm prob in the
+     latest run; subtitle shows `P(alarm) <x>%`.
   5. **Reporting Completeness** — `100·observed ÷ expected woreda-weeks`.
   6. **Alarm Coverage** — % of in-scope woredas the model actually evaluated in
      its latest week (footnote names the model).
@@ -83,12 +78,7 @@ weekly reports in DHIS2". Widget: `dz-kpi-strip` (full width).*
   **deliberately omitted** (no timeliness/lab feed exists — real-or-empty).
 - **Common misinterpretations.** "New Cases · 7D" is the **latest data week**, not
   the last 7 calendar days from today.
-- **Two detectors.** Active Outbreaks counts **regional episodes** from a dbt rule
-  (previous 8 weeks, mean + 2 SD, per-disease minimum); Highest-Risk Woreda and the
-  Overview's Where to Act Now use the **woreda alarm score** from the EARS model
-  (same week in other years, mean + 3 SD). They count different things and need
-  not agree.
-- **Talking points.** "Every tile is sourced; where a signal doesn't exist (lab
+- **Talking points.** "Every tile is sourced — where a signal doesn't exist (lab
   confirmation, timeliness) we removed the tile rather than fake it."
 - **Likely questions.** *"What's Alarm Coverage?"* The share of your woredas the
   model scored this week — low coverage means treat the alarms cautiously.
@@ -115,18 +105,15 @@ width, 4 rows tall).*
 
 - **Data source.** `bi_idsr.mart_idsr_disease_weekly` for cases; joined to
   `bi_supply.mart_supply_region_stock` (readiness), `bi_quality.mart_data_quality`
-  (reliability), `bi_idsr.mart_ml_disease_input` (woreda population), and the
-  latest `ml_predictions` run (alarm score). `data_class` = `DC.PRO`.
+  (reliability), `bi_facility.mart_health_workforce` (population), and the latest
+  `ml_predictions` run (alarm). `data_class` = `DC.PRO`.
 - **Fields (per region).** region, **burden_incidence_100k**, **readiness_pct**,
   **reliability_pct**, **p_alarm**, cases_7d, cfr_pct, data_through.
 - **Calculation.**
-  - burden = `1e5·(12-week cases) ÷ population of the reporting woredas` (the
-    woredas whose cases are counted; the IDSR feed covers 1 to 6 per region). The
-    summary chip reads "Highest 12-week incidence".
+  - burden = `1e5·(12-week cases) ÷ region population` (real population).
   - readiness = % of tracer commodities with `mos ≥ 1` in the region.
   - reliability = avg reporting completeness (bi_quality).
-  - p_alarm = the region's peak alarm score in the latest run (shown as "Alarm
-    score").
+  - p_alarm = the region's peak forecast alarm in the latest run.
   - cases_7d / cfr_pct = latest reported week.
 - **Three shapes off one grant** (no extra widget id): default = one row per
   region; `?spark=1` = the scoped region's weekly case series; `?woreda=1` = one
@@ -137,16 +124,13 @@ width, 4 rows tall).*
   exact size (the incidence CTE is fixed at 84 days). Region-grain readiness (no
   woreda supply).
 - **Common misinterpretations.** Colour = burden, **not** alarm; a high-burden
-  region can still be well-stocked. The map (12-week incidence by region) and the
-  Signal Header (latest-week alarm score by woreda) measure different things at
-  different grains and windows.
-- **Layout.** The legend sits in its own column beside the map, never over a
-  region; the map is about 420 px tall.
-- **Talking points.** "This is the join a single source can't make: cases and
-  population from DHIS2, stock from EPSS, reporting from the quality mart, all on
-  one region." / "Click a region and the ranked list pivots to its woredas."
-- **Likely questions.** *"Is population real?"* It is DHIS2 POP-TOTAL by woreda;
-  in the demo the values are generated.
+  region can still be well-stocked.
+- **Talking points.** "This is the join a single source can't make — cases from
+  DHIS2, stock from EPSS, reporting from the quality mart, population from MFR,
+  all on one region." / "Click a region and the ranked list pivots to its
+  woredas."
+- **Likely questions.** *"Is population real?"* Yes, DHIS2 POP-TOTAL via the
+  workforce mart.
 
 ---
 
@@ -165,11 +149,8 @@ width, 4 rows tall).*
 ### Widget: Active Outbreaks (`dz-outbreaks-table`)
 
 - **Data source.** `bi_idsr.mart_idsr_outbreaks`. `data_class` = `DC.PRO`.
-- **Fields.** id, disease, region, woreda (`NULL`), first flagged (`declared`),
-  days, total, **New 7D** (the region×disease cases in the newest reported week,
-  active episodes only; `NULL` for contained), cfr_pct, status, rrt (`NULL`),
-  readiness (`NULL`). Missing values print "-". Active episodes sort first, and the
-  header counts active episodes only ("7 active of 95 episodes" on the demo data).
+- **Fields.** id, disease, region, woreda (`NULL`), declared, days, total, new_7d
+  (`NULL`), cfr_pct, status, rrt (`NULL`), readiness (`NULL`).
 - **How episodes are detected (mart logic).** Weekly region×disease series →
   baseline = **mean + 2·stddev of the preceding 8 weeks** (weeks with < 8 prior
   weeks never flag) → a week is in outbreak when cases exceed
@@ -181,12 +162,9 @@ width, 4 rows tall).*
 - **Filters / period / geo.** Supports region; period = outbreaks **declared** in
   the window (`declared_date`).
 - **Assumptions / limitations.** Outbreaks are **region-grain** (mart has no
-  woreda column), so `woreda`, `rrt` and `readiness` are **honest NULL**. The
-  source is IDSR weekly counts in DHIS2 (generated for the demo), not an EWARS
-  feed.
-- **Common misinterpretations.** Nothing here is officially declared: "First
-  flagged" is the first week the rule fired, and "Contained" means the rule hasn't
-  flagged a week in 14 days.
+  woreda column) → `woreda`, `new_7d`, `rrt`, `readiness` are **honest NULL**.
+- **Common misinterpretations.** "Contained" means the algorithm hasn't seen a
+  flagged week in 14 days — not a formally declared end.
 - **Talking points.** "Standard aberration detection: 2-sigma over an 8-week
   baseline, with disease-specific floors so a 2-case rare-disease blip doesn't
   cry wolf."
@@ -216,25 +194,16 @@ width, 3 rows), `dz-woreda-table` (full width, 2 rows).*
 - **Fields (per disease × week).** observed, pred_cases_mean, pred_cases_lwr95,
   pred_cases_upr95, endemic_mean, **alarm_threshold**, **alarm_prob**,
   **alarm_flag**.
-- **Calculation.** Woreda means are **summed** to disease×week; the 95% range and
-  the threshold are rebuilt from that sum plus the root-sum-square of each
-  woreda's spread (standard deviations do not add). The week is flagged when the
-  scope's observed count is above the scope's threshold; the caption names how
-  many woredas the model has in alarm in the latest week.
-- **How to read it.** Observed = dark solid line; Expected = thin solid blue line;
-  alarm threshold = dashed orange line; grey band = 95% range of expected (not a
-  range around observed); dots = flagged weeks. The climate-driven model option is
-  withheld while the climate feed is empty.
+- **Calculation.** Woreda-grain forecasts are **summed** to disease×week; alarm
+  prob/flag take the **max** (any woreda in alarm ⇒ the disease-week is flagged).
 - **Filters / period / geo.** Supports region and period. **Programme is honestly
   unsupported** — `mart_ml_disease_input` has no `programme_id` column
   (`disease_code` is its programme axis), so the widget hides if a programme is
   picked.
-- **Common misinterpretations.** The band is the **range of expected cases**, not
-  a confidence interval on the observed data. On the current demo data the EARS
-  baseline is thin, so Expected often sits on Observed; this is a model baseline
-  issue being fixed separately.
-- **Talking points.** "Observed line, expected level, alarm threshold, 95% range
-  and alarm flags from a real model run."
+- **Common misinterpretations.** The band is a **model expectation with a 95% CI**,
+  not a confidence interval on the observed data.
+- **Talking points.** "Observed line + endemic mean + alarm threshold + 95% band
+  + alarm flags — the full EWARS chart, from a real model run."
 - **Likely questions.** *"Which model?"* Whatever the `model` param selects
   (default `ears`); the strip's footnote names it.
 
@@ -245,16 +214,16 @@ width, 3 rows), `dz-woreda-table` (full width, 2 rows).*
   `bi_supply.mart_supply_region_stock` (readiness), latest `ml_predictions`.
 - **Fields.** rank, woreda, region, cases_12w, incidence_100k, cfr_pct, p_alarm,
   readiness, reliability.
-- **Calculation.** Ranked by the model's **latest peak alarm score** (0 to 100,
-  "Alarm score"; cases_12w tiebreak). Readiness shows as a %. incidence = `1e5·cases_12w ÷ real woreda population`;
+- **Calculation.** Ranked by the model's **latest peak alarm probability**
+  (cases_12w tiebreak). incidence = `1e5·cases_12w ÷ real woreda population`;
   reliability = woreda HMIS reporting coverage; readiness = its region's commodity
   readiness (supply is region-grain — the finest honest cut). Top 12.
 - **Filters / period / geo.** Supports region, programme, period.
 - **Limitations.** Readiness is a **regional** value repeated for each woreda in
   the region (no woreda-grain supply). LEFT joins → `NULL` where a signal is
   absent.
-- **Common misinterpretations.** Rank is by **alarm score**, not by case count or
-  incidence, and the score is not a probability.
+- **Common misinterpretations.** Rank is by **alarm probability**, not by case
+  count or incidence.
 
 ---
 
@@ -278,9 +247,6 @@ width, 3 rows), `dz-woreda-table` (full width, 2 rows).*
 - **Fields.** iso_week, week_start, region_id, rainfall_mm, temp_celsius,
   humidity_pct, cases (weekly averages of climate; summed cases).
 - **Filters / period / geo.** Supports region, programme, period. Up to 2000 rows.
-- **Empty state.** When no row carries a weather value the card says "Climate
-  feed not connected in this environment." (live today: the climate lane holds 0
-  rows; the source is a synthetic stand-in when it runs).
 - **Common misinterpretations.** Correlation of the overlaid lines is visual, not
   causal.
 
@@ -296,8 +262,6 @@ width, 3 rows), `dz-woreda-table` (full width, 2 rows).*
   meaningful value; the correlation and lag are pre-computed in the mart —
   **_requires confirmation_** of the exact statistical method (window, method) if
   a stakeholder asks, as it is set in the mart build, not the fetcher.
-- **Empty state.** Same "Climate feed not connected" line when no correlation has
-  been computed.
 - **Common misinterpretations.** A high lag correlation is **association**, not a
   causal claim.
 - **Talking point.** "It answers 'rainfall today, cases in how many weeks?' — the

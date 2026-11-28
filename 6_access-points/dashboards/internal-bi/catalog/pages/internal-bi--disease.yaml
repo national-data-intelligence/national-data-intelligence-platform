@@ -7,7 +7,7 @@ filters:
 - programme
 sections:
 - internal-bi/disease/signal-header
+- internal-bi/disease/geographic-risk
 - internal-bi/disease/outbreak-operations
 - internal-bi/disease/anomaly-trend
-- internal-bi/disease/geographic-risk
 - internal-bi/disease/climate-drivers

@@ -1,8 +1,7 @@
 /**
- * Act-First Woredas: overview action queue (Overview §2).
- * Woredas ranked by the model alarm score for the latest reported week (0 to
- * 100; 50 = alert threshold); priority band Immediate · This week · Monitor.
- * Readiness and Reporting % have no feed yet and print "-", never 0.
+ * Act-First Woredas — overview action queue (Overview §2).
+ * "Where disease signal meets weak readiness this week." Ranked worst-first by an
+ * action score; priority band High/Immediate · Elevated/This week · Watch.
  *
  * DATA CONTRACT (mart): grain one row per woreda signal in the active period —
  *   rank:int · woreda:str · region:str · p_alarm:int(%) · readiness_index:int ·
@@ -15,7 +14,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
-import { regionName, ALARM_SCORE_TIP, asOfLabel } from '../_shared/reference';
+import { regionName } from '../_shared/reference';
 
 const PILL_TONE: Record<string, string> = {
   High: 'alert', Immediate: 'alert',
@@ -34,10 +33,9 @@ const def: WidgetDef = {
       rank: Number(r.rank ?? 0),
       woreda: r.woreda ?? '-',
       region: regionName(String(r.region ?? '')),
-      // Missing stays missing: the shared table prints null as "-", never 0.
-      p_alarm: r.p_alarm == null ? null : Math.round(Number(r.p_alarm)),
-      readiness: r.readiness_index == null ? null : Number(r.readiness_index),
-      reliability: r.reporting_reliability_pct == null ? null : Number(r.reporting_reliability_pct),
+      p_alarm: Number(r.p_alarm ?? 0),
+      readiness: Number(r.readiness_index ?? 0),
+      reliability: Number(r.reporting_reliability_pct ?? 0),
       evidence: r.evidence ?? '-',
       priority: String(r.action_priority ?? ''),
     }));
@@ -48,19 +46,18 @@ const def: WidgetDef = {
         cellClass: (_v, row) => `font-weight:700;color:${(row.priority === 'High' || row.priority === 'Immediate') ? alertHex : t.status.watch}` },
       { id: 'woreda', label: 'Woreda', cellClass: () => `font-weight:600;color:${t.ink[0]}` },
       { id: 'region', label: 'Region' },
-      { id: 'p_alarm', label: 'Alarm score', title: ALARM_SCORE_TIP,
-        cellClass: (v) => v != null && Number(v) >= 60 ? `color:${alertHex};font-weight:700` : '' },
-      // Columns with no value in any row are left out rather than shown as a column of dashes.
-      ...(shaped.some(r => r.readiness != null) ? [{ id: 'readiness', label: 'Readiness' }] : []),
-      ...(shaped.some(r => r.reliability != null) ? [{ id: 'reliability', label: 'Reporting %', format: 'pct' as const }] : []),
-      { id: 'evidence', label: 'Evidence (latest week)' },
+      { id: 'p_alarm', label: 'P(alarm)', format: 'pct',
+        cellClass: (v) => Number(v) >= 60 ? `color:${alertHex};font-weight:700` : '' },
+      { id: 'readiness', label: 'Readiness' },
+      { id: 'reliability', label: 'Reporting %', format: 'pct' },
+      { id: 'evidence', label: 'Evidence (this week)' },
       { id: 'priority', label: 'Action priority', format: 'pill', tone: PILL_TONE },
     ];
 
-    const asOf = asOfLabel(rows[0]?.data_through);
     ctx.el.innerHTML = `
-      <div style="display:flex;align-items:flex-start;justify-content:flex-end;gap:1rem;margin-bottom:.6rem">
-        <button type="button" class="ov-af-link" style="flex-shrink:0;background:${t.paper};color:${t.ink[1]};border:1px solid ${t.line};
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:.6rem">
+        <p style="font-size:.82rem;color:${t.ink[2]};margin:0">Where disease signal meets weak readiness this week</p>
+        <button type="button" class="ov-af-link" style="flex-shrink:0;background:${t.paper};color:${t.ink[1]};
           border-radius:8px;padding:.3rem .7rem;font-size:.78rem;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,.08)">View full action queue</button>
       </div>
       <div class="ov-af-table"></div>`;

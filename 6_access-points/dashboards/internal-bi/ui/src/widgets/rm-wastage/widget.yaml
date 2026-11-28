@@ -1,5 +1,5 @@
 id: rm-wastage
-title: Wastage
+title: Wastage & Consistency
 kind: treemap
 requires:
   subject: PRD

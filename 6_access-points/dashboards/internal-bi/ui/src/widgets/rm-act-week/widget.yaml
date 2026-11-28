@@ -1,5 +1,5 @@
 id: rm-act-week
-title: Resource · Response Stock
+title: Resource · Act this week, outbreaks vs response stock
 kind: table
 requires:
   subject: PRD
