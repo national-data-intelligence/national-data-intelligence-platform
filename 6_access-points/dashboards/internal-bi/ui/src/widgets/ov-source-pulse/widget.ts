@@ -58,7 +58,7 @@ const def: WidgetDef = {
           ? `${Number(r.reports_received).toLocaleString()} ${unit}`
           : `${Number(r.reports_received).toLocaleString()} / ${Number(r.reports_expected).toLocaleString()} ${unit}`;
       const tile = document.createElement('div');
-      if (ABOUT[src]) tile.title = ABOUT[src];
+      tile.title = [ABOUT[src], reports, r.latest_period ? `Latest ${r.latest_period}` : ''].filter(Boolean).join('\n');
       // Borderless soft card (owner: cards never have borders; the status colour
       // moves from a left-accent border to a small dot).
       tile.style.cssText =
@@ -66,10 +66,7 @@ const def: WidgetDef = {
         'padding:12px 14px;display:flex;flex-direction:column;gap:3px;background:var(--paper);';
       tile.innerHTML =
         `<span style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3,#667085);display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:${color};flex:none"></span>${esc(NAME[src] ?? src)}</span>` +
-        `<span style="font-size:22px;font-weight:650;color:${status === 'no_metric' ? 'var(--ink-3,#667085)' : 'var(--ink)'};">${compl}</span>` +
-        `<span style="font-size:11px;color:var(--ink-3,#667085);">${esc(reports)}</span>` +
-        `<span style="font-size:11px;color:var(--ink-4,#9ca3af);">latest ${esc(r.latest_period ?? '-')}, ` +
-        `<span style="color:${color};font-weight:600;">${status.replace('_', ' ')}</span></span>`;
+        `<span style="font-size:22px;font-weight:650;color:${status === 'no_metric' ? 'var(--ink-3,#667085)' : 'var(--ink)'};">${compl}</span>`;
       wrap.appendChild(tile);
     }
     ctx.el.appendChild(wrap);

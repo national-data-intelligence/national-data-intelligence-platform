@@ -348,11 +348,13 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
   // Row symmetry across the WHOLE strip (owner 2026-07-07): if ANY tile carries a
   // sub / delta / foot row, EVERY tile renders that row (empty where absent) so
   // labels, values and captions all fall on the same horizontal line.
-  const hasSub = cells.some(c => c.sub);
-  const hasDelta = cells.some(c => c.delta);
-  const hasFoot = cells.some(c => c.foot || c.note);
+  // Owner rule 2026-11-28: a tile is its label and its value. Sub-lines,
+  // deltas and footnotes are not drawn (callers may still pass them).
+  const hasSub = false;
+  const hasDelta = false;
+  const hasFoot = false;
   el.innerHTML =
-    `<div style="display:grid;grid-template-columns:repeat(${trackCols},1fr);gap:.7rem;height:100%">` +
+    `<div style="display:grid;grid-template-columns:repeat(${trackCols},minmax(0,1fr));gap:.7rem;height:100%">` +
     cells.map(c => {
       const ic = c.iconColor || theme.navy['600'];
       const head = c.icon
@@ -989,7 +991,10 @@ export interface StatCardSpec {
  *  Reference-golden layout: subtitle wraps naturally (goldens show 2-line
  *  descriptors), value(+spark) row, target note, optional body block, ▲/▼ delta
  *  pinned to the card bottom — note/delta rows render only when present. */
-export function statCard(el: HTMLElement, s: StatCardSpec, theme: Theme): () => void {
+export function statCard(el: HTMLElement, spec: StatCardSpec, theme: Theme): () => void {
+  // Owner rule 2026-11-28: the card title (host chrome) and the value carry the
+  // card; subtitle, note and delta lines are not drawn.
+  const s: StatCardSpec = { ...spec, subtitle: undefined, note: undefined, delta: undefined };
   const deltaColor = s.delta ? (s.deltaGood === false ? theme.status.alert : theme.status.good) : '';
   el.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;gap:.3rem">

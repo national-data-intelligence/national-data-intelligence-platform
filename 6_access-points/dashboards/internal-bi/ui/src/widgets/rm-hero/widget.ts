@@ -37,7 +37,6 @@ const def: WidgetDef = {
       <div style="${CARD};justify-content:center">
         <div style="display:flex;align-items:center;gap:.55rem">${chip(icon, col)}${label(lbl)}</div>
         <div style="font-size:1.9rem;font-weight:800;letter-spacing:-.03em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1;margin-top:.1rem">${val}</div>
-        <div style="font-size:.72rem;color:${t.ink[3]}">${sub}</div>
       </div>`;
 
     // The big number is NATIONAL (commodities whose national average months of

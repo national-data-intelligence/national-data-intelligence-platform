@@ -28,8 +28,7 @@ const def: WidgetDef = {
     const horizon = Number(rows[0]?.horizon_days ?? 30);
     const asOf = asOfLabel(rows[0]?.as_of);
     ctx.el.innerHTML = `
-      <div class="rm-fc-mount"></div>
-      <div style="font-size:.7rem;color:${t.ink[4]};margin-top:.35rem">${asOf ? `Stock as of ${asOf}, ` : ''}${horizon}-day horizon</div>`;
+      <div class="rm-fc-mount"></div>`;
     const mount = ctx.el.querySelector('.rm-fc-mount') as HTMLElement;
     return lollipop(mount, data, t, { xMax: Math.max(horizon + 4, ...data.map(d => d.value)) });
   },

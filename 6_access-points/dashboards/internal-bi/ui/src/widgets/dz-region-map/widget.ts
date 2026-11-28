@@ -384,12 +384,11 @@ const def: WidgetDef = {
            <span class="m" title="${esc(topWName)}">${esc(topWName)}<span class="dzm-sumbadge" style="background:${tint(topWCol, 0.16)};color:${topWCol}">${Math.round(topWVal)}</span></span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.navy['600'], 0.12)};color:${t.navy['600']}"><svg class="ico"><use href="#i-chart-bar"/></svg></span>
-           <span style="min-width:0"><span class="l">${esc(soleName!)} median burden</span><span class="m">${Math.round(wMed)}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span>
-           <span class="s">across ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}</span></span>`;
+           <span style="min-width:0"><span class="l">${esc(soleName!)} median burden</span><span class="m">${Math.round(wMed)}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span></span>`;
       } else {
         const sorted = [...rows].sort((a, b) => Number(b[m.col] ?? 0) - Number(a[m.col] ?? 0));
         const highest = sorted[0];
-        const highName = highest ? regionName(String(highest.region)) : '—';
+        const highName = highest ? regionName(String(highest.region)) : '-';
         const highVal = highest ? Number(highest[m.col] ?? 0) : 0;
         const highCol = colorAt(stops, Math.max(0, Math.min(1, highVal / max)));
         const med = median(vals);
@@ -399,13 +398,11 @@ const def: WidgetDef = {
            <span class="m" title="${esc(highName)}">${esc(highName)}<span class="dzm-sumbadge" style="background:${tint(highCol, 0.16)};color:${highCol}">${esc(m.fmt(highVal))}</span></span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.navy['600'], 0.12)};color:${t.navy['600']}"><svg class="ico"><use href="#i-chart-bar"/></svg></span>
-           <span style="min-width:0"><span class="l">National median</span><span class="m">${esc(m.fmt(med))}</span>
-           <span class="s">across ${rows.length} region${rows.length === 1 ? '' : 's'} in scope</span></span>`;
+           <span style="min-width:0"><span class="l">National median</span><span class="m">${esc(m.fmt(med))}</span></span>`;
       }
       q<HTMLElement>('.dzm-sum-fresh').innerHTML =
         `<span class="dzm-sumchip" style="background:${tint(t.navy['500'], 0.12)};color:${t.navy['500']}"><svg class="ico"><use href="#i-clock"/></svg></span>
-         <span style="min-width:0"><span class="l">Data freshness</span><span class="m">${dataThrough ? esc(fmtDate(dataThrough)) : '—'}</span>
-         <span class="s">latest reported week</span></span>`;
+         <span style="min-width:0"><span class="l">Data freshness</span><span class="m">${dataThrough ? esc(fmtDate(dataThrough)) : '-'}</span></span>`;
 
       updateSelected();
     };
