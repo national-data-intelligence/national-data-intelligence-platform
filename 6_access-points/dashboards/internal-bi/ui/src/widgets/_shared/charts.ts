@@ -371,7 +371,7 @@ export function gaugeSvg(pct: number, label: string, theme: Theme, bare = false,
   const num = label.replace(/%$/, '');
   return `<div style="width:100%;max-width:${width}px;margin:0 auto;flex-shrink:0" role="img" aria-label="${label}">
     <svg viewBox="0 0 200 ${bare ? 112 : 122}" width="100%" style="display:block;overflow:visible">
-      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1D4ED8"/><stop offset="1" stop-color="${theme.status.good}"/></linearGradient></defs>
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${theme.navy['500']}"/><stop offset="1" stop-color="${theme.navy['800']}"/></linearGradient></defs>
       <path d="${arc}" fill="none" stroke="${theme.navy['50'] || '#EEF2F7'}" stroke-width="16" stroke-linecap="round"/>
       <path class="gauge-arc" d="${arc}" pathLength="100" fill="none" stroke="url(#${id})" stroke-width="16" stroke-linecap="round" stroke-dasharray="${p.toFixed(1)} 100"/>
       ${bare ? '' : `<text x="100" y="98" text-anchor="middle" font-size="46" font-weight="800" fill="${theme.ink[0]}" style="font-variant-numeric:tabular-nums;letter-spacing:-.02em">${num}<tspan font-size="24" font-weight="700">${label.endsWith('%') ? '%' : ''}</tspan></text>`}
@@ -381,7 +381,7 @@ export function gaugeSvg(pct: number, label: string, theme: Theme, bare = false,
   </div>`;
 }
 
-export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3): () => void {
+export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3, opts: { iconLeft?: boolean } = {}): () => void {
   const tint = (hex: string, a: number) => {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
     const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
@@ -416,13 +416,20 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
       const valStyle = isText
         ? 'font-size:.98rem;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;align-content:center'
         : narrow ? 'line-height:34px' : 'font-size:2.15rem;font-weight:800;letter-spacing:-.02em;line-height:40px';
+      // Ring tile: the value sits inside the gauge's bowl, sized with the arc.
       if (c.ring != null) return `
-      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;justify-content:space-between;gap:.75rem">
-        <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1;align-self:flex-start">
-          ${lbl}
-          <div class="kpi-val" style="height:${narrow ? 34 : 40}px;${valStyle}">${c.value}</div>
+      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:column;align-items:stretch;gap:.2rem">
+        ${lbl.replace('min-height:2.5em', 'min-height:1.25em')}
+        <div style="display:flex;justify-content:center">${gaugeSvg(c.ring, c.value, theme, false, 136)}</div>
+      </div>`;
+      // Icon-left tile: chip on the left, label and value beside it.
+      if (opts.iconLeft) return `
+      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;gap:.8rem">
+        ${chipBox}
+        <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1">
+          ${lbl.replace('min-height:2.5em', 'min-height:1.25em')}
+          <div class="kpi-val" style="height:${narrow ? 34 : 40}px;${valStyle}" title="${escAttr(String(c.value))}">${c.value}</div>
         </div>
-        <div style="width:112px;flex-shrink:0">${gaugeSvg(c.ring, c.value, theme, true, 112)}</div>
       </div>`;
       return `
       <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;justify-content:space-between;gap:${narrow ? '.5rem' : '.75rem'}">

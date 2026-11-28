@@ -4,14 +4,15 @@
  *  (≥90 ok / 80–90 watch / <80 poor); sources without a computed metric show
  *  an honest "no metric" state, never a fabricated score. */
 import type { WidgetDef } from '../../runtime/types';
-import { iconCard } from '../_shared/charts';
 
 
-// Source system → house-sprite icon (no vendor logos in the repo).
-const SOURCE_ICON: [RegExp, string][] = [
-  [/dhis/i, 'i-database'], [/mfr|registry/i, 'i-building'], [/emr/i, 'i-hospital'],
-  [/ewars|climate|idsr/i, 'i-pulse'], [/lmis|supply/i, 'i-package'],
+// Source system → its own recognisable logo where it has one (DHIS2; EthioEMR
+// runs on OpenMRS and carries its mark); ministry systems without a public
+// logo (MFR, HCMIS, IDSR, eLMIS) show the Ministry of Health emblem.
+const SOURCE_LOGO: [RegExp, string][] = [
+  [/dhis/i, 'dhis2.png'], [/emr/i, 'ethioemr.png'],
 ];
+const logoFor = (src: string) => `/static/assets/sources/${SOURCE_LOGO.find(([re]) => re.test(src))?.[1] ?? 'moh.png'}`;
 
 const def: WidgetDef = {
   id: 'ov-source-pulse',
@@ -20,7 +21,7 @@ const def: WidgetDef = {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No source-quality rows in the current scope.'); return; }
     const wrap = document.createElement('div');
-    wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:2px;';
+    wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:2px;';
     for (const r of rows) {
       const status = String(r.status ?? 'no_metric');
       const t = ctx.theme;
@@ -28,9 +29,17 @@ const def: WidgetDef = {
         : status === 'poor' ? t.status.alert : t.navy['500'];
       const compl = r.completeness_pct == null ? '—' : `${Number(r.completeness_pct).toFixed(1)}%`;
       const src = String(r.source);
-      const ico = SOURCE_ICON.find(([re]) => re.test(src))?.[1] ?? 'i-database';
       const tile = document.createElement('div');
-      tile.innerHTML = iconCard(ctx.theme, { label: src, value: compl, icon: ico, color });
+      tile.style.cssText = `background:${t.paper};border-radius:14px;padding:.9rem 1rem;box-shadow:var(--shadow-1);display:flex;align-items:center;gap:.8rem;min-height:92px;min-width:0;box-sizing:border-box`;
+      tile.innerHTML = `
+        <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:30px;height:30px;object-fit:contain;flex-shrink:0">
+        <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0">
+          <div style="display:flex;align-items:flex-start;gap:.4rem;font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.2;color:${t.ink[3]}">
+            <span style="width:7px;height:7px;margin-top:.2em;border-radius:50%;background:${color};flex-shrink:0" title="${status.replace('_', ' ')}"></span>
+            <span>${src.replace(/([/-])/g, '$1<wbr>')}</span>
+          </div>
+          <div style="font-size:1.4rem;font-weight:700;letter-spacing:-.02em;line-height:1.1;color:${t.ink[0]};font-variant-numeric:tabular-nums">${compl}</div>
+        </div>`;
       wrap.appendChild(tile);
     }
     ctx.el.appendChild(wrap);

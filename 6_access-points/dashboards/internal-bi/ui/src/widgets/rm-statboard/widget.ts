@@ -35,8 +35,8 @@ const def: WidgetDef = {
     const integ = rows.filter(r => r.kind === 'integrity');
 
     const ICON: [RegExp, string, string][] = [
-      [/availab/i, 'i-check-circle', t.status.good], [/month/i, 'i-calendar', t.status.info],
-      [/stock(ed)? ?out/i, 'i-alert', t.status.alert], [/wastage/i, 'i-package', t.status.watch],
+      [/availab/i, 'i-check-circle', t.navy['600']], [/month/i, 'i-calendar', t.navy['600']],
+      [/stock(ed)? ?out/i, 'i-x-circle', t.navy['600']], [/wastage/i, 'i-pill', t.navy['600']],
     ];
     const card = (r: any) => {
       const hit = ICON.find(([re]) => re.test(String(r.label ?? '')));

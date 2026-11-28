@@ -33,9 +33,9 @@ const def: WidgetDef = {
       <span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor"></span>${Number(r.already_stockout ?? 0)} already in stockout</span>`;
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
-        <div style="grid-column:1 / -1">${iconCard(t, { label: 'Commodities at risk of stockout', value: String(Number(r.commodities_at_risk ?? 0)), icon: 'i-package', color: t.status.watch, extra: pill, big: true })}</div>
-        ${iconCard(t, { label: 'Services exposed', value: Number(r.services_exposed ?? 0).toLocaleString(), icon: 'i-users', color: t.status.info })}
-        ${iconCard(t, { label: 'Est. service disruption', value: Number(r.estimated_service_disruption ?? 0).toLocaleString(), icon: 'i-alert', color: t.status.alert })}
+        <div style="grid-column:1 / -1">${iconCard(t, { label: 'Commodities at risk of stockout', value: String(Number(r.commodities_at_risk ?? 0)), icon: 'i-package', color: t.navy['600'], extra: pill, big: true })}</div>
+        ${iconCard(t, { label: 'Services exposed', value: Number(r.services_exposed ?? 0).toLocaleString(), icon: 'i-users', color: t.navy['600'] })}
+        ${iconCard(t, { label: 'Est. service disruption', value: Number(r.estimated_service_disruption ?? 0).toLocaleString(), icon: 'i-trend-down', color: t.navy['600'] })}
       </div>`;
     return () => { /* pure DOM */ };
   },
