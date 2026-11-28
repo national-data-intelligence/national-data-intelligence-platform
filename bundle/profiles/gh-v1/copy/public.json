@@ -2,8 +2,8 @@
   "_note": "Ghana public deck. English masthead (no native line). Figures are real published national indicators (GDHS 2022, WHO/UNICEF WUENIC 2022) with their source named on each line — never fabricated.",
   "govbar": {
     "skip": "Skip to content",
-    "mark_text": "{platform.abbr}",
-    "mark_tag": "{ministry.name} · {country.name}",
+    "mark_text": "{platform.name}",
+    "mark_tag": "Powered by Palladium",
     "nav": {
       "home": "Home",
       "data": "Open data",
@@ -15,7 +15,7 @@
   "hero": {
     "strip_volume": "Vol. 01",
     "strip_series": "Public Series",
-    "strip_owner": "{ministry.name} · {country.name}",
+    "strip_owner": "{country.name}",
     "eyebrow": "Public health information service",
     "headline_lead": "{country.name}'s health data,",
     "headline_accent": "in one place.",
@@ -27,8 +27,8 @@
     "cta_secondary": "Read the latest bulletins"
   },
   "footer": {
-    "brand_line": "{platform.name} · {platform.abbr}",
-    "owner_line": "{ministry.name} · {country.official_name}",
+    "brand_line": "{platform.name} · Powered by Palladium",
+    "owner_line": "{country.official_name}",
     "columns": [
       {
         "title": "About",
