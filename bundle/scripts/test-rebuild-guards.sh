@@ -51,6 +51,9 @@ echo "── dhis.conf ships (was gitignored → docker made a directory)"
 git -C "$R" ls-files --error-unmatch 0_external/sources/DHIS2/config/dhis.conf >/dev/null 2>&1 \
   && ok "the DHIS2 demo config is tracked" || no "dhis.conf is not tracked — docker will make a directory"
 
+echo "── a merge reaches the cluster"
+has bundle/scripts/ci-redeploy.sh 'set image "deploy/\$deploy"' "redeploy moves a hand-pinned deployment onto the image it built"
+
 echo
 echo "  $P passed, $F failed"
 [ "$F" -eq 0 ]
