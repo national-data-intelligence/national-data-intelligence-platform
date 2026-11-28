@@ -109,7 +109,7 @@ export const BUNDLED_COPY: Copy = {
     cta_primary: 'Open the data catalogue', cta_secondary: 'Read the latest bulletins',
   },
   footer: {
-    brand_line: 'Data Intelligence Platform · Palladium',
+    brand_line: 'Data Intelligence Platform · Powered by Palladium',
     owner_line: 'Ministry of Health',
     columns: [
       { title: 'About', links: ['Methodology', 'Governance', 'Contact'] },

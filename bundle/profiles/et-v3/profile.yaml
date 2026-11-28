@@ -34,17 +34,11 @@ country:
 ministry:
   abbr: Palladium
   name: Palladium
-  # The native-language name, rendered beside the Latin one in the public
-  # masthead. Ethiopia's official language is Amharic (Ge'ez script); a country
-  # whose official language is English (e.g. Zambia) omits this and the SPA drops
-  # the native line rather than printing an empty element or a raw {token}.
-  native_name: የጤና ሚኒስቴር
   # logo omitted → the SPA falls back to the bundled Palladium wordmark.
 
 platform:
   name: Data Intelligence Platform
   abbr: Palladium
-  native_name: የብሔራዊ የጤና መረጃ ማከማቻ
 
 # ── Administrative hierarchy ────────────────────────────────────────────────
 # What each level is CALLED here. Ethiopia: region → zone → woreda → kebele.

@@ -1,5 +1,5 @@
 {
-  "_note": "Copy deck for the public dashboard. Extracted verbatim from the JSX that shipped before profiles existed — et-v3 must render identically. Placeholders in {braces} are filled from profile.yaml so a name is stated once.",
+  "_note": "Copy deck for the public dashboard. Placeholders in {braces} are filled from profile.yaml so a name is stated once.",
   "govbar": {
     "skip": "Skip to content",
     "mark_text": "{platform.name}",
@@ -27,8 +27,8 @@
     "cta_secondary": "Read the latest bulletins"
   },
   "footer": {
-    "brand_line": "{platform.name} · {platform.abbr}",
-    "owner_line": "{ministry.name} · {country.official_name}",
+    "brand_line": "{platform.name} · Powered by Palladium",
+    "owner_line": "{country.official_name}",
     "columns": [
       {
         "title": "About",
