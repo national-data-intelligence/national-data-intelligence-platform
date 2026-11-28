@@ -36,8 +36,7 @@ const def: WidgetDef = {
             <span style="flex:1;height:8px;border-radius:4px;background:${t.navy['50']};overflow:hidden"><span style="display:block;height:100%;width:${v}%;background:${t.navy['700']}"></span></span>
             <span style="width:32px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;color:${t.ink[0]}">${v}%</span></div>`; }).join('')}
         </div>
-      </div>
-      <p style="margin:.5rem 0 0;font-size:.7rem;color:${t.ink[3]}">Based on an audited encounter sample; confirm the clinical-audit source before national use.</p>`;
+      </div>`;
 
     const chart = echarts.init(ctx.el.querySelector('.sv-cmp-line') as HTMLElement);
     chart.setOption({

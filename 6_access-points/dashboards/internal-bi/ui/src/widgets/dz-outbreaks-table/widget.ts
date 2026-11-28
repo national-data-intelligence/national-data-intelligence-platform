@@ -63,7 +63,7 @@ const def: WidgetDef = {
       { id: 'disease', label: 'Disease' },
       { id: 'region', label: 'Region' },
       { id: 'woreda', label: 'Woreda' },
-      { id: 'declared', label: 'First flagged', title: 'First week the platform rule flagged the episode; not an official declaration.' },
+      { id: 'declared', label: 'Flagged', cellClass: () => 'white-space:nowrap', title: 'First week the platform rule flagged the episode; not an official declaration.' },
       { id: 'days', label: 'Days' },
       { id: 'total', label: 'Total' },
       { id: 'new_7d', label: 'New 7D', title: 'Cases in the newest reported week, active episodes only.' },

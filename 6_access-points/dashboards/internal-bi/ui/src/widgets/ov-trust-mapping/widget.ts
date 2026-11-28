@@ -16,7 +16,7 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No facility mapping coverage for the selected filters.'); return; }
     return statCard(ctx.el, {
-      subtitle: 'Facilities placed in the DHIS2 hierarchy',
+      subtitle: 'In DHIS2 hierarchy',
       value: r.value == null ? '-' : `${Number(r.value)}${r.suffix ?? ''}`,
       note: r.note ?? '',
       delta: r.delta_text ?? '',

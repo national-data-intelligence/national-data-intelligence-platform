@@ -253,7 +253,7 @@ const def: WidgetDef = {
       badge.style.color = badgeCol;
       badge.textContent = `${m.bands[bandIdx]} ${m.label.toLowerCase()}`;
       // Missing stays missing ("-"), never a 0.
-      q<HTMLElement>('.dzm-s-alarm').textContent = r?.p_alarm == null ? '-' : `${Math.round(Number(r.p_alarm) * (Number(r.p_alarm) <= 1 ? 100 : 1))}%`;
+      q<HTMLElement>('.dzm-s-alarm').textContent = r?.p_alarm == null ? '-' : `${Math.round(Number(r.p_alarm) * (Number(r.p_alarm) <= 1 ? 100 : 1))}`;
       q<HTMLElement>('.dzm-s-cases').textContent = r?.cases_7d == null ? '-' : Number(r.cases_7d).toLocaleString();
       q<HTMLElement>('.dzm-s-cfr').textContent = r?.cfr_pct == null ? '-' : `${Number(r.cfr_pct).toFixed(1)}%`;
     };

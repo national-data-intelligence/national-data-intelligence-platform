@@ -1,7 +1,6 @@
 id: internal-bi/disease/anomaly-trend
 page_id: internal-bi/disease
 title: Anomaly & Trend
-eyebrow: Early warning signals
 ordering: 30
 columns: 12
 dense: true

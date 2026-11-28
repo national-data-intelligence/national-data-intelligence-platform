@@ -48,19 +48,19 @@ const def: WidgetDef = {
         cellClass: (_v, row) => `font-weight:700;color:${(row.priority === 'High' || row.priority === 'Immediate') ? alertHex : t.status.watch}` },
       { id: 'woreda', label: 'Woreda', cellClass: () => `font-weight:600;color:${t.ink[0]}` },
       { id: 'region', label: 'Region' },
-      { id: 'p_alarm', label: 'Alarm score', format: 'pct', title: ALARM_SCORE_TIP,
+      { id: 'p_alarm', label: 'Alarm score', title: ALARM_SCORE_TIP,
         cellClass: (v) => v != null && Number(v) >= 60 ? `color:${alertHex};font-weight:700` : '' },
-      { id: 'readiness', label: 'Readiness', title: 'Not measured yet: no woreda readiness feed is connected.' },
-      { id: 'reliability', label: 'Reporting %', format: 'pct', title: 'Not measured yet: no woreda reporting-rate feed is connected.' },
+      // Columns with no value in any row are left out rather than shown as a column of dashes.
+      ...(shaped.some(r => r.readiness != null) ? [{ id: 'readiness', label: 'Readiness' }] : []),
+      ...(shaped.some(r => r.reliability != null) ? [{ id: 'reliability', label: 'Reporting %', format: 'pct' as const }] : []),
       { id: 'evidence', label: 'Evidence (latest week)' },
       { id: 'priority', label: 'Action priority', format: 'pill', tone: PILL_TONE },
     ];
 
     const asOf = asOfLabel(rows[0]?.data_through);
     ctx.el.innerHTML = `
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:.6rem">
-        <p style="font-size:.82rem;color:${t.ink[2]};margin:0">Woredas where the latest week's cases are furthest above normal${asOf ? `, week of ${asOf}` : ''}</p>
-        <button type="button" class="ov-af-link" style="flex-shrink:0;background:${t.paper};color:${t.ink[1]};
+      <div style="display:flex;align-items:flex-start;justify-content:flex-end;gap:1rem;margin-bottom:.6rem">
+        <button type="button" class="ov-af-link" style="flex-shrink:0;background:${t.paper};color:${t.ink[1]};border:1px solid ${t.line};
           border-radius:8px;padding:.3rem .7rem;font-size:.78rem;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,.08)">View full action queue</button>
       </div>
       <div class="ov-af-table"></div>`;

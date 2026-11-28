@@ -43,7 +43,7 @@ const def: WidgetDef = {
       return `<div style="display:flex;align-items:center;gap:.5rem;height:26px;border-bottom:1px solid ${t.line}">
         <span style="font-weight:600;color:${t.ink[0]};font-size:.8rem;${clamp}">${disease}</span>
         <span style="color:${t.ink[3]};font-size:.74rem;flex:1;${clamp}">${region}</span>
-        ${p == null ? '' : `<span title="${ALARM_SCORE_TIP}" style="font-weight:700;font-size:.78rem;font-variant-numeric:tabular-nums;color:${pctColor(p, t)}">${p}%</span>`}
+        ${p == null ? '' : `<span title="${ALARM_SCORE_TIP}" style="font-weight:700;font-size:.78rem;font-variant-numeric:tabular-nums;color:${pctColor(p, t)}">${p}</span>`}
       </div>`;
     }).join('');
     const alertCount = Number(r.alert_count ?? 0);
@@ -51,7 +51,7 @@ const def: WidgetDef = {
     return statCard(ctx.el, {
       subtitle: asOf ? `New cases, week of ${asOf}` : 'New cases, latest reported week',
       value: r.new_cases == null ? '-' : Number(r.new_cases).toLocaleString(),
-      note: r.alert_count == null ? '' : `${alertCount} disease${alertCount === 1 ? '' : 's'} in alarm, top 3 by alarm score`,
+      note: r.alert_count == null ? '' : `${alertCount} disease${alertCount === 1 ? '' : 's'} in alarm`,
       body: list,
     }, t);
   },

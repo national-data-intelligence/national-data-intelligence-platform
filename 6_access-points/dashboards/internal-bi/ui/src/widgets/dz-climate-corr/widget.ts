@@ -24,7 +24,7 @@ const def: WidgetDef = {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No lag-correlation data for the current scope.'); return; }
     if (!rows.some(r => r.rainfall_lag_correlation != null)) {
-      ctx.empty('Climate feed not connected in this environment.'); return;
+      ctx.empty('Climate feed not connected.'); return;
     }
     const byDisease: Record<string, { rs: number[]; lags: number[] }> = {};
     for (const r of rows) {

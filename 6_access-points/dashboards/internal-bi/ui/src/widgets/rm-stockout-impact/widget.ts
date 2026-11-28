@@ -39,7 +39,7 @@ const def: WidgetDef = {
         <td style="color:${t.ink[2]}">${regionName(String(r.region ?? ''))}</td>
         <td class="num" style="font-variant-numeric:tabular-nums">${r.days_out_ytd == null ? '-' : Number(r.days_out_ytd)}</td>
         ${showFac ? `<td class="num" style="font-variant-numeric:tabular-nums">${r.facilities_affected == null ? '-' : Number(r.facilities_affected).toLocaleString()}</td>` : ''}
-        <td class="num" style="font-variant-numeric:tabular-nums${r.estimated_missed_services == null ? `;color:${t.ink[3]}` : ''}">${r.estimated_missed_services == null ? 'No linked service' : Number(r.estimated_missed_services).toLocaleString()}</td>
+        <td class="num" style="font-variant-numeric:tabular-nums">${r.estimated_missed_services == null ? '-' : Number(r.estimated_missed_services).toLocaleString()}</td>
         <td>${hasDisr ? `<div style="display:flex;align-items:center;gap:.5rem;min-width:120px">
           <span style="font-variant-numeric:tabular-nums;min-width:34px">${disr.toFixed(1)}%</span>
           <span style="flex:1;height:6px;border-radius:3px;background:${t.navy['50']};overflow:hidden"><span style="display:block;height:100%;width:${Math.round((disr / maxD) * 100)}%;background:${t.status.alert}"></span></span>
@@ -48,7 +48,6 @@ const def: WidgetDef = {
       </tr>`;
     }).join('');
     ctx.el.innerHTML = `
-      <p style="font-size:.82rem;color:${t.ink[2]};margin:0 0 .5rem">Estimated missed services: days out times the region's average daily volume of the service the commodity enables</p>
       <div class="scrollable"><table class="dash"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
     return () => { /* pure DOM */ };
   },

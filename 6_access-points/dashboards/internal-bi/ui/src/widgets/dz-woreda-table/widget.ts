@@ -56,7 +56,7 @@ const def: WidgetDef = {
       { id: 'cases', label: 'Cases (12w)' },
       { id: 'incidence', label: 'Incidence /100k' },
       { id: 'cfr', label: 'CFR %' },
-      { id: 'p_alarm', label: 'Alarm score', format: 'pct', title: ALARM_SCORE_TIP },
+      { id: 'p_alarm', label: 'Alarm score', title: ALARM_SCORE_TIP },
       { id: 'readiness', label: 'Readiness', format: 'pill', tone: READY_TONE,
         title: 'Region stock readiness: share of tracer commodities with at least 1 month of stock.' },
       { id: 'reliability', label: 'Reliability', format: 'pill', tone: RELIA_TONE },

@@ -53,18 +53,17 @@ const def: WidgetDef = {
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
         <div style="${CARD};grid-column:1 / -1">
-          <div style="display:flex;align-items:center;gap:.55rem">${chip('i-package', t.status.watch)}${label('Commodities at risk of stockout')}</div>
+          <div style="display:flex;align-items:center;gap:.55rem">${chip('i-package', t.status.watch)}${label('Commodities under 3 months of stock')}</div>
           <div style="display:flex;align-items:baseline;gap:.55rem;margin-top:.1rem">
             <div style="font-size:2.2rem;font-weight:800;letter-spacing:-.03em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${n(r.commodities_at_risk)}</div>
-            <div style="font-size:.72rem;color:${t.ink[3]}">under 3 months of stock, national average${month ? `, ${month}` : ''}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.25rem">
             ${r.already_stockout == null ? '' : pill(t.status.alert, `${n(r.already_stockout)} stocked out nationally`)}
-            ${pairs == null ? '' : pill(t.status.watch, `${pairs.toLocaleString()}${total == null ? '' : ` of ${total.toLocaleString()}`} regional pairs under 3 months`)}
+            ${pairs == null ? '' : pill(t.status.watch, `${pairs.toLocaleString()}${total == null ? '' : ` of ${total.toLocaleString()}`} regional pairs`)}
           </div>
         </div>
-        ${stat('i-users', t.status.info, 'Services exposed', n(r.services_exposed), 'behind at-risk commodities')}
-        ${stat('i-alert', t.status.alert, 'Est. service disruption', n(r.estimated_service_disruption), 'estimated missed services')}
+        ${r.services_exposed == null ? '' : stat('i-users', t.status.info, 'Services exposed', n(r.services_exposed), '')}
+        ${r.estimated_service_disruption == null ? '' : stat('i-alert', t.status.alert, 'Est. service disruption', n(r.estimated_service_disruption), '')}
       </div>`;
     return () => { /* pure DOM */ };
   },

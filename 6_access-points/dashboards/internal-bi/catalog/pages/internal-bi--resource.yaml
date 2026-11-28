@@ -11,6 +11,6 @@ sections:
 - internal-bi/resource/stock-distribution
 - internal-bi/resource/act-this-week
 - internal-bi/resource/supply-stress-geography
+- internal-bi/resource/commodity-detail
 - internal-bi/resource/stockout-model-kpi
 - internal-bi/resource/stockout-impact-service
-- internal-bi/resource/commodity-detail

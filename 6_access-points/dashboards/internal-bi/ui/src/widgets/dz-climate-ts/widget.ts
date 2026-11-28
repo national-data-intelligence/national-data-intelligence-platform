@@ -16,7 +16,7 @@ const def: WidgetDef = {
     // Honest state: when no row carries a weather value, the climate feed is not
     // flowing here; say so instead of drawing case bars under empty legends.
     if (!rows.some(r => r.rainfall_mm != null || r.temp_celsius != null || r.humidity_pct != null)) {
-      ctx.empty('Climate feed not connected in this environment.'); return;
+      ctx.empty('Climate feed not connected.'); return;
     }
     const byWeek: Record<string, { start: string; cases: number; rain: number[]; temp: number[]; hum: number[] }> = {};
     for (const r of rows) {

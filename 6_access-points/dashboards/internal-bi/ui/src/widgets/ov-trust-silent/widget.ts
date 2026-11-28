@@ -17,7 +17,7 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No active-but-silent facility data for the selected filters.'); return; }
     return statCard(ctx.el, {
-      subtitle: 'Facilities with no stock report in 60 days',
+      subtitle: 'No stock report, 60 days',
       value: r.value == null ? '-' : Number(r.value).toLocaleString(),
       note: r.note ?? '',
       delta: r.delta_text ?? '',

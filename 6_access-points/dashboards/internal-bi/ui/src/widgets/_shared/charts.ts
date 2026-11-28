@@ -245,7 +245,7 @@ export function paginatedTable(
     if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : '-'}</td>`;
     if (col.format === 'pill') {
       const tok = col.tone?.[String(v)] ?? pillClass(v);
-      return `<td${sa}><span class="pill ${tok}">${v != null ? v : '-'}</span></td>`;
+      return v == null || v === '-' ? `<td${sa}>-</td>` : `<td${sa}><span class="pill ${tok}">${v}</span></td>`;
     }
     if (col.format === 'link') {
       const raw = col.href ? r[col.href] : v;
@@ -253,7 +253,7 @@ export function paginatedTable(
       const label = v != null && v !== '' ? String(v) : 'Open';
       return ok
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
-        : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
+        : `<td${sa}><span style="color:${theme.ink[3]}">-</span></td>`;
     }
     return `<td${sa}>${v != null ? v : '-'}</td>`;
   };

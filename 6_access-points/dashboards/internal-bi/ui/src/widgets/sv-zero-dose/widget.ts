@@ -16,8 +16,8 @@ const def: WidgetDef = {
       region: regionName(r.region_id),
       infants: Number(r.expected_infants ?? 0).toLocaleString(),
       penta1: Number(r.penta1_annualized ?? 0).toLocaleString(),
-      reach: r.reach_index == null ? '—' : Number(r.reach_index).toFixed(1),
-      cold_chain: r.mbrana_zero_stock_pct == null ? '—' : `${Number(r.mbrana_zero_stock_pct).toFixed(1)}% logs at zero`,
+      reach: r.reach_index == null ? '-' : Number(r.reach_index).toFixed(1),
+      cold_chain: r.mbrana_zero_stock_pct == null ? '-' : `${Number(r.mbrana_zero_stock_pct).toFixed(1)}% logs at zero`,
       status: r.hotspot ? 'hotspot' : 'watch',
     }));
     const table = paginatedTable(ctx.el, shaped, [
@@ -25,7 +25,7 @@ const def: WidgetDef = {
       { id: 'infants', label: 'Expected infants (est.)' },
       { id: 'penta1', label: 'Penta-1 (annualized)' },
       { id: 'reach', label: 'Reach / 1,000 infants' },
-      { id: 'cold_chain', label: 'mBrana stock stress' },
+      ...(rows.some((r: any) => r.mbrana_zero_stock_pct != null) ? [{ id: 'cold_chain', label: 'mBrana stock stress' }] : []),
       { id: 'status', label: 'Status', format: 'pill' },
     ], ctx.theme, { search: false, sort: true, pageSize: 14 });
     return table;
