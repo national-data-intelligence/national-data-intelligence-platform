@@ -1,7 +1,6 @@
 id: internal-bi/disease/outbreak-operations
 page_id: internal-bi/disease
 title: Outbreak Operations
-description: "Outbreak episodes by disease and region, active first. Status is a platform rule on weekly IDSR counts, not an official declaration."
 ordering: 20
 columns: 12
 dense: true

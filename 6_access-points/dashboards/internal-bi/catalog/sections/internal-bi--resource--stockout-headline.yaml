@@ -1,7 +1,7 @@
 id: internal-bi/resource/stockout-headline
 page_id: internal-bi/resource
 title: Stockout Headline
-eyebrow: Now · commodity availability
+eyebrow: Now
 ordering: 10
 columns: 12
 dense: true
