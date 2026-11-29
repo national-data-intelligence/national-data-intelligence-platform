@@ -77,8 +77,7 @@ export default function Sidebar() {
 
       {/* Static product identity only — no fabricated liveness/build claims. */}
       <div className="bi-sidebar-foot">
-        {logoSrc ? null : <img src="/static/assets/brand/palladium-logo-white.png" alt={platformAbbr} className="sidefoot-brand" />}
-        <strong>National Data Intelligence Platform</strong><br />
+        <strong>Data Intelligence Platform</strong><br />
         <span>v 1.0</span>
       </div>
     </aside>
