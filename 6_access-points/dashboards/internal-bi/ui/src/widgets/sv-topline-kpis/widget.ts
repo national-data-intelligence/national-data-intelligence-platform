@@ -10,7 +10,7 @@
  * reactsTo: geography · programme · period.
  */
 import type { WidgetDef } from '../../runtime/types';
-import { kpiStrip, type KpiCell } from '../_shared/charts';
+import { kpiStripIconHead, type KpiCell } from '../_shared/charts';
 
 const def: WidgetDef = {
   id: 'sv-topline-kpis',
@@ -22,29 +22,25 @@ const def: WidgetDef = {
     const t = ctx.theme;
     // Colored icon chips (matching the Overview Headline cards). Normalise the mock's icon names
     // to valid sprite ids; assign a distinct on-palette accent per tile.
-    // One icon per metric, all in the house navy (owner 2026-11-28: fewer colours).
-    const ICON_BY_METRIC: [RegExp, string][] = [
-      [/complet/i, 'i-check-circle'], [/facilit/i, 'i-hospital'], [/indicator/i, 'i-list'],
-    ];
-    const cells: KpiCell[] = rows.map((r) => {
+    const ICON: Record<string, string> = { 'shield-check': 'i-shield-check', 'package-x': 'i-package', 'target': 'i-check-circle', 'users': 'i-users', 'activity': 'i-check-circle' };
+    const accents = [t.status.info, t.status.alert, t.status.watch, t.status.good];
+    const cells: KpiCell[] = rows.map((r, i) => {
       const unit = String(r.unit ?? 'count');
       const val = unit === 'percent' ? `${Number(r.value ?? 0)}%` : Number(r.value ?? 0).toLocaleString();
       const dt = String(r.delta_text ?? '');
-      // "Avg Coverage" is the mean of facilities reporting ÷ expected — a reporting
-      // rate, not service coverage — so it is labelled as one and drawn as a ring.
-      const isRate = /avg coverage/i.test(String(r.metric ?? '')) && unit === 'percent';
-      if (isRate) return { label: 'Reporting rate', value: val, ring: Number(r.value ?? 0) };
+      const raw = String(r.icon ?? '');
       return {
         label: String(r.metric ?? ''),
         value: val,
+        sub: r.subtitle ? String(r.subtitle) : undefined,
         delta: dt || undefined,
         deltaDir: dt.startsWith('-') || dt.startsWith('▼') ? 'down' : 'up',
         foot: r.target_text ? String(r.target_text) : undefined,
-        icon: ICON_BY_METRIC.find(([re]) => re.test(String(r.metric ?? '')))?.[1] ?? 'i-chart-bar',
-        iconColor: t.navy['600'],
+        icon: ICON[raw] || (raw ? `i-${raw}` : undefined),
+        iconColor: accents[i % accents.length],
       };
     });
-    return kpiStrip(ctx.el, cells, t, 4, { iconLeft: true });
+    return kpiStripIconHead(ctx.el, cells, t, 4);
   },
 };
 export default def;

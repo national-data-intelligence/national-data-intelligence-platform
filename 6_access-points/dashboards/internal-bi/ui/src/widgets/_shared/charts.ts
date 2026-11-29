@@ -351,37 +351,9 @@ export interface KpiCell {
   status?: 'good' | 'watch' | 'alert' | 'info';
   icon?: string;                   // optional sprite id (e.g. 'i-shield-check') → colored chip + label row
   iconColor?: string;              // accent for the chip (defaults to a slate navy)
-  ring?: number;                   // 0–100: draw the value as an animated gradient ring instead of a number
 }
 
-/** Half-circle gauge (fuel-gauge style): track + blue→green arc that sweeps in once,
- *  value in the bowl, 0 and 100 at the ends. No sweep under prefers-reduced-motion. */
-let gaugeSeq = 0;
-export function gaugeSvg(pct: number, label: string, theme: Theme, bare = false, width = 160): string {
-  if (!document.getElementById('gauge-sweep-css')) {
-    const st = document.createElement('style');
-    st.id = 'gauge-sweep-css';
-    st.textContent = '@keyframes gaugeSweep{from{stroke-dasharray:0 100}}' +
-      '.gauge-arc{animation:gaugeSweep 1.2s cubic-bezier(.4,0,.2,1) both}' +
-      '@media (prefers-reduced-motion: reduce){.gauge-arc{animation:none}}';
-    document.head.appendChild(st);
-  }
-  const p = Math.max(0, Math.min(100, pct)), id = `gaugeg${++gaugeSeq}`;
-  const arc = 'M 22 104 A 78 78 0 0 1 178 104';
-  const num = label.replace(/%$/, '');
-  return `<div style="width:100%;max-width:${width}px;margin:0 auto;flex-shrink:0" role="img" aria-label="${label}">
-    <svg viewBox="0 0 200 ${bare ? 112 : 122}" width="100%" style="display:block;overflow:visible">
-      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${theme.navy['500']}"/><stop offset="1" stop-color="${theme.navy['800']}"/></linearGradient></defs>
-      <path d="${arc}" fill="none" stroke="${theme.navy['50'] || '#EEF2F7'}" stroke-width="16" stroke-linecap="round"/>
-      <path class="gauge-arc" d="${arc}" pathLength="100" fill="none" stroke="url(#${id})" stroke-width="16" stroke-linecap="round" stroke-dasharray="${p.toFixed(1)} 100"/>
-      ${bare ? '' : `<text x="100" y="96" text-anchor="middle" font-size="34" font-weight="700" fill="${theme.ink[0]}" style="font-variant-numeric:tabular-nums;letter-spacing:-.02em">${num}<tspan font-size="18" font-weight="700">${label.endsWith('%') ? '%' : ''}</tspan></text>`}
-      ${bare ? '' : `<text x="22" y="121" text-anchor="middle" font-size="11" font-weight="600" fill="${theme.ink[3]}">0</text>
-      <text x="178" y="121" text-anchor="middle" font-size="11" font-weight="600" fill="${theme.ink[3]}">100</text>`}
-    </svg>
-  </div>`;
-}
-
-export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3, opts: { iconLeft?: boolean } = {}): () => void {
+export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3): () => void {
   const tint = (hex: string, a: number) => {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
     const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
@@ -416,21 +388,6 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
       const valStyle = isText
         ? 'font-size:.98rem;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;align-content:center'
         : narrow ? 'line-height:34px' : 'font-size:2.15rem;font-weight:800;letter-spacing:-.02em;line-height:40px';
-      // Ring tile: the value sits inside the gauge's bowl, sized with the arc.
-      if (c.ring != null) return `
-      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:column;align-items:stretch;gap:.2rem">
-        ${lbl.replace('min-height:2.5em', 'min-height:1.25em')}
-        <div style="display:flex;justify-content:center">${gaugeSvg(c.ring, c.value, theme, false, 136)}</div>
-      </div>`;
-      // Icon-left tile: chip on the left, label and value beside it.
-      if (opts.iconLeft) return `
-      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;gap:.8rem">
-        ${chipBox}
-        <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1">
-          ${lbl.replace('min-height:2.5em', 'min-height:1.25em')}
-          <div class="kpi-val" style="${isText ? valStyle : 'font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2'}" title="${escAttr(String(c.value))}">${c.value}</div>
-        </div>
-      </div>`;
       return `
       <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;justify-content:space-between;gap:${narrow ? '.5rem' : '.75rem'}">
       <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1;align-self:flex-start">
@@ -441,6 +398,53 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
         ${hasFoot ? `<div class="kpi-tgt" style="margin-top:auto;height:24px;${clamp}" title="${escAttr(c.foot || c.note || '')}">${c.foot || c.note || ''}</div>` : ''}
       </div>
       ${chipBox}
+      </div>`;
+    }).join('') + `</div>`;
+  return () => {};
+}
+
+/** The Service Performance headline keeps the live layout: icon chip and label on one
+ *  row, value beneath (owner decision 2026-11-29). */
+export function kpiStripIconHead(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3): () => void {
+  const tint = (hex: string, a: number) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
+    const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  };
+  const clamp = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  const escAttr = (v: string) => String(v).replace(/"/g, '&quot;');
+  // Track count follows the ACTUAL card count (capped at `cols`) so a strip that
+  // renders fewer tiles than its target still fills the row symmetrically instead
+  // of left-aligning with empty columns on the right.
+  const trackCols = Math.min(cols, Math.max(1, cells.length));
+  // Row symmetry across the WHOLE strip (owner 2026-07-07): if ANY tile carries a
+  // sub / delta / foot row, EVERY tile renders that row (empty where absent) so
+  // labels, values and captions all fall on the same horizontal line.
+  const hasSub = cells.some(c => c.sub);
+  const hasDelta = cells.some(c => c.delta);
+  const hasFoot = cells.some(c => c.foot || c.note);
+  el.innerHTML =
+    `<div style="display:grid;grid-template-columns:repeat(${trackCols},1fr);gap:.7rem;height:100%">` +
+    cells.map(c => {
+      const ic = c.iconColor || theme.navy['600'];
+      const head = c.icon
+        ? `<div style="height:30px;display:flex;align-items:center;gap:.5rem">
+             <span style="display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:${tint(ic, 0.13)};color:${ic};flex-shrink:0"><svg class="ico" aria-hidden="true"><use href="#${c.icon}"/></svg></span>
+             <span style="font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:${theme.ink[3]};${clamp}" title="${escAttr(c.label)}">${c.label}</span>
+           </div>`
+        : `<div class="kpi-lbl" style="height:16px;${clamp}" title="${escAttr(c.label)}">${c.label}</div>`;
+      // Normalised value row: numbers keep the large kpi-val size; long TEXT values
+      // (e.g. a woreda name) step down and clamp to one line — no giant wrapping text.
+      const isText = !/^[0-9.,\s%+\-/]+[KMB%]?$/.test(String(c.value).trim());
+      const valStyle = isText
+        ? `font-size:1.12rem;font-weight:700;line-height:34px;${clamp}`
+        : 'line-height:34px';
+      return `
+      <div class="kpi kpi-${c.status || 'info'}" style="gap:.25rem">
+        ${head}
+        <div class="kpi-val" style="height:34px;${valStyle}" title="${escAttr(String(c.value))}">${c.value}</div>
+        ${hasSub ? `<div style="height:16px;font-size:.73rem;color:${theme.ink[2]};${clamp}" title="${escAttr(c.sub || '')}">${c.sub || ''}</div>` : ''}
+        ${hasDelta ? `<div class="kpi-delta ${c.deltaDir || ''}" style="height:16px;${clamp}">${c.delta || ''}</div>` : ''}
+        ${hasFoot ? `<div class="kpi-tgt" style="margin-top:auto;height:24px;${clamp}" title="${escAttr(c.foot || c.note || '')}">${c.foot || c.note || ''}</div>` : ''}
       </div>`;
     }).join('') + `</div>`;
   return () => {};
