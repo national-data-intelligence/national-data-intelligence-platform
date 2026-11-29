@@ -374,7 +374,7 @@ export function gaugeSvg(pct: number, label: string, theme: Theme, bare = false,
       <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${theme.navy['500']}"/><stop offset="1" stop-color="${theme.navy['800']}"/></linearGradient></defs>
       <path d="${arc}" fill="none" stroke="${theme.navy['50'] || '#EEF2F7'}" stroke-width="16" stroke-linecap="round"/>
       <path class="gauge-arc" d="${arc}" pathLength="100" fill="none" stroke="url(#${id})" stroke-width="16" stroke-linecap="round" stroke-dasharray="${p.toFixed(1)} 100"/>
-      ${bare ? '' : `<text x="100" y="98" text-anchor="middle" font-size="46" font-weight="800" fill="${theme.ink[0]}" style="font-variant-numeric:tabular-nums;letter-spacing:-.02em">${num}<tspan font-size="24" font-weight="700">${label.endsWith('%') ? '%' : ''}</tspan></text>`}
+      ${bare ? '' : `<text x="100" y="96" text-anchor="middle" font-size="34" font-weight="700" fill="${theme.ink[0]}" style="font-variant-numeric:tabular-nums;letter-spacing:-.02em">${num}<tspan font-size="18" font-weight="700">${label.endsWith('%') ? '%' : ''}</tspan></text>`}
       ${bare ? '' : `<text x="22" y="121" text-anchor="middle" font-size="11" font-weight="600" fill="${theme.ink[3]}">0</text>
       <text x="178" y="121" text-anchor="middle" font-size="11" font-weight="600" fill="${theme.ink[3]}">100</text>`}
     </svg>
@@ -428,7 +428,7 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
         ${chipBox}
         <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1">
           ${lbl.replace('min-height:2.5em', 'min-height:1.25em')}
-          <div class="kpi-val" style="height:${narrow ? 34 : 40}px;${valStyle}" title="${escAttr(String(c.value))}">${c.value}</div>
+          <div class="kpi-val" style="${isText ? valStyle : 'font-size:1.5rem;font-weight:700;letter-spacing:-.01em;line-height:1.2'}" title="${escAttr(String(c.value))}">${c.value}</div>
         </div>
       </div>`;
       return `

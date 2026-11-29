@@ -32,13 +32,13 @@ const def: WidgetDef = {
       const tile = document.createElement('div');
       tile.style.cssText = `background:${t.paper};border-radius:14px;padding:.9rem 1rem;box-shadow:var(--shadow-1);display:flex;align-items:center;gap:.8rem;min-height:92px;min-width:0;box-sizing:border-box`;
       tile.innerHTML = `
-        <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:30px;height:30px;object-fit:contain;flex-shrink:0">
+        <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:26px;height:26px;object-fit:contain;flex-shrink:0">
         <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0">
           <div style="display:flex;align-items:flex-start;gap:.4rem;font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.2;color:${t.ink[3]}">
             <span style="width:7px;height:7px;margin-top:.2em;border-radius:50%;background:${color};flex-shrink:0" title="${status.replace('_', ' ')}"></span>
             <span>${src.replace(/([/-])/g, '$1<wbr>')}</span>
           </div>
-          <div style="font-size:1.4rem;font-weight:700;letter-spacing:-.02em;line-height:1.1;color:${t.ink[0]};font-variant-numeric:tabular-nums">${compl}</div>
+          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${t.ink[0]};font-variant-numeric:tabular-nums">${compl}</div>
         </div>`;
       wrap.appendChild(tile);
     }
