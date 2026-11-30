@@ -711,8 +711,7 @@ FETCHERS: dict[str, Fetcher] = {
     # region's commodities with >= 1 month of stock in the latest stock month
     # (supply is region-grain). Reporting completeness = the woreda's HMIS
     # facility reporting in the latest HMIS month; the HMIS mart keys woredas by
-    # DHIS2 UID and the IDSR mart by org-unit code, so the join goes through the
-    # DHIS2 org-unit table (code -> UID, the last element of its path).
+    # DHIS2 UID, which the IDSR mart carries as woreda_dhis2_uid.
     # The detection model is not read here.
     "dz-woreda-table": Fetcher(
         schema="bi_idsr", table="mart_idsr_disease_weekly",
@@ -721,7 +720,8 @@ FETCHERS: dict[str, Fetcher] = {
         sql=lambda t, w: (
             f"WITH b AS (SELECT * FROM {t}{w}), "
             f"mx AS (SELECT {_IDSR_LATEST_WEEK} AS m), "
-            f"win AS (SELECT b.woreda_uid, max(b.woreda_name) AS woreda, max(b.region_id) AS region, "
+            f"win AS (SELECT b.woreda_uid, max(b.woreda_dhis2_uid) AS woreda_dhis2_uid, "
+            f"max(b.woreda_name) AS woreda, max(b.region_id) AS region, "
             f"COALESCE(sum(b.new_cases) FILTER (WHERE b.week_start > mx.m - INTERVAL '28' DAY), 0) AS cases_4w, "
             f"COALESCE(sum(b.new_cases) FILTER (WHERE b.week_start <= mx.m - INTERVAL '28' DAY), 0) AS cases_prev_4w, "
             f"COALESCE(sum(b.deaths) FILTER (WHERE b.week_start > mx.m - INTERVAL '28' DAY), 0) AS deaths_4w "
@@ -729,13 +729,11 @@ FETCHERS: dict[str, Fetcher] = {
             f"GROUP BY 1), "
             f"pop AS (SELECT woreda_uid, max(population) AS pop "
             f"FROM bi_idsr.mart_ml_disease_input WHERE population IS NOT NULL GROUP BY 1), "
-            f"ou AS (SELECT code, element_at(split(path, '/'), -1) AS uid "
-            f"FROM nhdw_vault_business.v_sat_dhis2_org_unit_current WHERE code LIKE 'WOR-%'), "
             f"hm AS (SELECT max(month_id) AS m FROM bi_hmis.mart_hmis_indicator_coverage), "
-            f"rel AS (SELECT ou.code AS woreda_uid, CAST(round(100.0 * sum(c.facilities_reporting) "
+            f"rel AS (SELECT c.woreda_uid, CAST(round(100.0 * sum(c.facilities_reporting) "
             f"/ NULLIF(sum(c.facilities_expected), 0), 1) AS double) AS reporting_pct "
             f"FROM bi_hmis.mart_hmis_indicator_coverage c CROSS JOIN hm "
-            f"JOIN ou ON ou.uid = c.woreda_uid WHERE c.month_id = hm.m GROUP BY 1), "
+            f"WHERE c.month_id = hm.m GROUP BY 1), "
             f"sm AS (SELECT max(month_id) AS m FROM bi_supply.mart_supply_region_stock), "
             f"rdy AS (SELECT s.region_id, CAST(round(100.0 * count_if(s.mos >= 1) "
             f"/ NULLIF(count(*), 0), 1) AS double) AS stock_pct "
@@ -751,7 +749,7 @@ FETCHERS: dict[str, Fetcher] = {
             f"CAST(r.cases_4w - r.cases_prev_4w AS bigint) AS change, r.incidence_100k, "
             f"CAST(r.deaths_4w AS bigint) AS deaths_4w, rdy.stock_pct, rel.reporting_pct "
             f"FROM ranked r LEFT JOIN rdy ON rdy.region_id = r.region "
-            f"LEFT JOIN rel ON rel.woreda_uid = r.woreda_uid "
+            f"LEFT JOIN rel ON rel.woreda_uid = r.woreda_dhis2_uid "
             f"ORDER BY rank LIMIT 12")),
 
     # ── internal-bi · disease climate — bi_idsr.mart_idsr_climate_drivers ────

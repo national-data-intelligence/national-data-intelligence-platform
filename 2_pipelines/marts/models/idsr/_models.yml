@@ -17,7 +17,10 @@ models:
         description: "2-letter Ethiopian region code."
         tests: [not_null]
       - name: woreda_uid
-        description: "Surveillance woreda id."
+        description: "Surveillance woreda id (DHIS2 org-unit code WOR-XX-...)."
+        tests: [not_null]
+      - name: woreda_dhis2_uid
+        description: "DHIS2 org-unit UID of the same woreda, the woreda key of the HMIS marts (mart_hmis_indicator_coverage.woreda_uid)."
         tests: [not_null]
       - name: programme_id
         tests: [not_null]
