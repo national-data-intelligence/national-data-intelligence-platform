@@ -1441,16 +1441,31 @@ FETCHERS["ov-service-cascade"]     = FETCHERS["sv-compliance"]
 FETCHERS["ov-source-pulse"] = Fetcher(
     schema="bi_quality", table="mart_data_quality",
     subject="PRG", data_class="DC.PRO", geo_col="region_id",
+    # Each tile is the source's LATEST period only (the MFR snapshot has no
+    # period and uses all its rows). The % is pooled: reports received over
+    # reports expected across the rows of that period, so a small region weighs
+    # less than a large one. A source with no expected count (NULL) has no
+    # reporting %, whatever its completeness_pct column holds, and shows
+    # "Not measured".
     sql=lambda t, w: (
+        f"WITH b AS (SELECT * FROM {t}{w}), "
+        f"lp AS (SELECT source, max(period_id) AS m FROM b GROUP BY 1), "
+        f"cur AS (SELECT b.* FROM b JOIN lp ON lp.source = b.source "
+        f"AND (b.period_id = lp.m OR lp.m IS NULL)), "
+        f"agg AS (SELECT source, "
+        f"100.0 * sum(reports_received) FILTER (WHERE reports_expected IS NOT NULL) "
+        f"/ nullif(sum(reports_expected), 0) AS pct, "
+        f"sum(reports_received) AS rr, sum(reports_expected) AS re, max(period_id) AS latest "
+        f"FROM cur GROUP BY 1) "
         f"SELECT source, "
-        f"round(avg(completeness_pct), 1) AS completeness_pct, "
-        f"CAST(sum(reports_received) AS bigint) AS reports_received, "
-        f"CAST(sum(reports_expected) AS bigint) AS reports_expected, "
-        f"max(period_id) AS latest_period, "
-        f"CASE WHEN avg(completeness_pct) IS NULL THEN 'no_metric' "
-        f"WHEN avg(completeness_pct) >= 90 THEN 'ok' "
-        f"WHEN avg(completeness_pct) >= 80 THEN 'watch' ELSE 'poor' END AS status "
-        f"FROM {t}{w} GROUP BY source ORDER BY completeness_pct NULLS LAST, source"))
+        f"CAST(round(pct, 1) AS double) AS completeness_pct, "
+        f"CAST(rr AS bigint) AS reports_received, "
+        f"CAST(re AS bigint) AS reports_expected, "
+        f"latest AS latest_period, "
+        f"CASE WHEN pct IS NULL THEN 'no_metric' "
+        f"WHEN pct >= 90 THEN 'ok' "
+        f"WHEN pct >= 80 THEN 'watch' ELSE 'poor' END AS status "
+        f"FROM agg ORDER BY completeness_pct NULLS LAST, source"))
 
 FETCHERS["ov-brief"] = Fetcher(
     schema="bi_supply", table="mart_supply_outbreak_response",
