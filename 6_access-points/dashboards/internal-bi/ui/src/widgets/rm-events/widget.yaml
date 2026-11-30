@@ -1,5 +1,5 @@
 id: rm-events
-title: Resource · Recent stockout events
+title: "Stockout episodes, active and resolved"
 kind: table
 requires:
   subject: PRD
