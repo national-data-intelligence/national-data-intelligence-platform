@@ -388,6 +388,97 @@ def _dz_region_woreda_sql(t: str, w: str, p: dict) -> str:
         f"ORDER BY burden_incidence_100k DESC NULLS LAST")
 
 
+# ── Service Performance: indicator results against target ─────────────────
+# One definition for the scorecard (sv-flagship-table), the headline card
+# (sv-topline-kpis) and the woreda table (sv-risk-woredas), so the three can
+# never disagree. Inputs: t = marts.bi_hmis."mart_hmis_indicator_coverage",
+# w = the merged geo / programme / period WHERE (the page period filter,
+# anchored at the scoped data's max month; 'All time' = every month loaded).
+#
+# Value = the indicator's own reported value (mean_value), facility-weighted
+# over every woreda-month in the window, the same weighting as
+# mart_public_indicator_kpis. coverage_pct is the reporting rate and only
+# feeds the completeness column. Targets and direction come from the
+# public_indicator_reference seed. kpi_kind 'trust' rows (PHEM-COMPL,
+# PHEM-TIMELY) measure reporting, not services, so they are left out of the
+# scorecard and of the met / eligible count.
+_SV_REF = "marts.bi_public.public_indicator_reference"
+_SV_VALUE = ("CAST(sum({p}mean_value * {p}facilities_reporting) / "
+             "nullif(sum(IF({p}mean_value IS NOT NULL, {p}facilities_reporting)), 0) AS double)")
+
+
+def _sv_status_sql(value: str, target: str, direction: str) -> str:
+    return (f"CASE WHEN {target} IS NULL OR {value} IS NULL THEN 'Not assessed' "
+            f"WHEN {direction} = 'lower_better' THEN IF({value} <= {target}, 'Met', 'Not met') "
+            f"ELSE IF({value} >= {target}, 'Met', 'Not met') END")
+
+
+def _sql_indicator_results(t: str, w: str) -> str:
+    """One row per indicator in scope: value, unit, target, direction, status,
+    gap to target in points (positive = below target) and reporting
+    completeness. Status compares the rounded value the table shows."""
+    return (
+        f"WITH b AS (SELECT * FROM {t}{w}), "
+        f"ref AS (SELECT indicator_id, kpi_kind, unit, CAST(hsdip_target AS double) AS target, "
+        f"target_direction FROM {_SV_REF}), "
+        # value type for indicators the seed does not describe (counts vs percentages)
+        f"vt AS (SELECT indicator_id, max(value_type) AS value_type "
+        f"FROM marts.nhdw_vault_business.v_indicator_resolution "
+        f"WHERE source_system = 'DHIS2.dataElement' GROUP BY 1), "
+        f"a AS (SELECT indicator_id, programme_id, round({_SV_VALUE.format(p='')}, 1) AS value, "
+        f"round(100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0), 1) AS completeness_pct "
+        f"FROM b GROUP BY 1, 2) "
+        f"SELECT a.indicator_id, a.programme_id, a.value, "
+        f"IF(ref.unit = 'percent' OR vt.value_type = 'PERCENTAGE', 'percent', 'per_facility_month') AS unit, "
+        f"ref.target, ref.target_direction AS direction, "
+        f"{_sv_status_sql('a.value', 'ref.target', 'ref.target_direction')} AS status, "
+        f"round(IF(ref.target_direction = 'lower_better', a.value - ref.target, ref.target - a.value), 1) AS gap_pts, "
+        f"a.completeness_pct "
+        f"FROM a LEFT JOIN ref ON ref.indicator_id = a.indicator_id "
+        f"LEFT JOIN vt ON vt.indicator_id = a.indicator_id "
+        f"WHERE COALESCE(ref.kpi_kind, '') <> 'trust'")
+
+
+def _sql_indicators_meeting_target(t: str, w: str) -> str:
+    """M6: indicators meeting target (met) of those with a target (eligible),
+    plus the first and last month of the window the figures cover."""
+    return (
+        f"WITH r AS ({_sql_indicator_results(t, w)}) "
+        f"SELECT count_if(status = 'Met') AS met, "
+        f"count_if(status IN ('Met', 'Not met')) AS eligible, "
+        f"(SELECT min(month_id) FROM {t}{w}) AS first_month, "
+        f"(SELECT max(month_id) FROM {t}{w}) AS last_month "
+        f"FROM r")
+
+# Care-pathway stages per programme: (mart step_indicator, display label).
+# Stages left out on purpose: HIV-VL-SUPP and TB-TX-SUCC are percentages that
+# the cascade mart turns into counts against the previous stage (ART starts,
+# treatment starts). Viral suppression belongs on ART currently active and
+# treatment success on a cohort, neither of which this yearly mart holds, so
+# both are read from the indicator scorecard instead. HIV-POS as % of tests is
+# test positivity, labelled as such.
+_SV_CASCADE_STAGES = {
+    "HIV":  (("HIV-TEST", "Tests"), ("HIV-POS", "Positivity"), ("HIV-ART-NEW", "ART starts")),
+    "TB":   (("TB-NOTIF", "Notified"), ("TB-TX-NEW", "Treatment starts")),
+    "MNCH": (("ANC1", "ANC1"), ("ANC4", "ANC4"), ("SBA", "Skilled birth"), ("PNC1", "PNC1")),
+    "NCD":  (("HTN-SCRN", "Screened"), ("HTN-DX", "Diagnosed"), ("HTN-TX", "On treatment"),
+             ("HTN-CTRL", "BP controlled")),
+}
+
+
+def _sv_cascade_sql(t: str, w: str, prog: str, stages) -> str:
+    """Yearly stage counts for one programme as % of its first listed stage."""
+    vals = ", ".join(f"('{code}', '{label}')" for code, label in stages)
+    return (
+        f"WITH lb (step_indicator, stage) AS (VALUES {vals}), "
+        f"c AS (SELECT step_order, step_indicator, sum(value_total) AS v "
+        f"FROM {t}{w} {'AND' if w else 'WHERE'} programme_id = '{prog}' "
+        f"AND step_indicator IN (SELECT step_indicator FROM lb) GROUP BY 1, 2) "
+        f"SELECT lb.stage, round(100.0 * c.v / nullif((SELECT v FROM c WHERE step_order = "
+        f"(SELECT min(step_order) FROM c)), 0), 1) AS pct "
+        f"FROM c JOIN lb ON lb.step_indicator = c.step_indicator ORDER BY c.step_order")
+
+
 # ── the registry ──────────────────────────────────────────────────────────
 # Grows as widgets are bound to marts. Keyed by the canonical widget id
 # (bundle/seed-pack/app/security/widgets.yaml).
@@ -632,73 +723,48 @@ FETCHERS: dict[str, Fetcher] = {
             # full GROUP BY key in the ORDER BY — indicator ties must not reshuffle
             f"FROM {t}{w} GROUP BY indicator_id, month_id, programme_id "
             f"ORDER BY month_id, programme_id, indicator_id LIMIT 100")),
-    # Flagship attainment (friend contract). current_pct + completeness_pct real;
-    # target_pct/timeliness_pct HONEST NULL (no targets in the feed — honesty rule
-    # forbids invented targets; no timeliness signal). status from current bands,
-    # confidence from reporting completeness, mapping from the facility registry.
+    # Indicator results against target. One row per indicator in scope (no row
+    # cap, the table pages), from _sql_indicator_results. timeliness_pct stays
+    # NULL: DHIS2 carries no per-report arrival time here (its `created` column
+    # is a single bulk-load day), so timeliness is not measurable.
+    # Order: Not met (largest gap first), then Met, then Not assessed.
     "sv-flagship-table": Fetcher(
         schema="bi_hmis", table="mart_hmis_indicator_coverage",
         subject="PRG", data_class="DC.PRO",
         geo_col="region_id", prog_col="programme_id",
         period_col="month_id", period_kind="month",
-        # GENUINELY WINDOWED: attainment averaged over ALL months in the window
-        # (was latest-month → identical across windows). Deterministic total
-        # ordering (indicator+programme tiebreak) — ties must not reshuffle.
         sql=lambda t, w: (
-            f"WITH b AS (SELECT * FROM {t}{w}), "
-            f"a AS (SELECT indicator_id, programme_id, round(avg(coverage_pct), 1) AS current_pct, "
-            f"round(100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0), 1) AS completeness_pct "
-            f"FROM b GROUP BY 1, 2) "
-            f"SELECT indicator_id AS indicator, programme_id AS programme, current_pct, "
-            f"CAST(NULL AS double) AS target_pct, "
-            f"CASE WHEN current_pct >= 80 THEN 'on_track' WHEN current_pct >= 60 THEN 'watch' ELSE 'at_risk' END AS status, "
-            f"completeness_pct, CAST(NULL AS double) AS timeliness_pct, 'In registry' AS mapping_status, "
-            f"CASE WHEN completeness_pct >= 90 THEN 'High' WHEN completeness_pct >= 70 THEN 'Medium' ELSE 'Low' END AS confidence_status "
-            f"FROM a ORDER BY current_pct DESC, indicator, programme LIMIT 12")),
-    # Cascade funnels: the programme is hard-locked per widget (prog_col=None) —
-    # the widget IS the programme view, only geography row-filters apply.
-    # mart_programme_cascade is YEAR-grain (year_id '2023'..'2026') → period_kind
-    # 'year': sub-year windows coarsen to the anchor year, last_24mo = 2 years
-    # (the coarsest honest cut; keeps the funnels visible under the filter bar's
-    # always-active period default instead of hiding the whole cascade band).
-    # Cascade funnels (friend contract: stage, pct — step 1 = 100%). value_total
-    # per step ÷ the first step's value = the retained %. Programme hard-locked.
+            f"WITH r AS ({_sql_indicator_results(t, w)}) "
+            f"SELECT indicator_id AS indicator, programme_id AS programme, value, unit, "
+            f"target AS target_pct, direction, status, completeness_pct, "
+            f"CAST(NULL AS double) AS timeliness_pct "
+            f"FROM r ORDER BY CASE status WHEN 'Not met' THEN 0 WHEN 'Met' THEN 1 ELSE 2 END, "
+            f"gap_pts DESC NULLS LAST, programme_id, indicator_id LIMIT 500")),
+    # Care-pathway volumes: the programme is hard-locked per widget (prog_col=None),
+    # only geography row-filters apply. mart_programme_cascade is YEAR-grain
+    # (year_id '2023'..'2026') so period_kind 'year': sub-year windows coarsen to
+    # the anchor year, last_24mo = 2 years. Each stage is a separate yearly count
+    # (not a followed cohort), shown as % of the first stage; see _sv_cascade_sql.
     "sv-cascade-hiv": Fetcher(
         schema="bi_service", table="mart_programme_cascade",
         subject="PRG", data_class="DC.PRO", geo_col="region_id",
         period_col="year_id", period_kind="year",
-        sql=lambda t, w: (
-            f"WITH c AS (SELECT step_order, step_indicator AS stage, sum(value_total) AS v "
-            f"FROM {t}{w} {'AND' if w else 'WHERE'} programme_id = 'HIV' GROUP BY 1, 2), "
-            f"f AS (SELECT v AS first FROM c WHERE step_order = (SELECT min(step_order) FROM c)) "
-            f"SELECT c.stage, round(100.0 * c.v / nullif((SELECT first FROM f), 0), 1) AS pct FROM c ORDER BY c.step_order")),
+        sql=lambda t, w: _sv_cascade_sql(t, w, "HIV", _SV_CASCADE_STAGES["HIV"])),
     "sv-cascade-tb": Fetcher(
         schema="bi_service", table="mart_programme_cascade",
         subject="PRG", data_class="DC.PRO", geo_col="region_id",
         period_col="year_id", period_kind="year",
-        sql=lambda t, w: (
-            f"WITH c AS (SELECT step_order, step_indicator AS stage, sum(value_total) AS v "
-            f"FROM {t}{w} {'AND' if w else 'WHERE'} programme_id = 'TB' GROUP BY 1, 2), "
-            f"f AS (SELECT v AS first FROM c WHERE step_order = (SELECT min(step_order) FROM c)) "
-            f"SELECT c.stage, round(100.0 * c.v / nullif((SELECT first FROM f), 0), 1) AS pct FROM c ORDER BY c.step_order")),
+        sql=lambda t, w: _sv_cascade_sql(t, w, "TB", _SV_CASCADE_STAGES["TB"])),
     "sv-cascade-mnch": Fetcher(
         schema="bi_service", table="mart_programme_cascade",
         subject="PRG", data_class="DC.PRO", geo_col="region_id",
         period_col="year_id", period_kind="year",
-        sql=lambda t, w: (
-            f"WITH c AS (SELECT step_order, step_indicator AS stage, sum(value_total) AS v "
-            f"FROM {t}{w} {'AND' if w else 'WHERE'} programme_id = 'MNCH' GROUP BY 1, 2), "
-            f"f AS (SELECT v AS first FROM c WHERE step_order = (SELECT min(step_order) FROM c)) "
-            f"SELECT c.stage, round(100.0 * c.v / nullif((SELECT first FROM f), 0), 1) AS pct FROM c ORDER BY c.step_order")),
+        sql=lambda t, w: _sv_cascade_sql(t, w, "MNCH", _SV_CASCADE_STAGES["MNCH"])),
     "sv-cascade-ncd": Fetcher(
         schema="bi_service", table="mart_programme_cascade",
         subject="PRG", data_class="DC.PRO", geo_col="region_id",
         period_col="year_id", period_kind="year",
-        sql=lambda t, w: (
-            f"WITH c AS (SELECT step_order, step_indicator AS stage, sum(value_total) AS v "
-            f"FROM {t}{w} {'AND' if w else 'WHERE'} programme_id = 'NCD' GROUP BY 1, 2), "
-            f"f AS (SELECT v AS first FROM c WHERE step_order = (SELECT min(step_order) FROM c)) "
-            f"SELECT c.stage, round(100.0 * c.v / nullif((SELECT first FROM f), 0), 1) AS pct FROM c ORDER BY c.step_order")),
+        sql=lambda t, w: _sv_cascade_sql(t, w, "NCD", _SV_CASCADE_STAGES["NCD"])),
 
     # ── internal-bi · resource (supply) — bi_supply.mart_resource_allocation ─
     # Month × commodity grain, national (no region column → geo_col=None).
@@ -1172,7 +1238,7 @@ FETCHERS["ov-reliability-table"] = Fetcher(
 
 # ── internal-bi · Service (friend's new widgets) ─────────────────────────────
 # sv-topline-kpis: 4 service headline tiles (metric,value,unit,subtitle,delta_text,
-# target_text,icon). target_text/delta_text honest-null (no targets/prior in feed).
+# target_text,icon). target_text/delta_text honest-null (no prior in feed).
 FETCHERS["sv-topline-kpis"] = Fetcher(
     schema="bi_hmis", table="mart_hmis_indicator_coverage",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
@@ -1181,57 +1247,65 @@ FETCHERS["sv-topline-kpis"] = Fetcher(
     # period window — no latest-month collapse (a max-anchored window always
     # contains the latest month, which made every window return identical data).
     # Facilities Reporting = monthly average over the window (a plain sum would
-    # double-count facilities across months).
+    # double-count facilities across months). Tile 1 is M6 over the same window
+    # as the scorecard; its value is NULL when no indicator in scope has a target,
+    # and its subtitle names the months the window covers.
     sql=lambda t, w: (
         f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"a AS (SELECT round(avg(coverage_pct), 1) AS cov, "
-        f"round(100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0), 1) AS comp, "
+        f"m6 AS ({_sql_indicators_meeting_target(t, w)}), "
+        f"a AS (SELECT round(100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0), 1) AS comp, "
         f"CAST(round(sum(facilities_reporting) * 1.0 / nullif(count(DISTINCT month_id), 0)) AS bigint) AS fac, "
         f"count(DISTINCT indicator_id) AS inds FROM b) "
         f"SELECT metric, value, unit, subtitle, delta_text, target_text, icon FROM ("
-        f"SELECT 1 AS ord, 'Avg Coverage' AS metric, CAST((SELECT cov FROM a) AS varchar) AS value, 'percent' AS unit, "
-        f"'Across tracked indicators' AS subtitle, CAST(NULL AS varchar) AS delta_text, CAST(NULL AS varchar) AS target_text, 'activity' AS icon "
+        f"SELECT 1 AS ord, 'Indicators meeting target' AS metric, "
+        f"IF(m6.eligible > 0, CAST(m6.met AS varchar) || ' / ' || CAST(m6.eligible AS varchar)) AS value, "
+        f"'ratio' AS unit, "
+        f"IF(m6.first_month = m6.last_month, '', "
+        f"date_format(date_parse(m6.first_month || '-01', '%Y-%m-%d'), '%b %Y') || ' to ') || "
+        f"date_format(date_parse(m6.last_month || '-01', '%Y-%m-%d'), '%b %Y') AS subtitle, "
+        f"CAST(NULL AS varchar) AS delta_text, CAST(NULL AS varchar) AS target_text, 'activity' AS icon FROM m6 "
         f"UNION ALL SELECT 2, 'Reporting Completeness', CAST((SELECT comp FROM a) AS varchar), 'percent', 'Facilities reporting', CAST(NULL AS varchar), CAST(NULL AS varchar), 'check-circle' "
         f"UNION ALL SELECT 3, 'Facilities Reporting', CAST((SELECT fac FROM a) AS varchar), 'count', 'Monthly average', CAST(NULL AS varchar), CAST(NULL AS varchar), 'building' "
         f"UNION ALL SELECT 4, 'Indicators Tracked', CAST((SELECT inds FROM a) AS varchar), 'count', 'HMIS indicators', CAST(NULL AS varchar), CAST(NULL AS varchar), 'list' "
         f") x ORDER BY ord"))
 
-# sv-continuity-mnch: MNCH continuum retention funnel (stage, retention_pct, scope)
-# from the programme coverage view. scope 'EMR-active' per the widget's own framing.
+# sv-continuity-mnch: DHIS2 maternal service counts over the period window,
+# ANC1 -> ANC4 -> skilled birth -> PNC1, each as % of ANC1 (stage, visits,
+# pct_of_anc1). Separate monthly counts summed over the window, not a followed
+# cohort. Programme is fixed to the four MNCH elements (prog_col=None).
+_SV_MNCH_STAGES = "(VALUES (1, 'ANC1', 'ANC1'), (2, 'ANC4', 'ANC4'), (3, 'SBA', 'Skilled birth'), (4, 'PNC1', 'PNC1'))"
 FETCHERS["sv-continuity-mnch"] = Fetcher(
-    schema="bi_programme", table="mnch_coverage_v",
-    subject="PRG", data_class="DC.PRO", geo_col="region_code",
+    schema="bi_hmis", table="mart_hmis_indicator_coverage",
+    subject="PRG", data_class="DC.PRO", geo_col="region_id",
+    period_col="month_id", period_kind="month",
     sql=lambda t, w: (
-        f"WITH a AS (SELECT round(avg(anc4), 1) AS anc4, round(avg(skilled_birth), 1) AS sb, "
-        f"round(avg(postnatal), 1) AS pnc FROM {t}{w}) "
-        f"SELECT stage, retention_pct, 'EMR-active' AS scope FROM ("
-        f"SELECT 1 AS ord, 'ANC4+' AS stage, (SELECT anc4 FROM a) AS retention_pct "
-        f"UNION ALL SELECT 2, 'Skilled birth', (SELECT sb FROM a) "
-        f"UNION ALL SELECT 3, 'Postnatal care', (SELECT pnc FROM a) "
-        f") x ORDER BY ord"))
+        f"WITH st (ord, indicator_id, stage) AS {_SV_MNCH_STAGES}, "
+        f"s AS (SELECT indicator_id, sum(total_value) AS v FROM {t}{w} "
+        f"{'AND' if w else 'WHERE'} indicator_id IN ('ANC1', 'ANC4', 'SBA', 'PNC1') GROUP BY 1) "
+        f"SELECT st.stage, CAST(s.v AS bigint) AS visits, "
+        f"round(100.0 * s.v / nullif((SELECT v FROM s WHERE indicator_id = 'ANC1'), 0), 1) AS pct_of_anc1 "
+        f"FROM st JOIN s ON s.indicator_id = st.indicator_id ORDER BY st.ord"))
 
-# sv-dropoff-region: per-region MNCH drop-off decomposition (region, anc_dropout_pct,
-# delivery_gap_pct, pnc_gap_pct, total_dropoff_pct) — gaps between continuum stages.
+# sv-dropoff-region: per region, the gap between consecutive maternal services
+# in points of ANC1 (same DHIS2 counts and window as sv-continuity-mnch). The
+# three gaps add up to total_gap_pts = 100 - PNC1 as % of ANC1. A negative gap
+# means the later service recorded more than the earlier one.
 FETCHERS["sv-dropoff-region"] = Fetcher(
-    schema="bi_programme", table="mnch_coverage_v",
-    subject="PRG", data_class="DC.PRO", geo_col="region_code",
+    schema="bi_hmis", table="mart_hmis_indicator_coverage",
+    subject="PRG", data_class="DC.PRO", geo_col="region_id",
+    period_col="month_id", period_kind="month",
     sql=lambda t, w: (
-        f"SELECT region_code AS region, "
-        f"round(100 - avg(anc4), 1) AS anc_dropout_pct, "
-        f"round(avg(anc4) - avg(skilled_birth), 1) AS delivery_gap_pct, "
-        f"round(avg(skilled_birth) - avg(postnatal), 1) AS pnc_gap_pct, "
-        f"round(100 - avg(postnatal), 1) AS total_dropoff_pct "
-        f"FROM {t}{w} GROUP BY region_code "
-        f"ORDER BY total_dropoff_pct DESC, region_code LIMIT 15"))
+        f"WITH r AS (SELECT region_id, "
+        f"sum(IF(indicator_id = 'ANC1', total_value)) AS anc1, sum(IF(indicator_id = 'ANC4', total_value)) AS anc4, "
+        f"sum(IF(indicator_id = 'SBA', total_value)) AS sba, sum(IF(indicator_id = 'PNC1', total_value)) AS pnc1 "
+        f"FROM {t}{w} {'AND' if w else 'WHERE'} indicator_id IN ('ANC1', 'ANC4', 'SBA', 'PNC1') GROUP BY 1) "
+        f"SELECT region_id AS region, "
+        f"round(100.0 * (anc1 - anc4) / nullif(anc1, 0), 1) AS anc1_anc4_gap_pts, "
+        f"round(100.0 * (anc4 - sba) / nullif(anc1, 0), 1) AS anc4_sba_gap_pts, "
+        f"round(100.0 * (sba - pnc1) / nullif(anc1, 0), 1) AS sba_pnc1_gap_pts, "
+        f"round(100.0 * (anc1 - pnc1) / nullif(anc1, 0), 1) AS total_gap_pts "
+        f"FROM r ORDER BY total_gap_pts DESC NULLS LAST, region_id LIMIT 20"))
 
-# sv-risk-woredas: composite woreda risk (coverage_gap + reporting completeness).
-# stockout_days HONEST NULL (supply is region-grain, not woreda). risk_score =
-# 0.6·coverage_gap + 0.4·(100−completeness); band thresholds anchored to DHIS2
-# reporting-rate norms (≥90% good · 80-90 watch · <80 poor → score ≈ gap, so
-# High ≥ 15 ≈ blended reporting below ~82%, Medium ≥ 8 ≈ below ~91%). The old
-# 40/20 bands were calibrated to the capped coin-flip seed whose completeness
-# floor was 20-40% — under the realistic submission model everything scored
-# 'Low' or everything 'High' depending on woreda size, never a distribution.
 # sv-zero-dose: unreached children x vaccine last-mile stress — the HLR
 # Table 8 "zero-dose" story from THREE feeds (DHIS2 immunization + DHIS2
 # population + mBrana cold-chain logs). expected_infants is a LABELED
@@ -1248,28 +1322,38 @@ FETCHERS["sv-zero-dose"] = Fetcher(
         f"FROM b JOIN mx ON b.year_id = mx.y "
         f"ORDER BY b.hotspot DESC, b.reach_index ASC NULLS LAST, b.region_id LIMIT 14"))
 
+# sv-risk-woredas: woredas furthest below target. Per woreda, each indicator
+# that has a target (trust kind excluded, as in the scorecard) is valued the
+# same way as the scorecard (facility-weighted mean_value over the window);
+# the row shows the one indicator where the woreda is furthest below its
+# target, in points (direction-aware). Woredas meeting every target they
+# report are left out. Reporting completeness = the woreda's facilities
+# reporting / expected over all indicators in scope. No stock column: stock
+# exists only at region grain.
 FETCHERS["sv-risk-woredas"] = Fetcher(
     schema="bi_hmis", table="mart_hmis_indicator_coverage",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
     period_col="month_id", period_kind="month",
-    # GENUINELY WINDOWED: gaps averaged over ALL months in the window (was
-    # latest-month → identical across windows). Deterministic total ordering
-    # (woreda_uid tiebreak) — risk-score ties must not reshuffle the ranking.
     sql=lambda t, w: (
         f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"wz AS (SELECT woreda_uid, max(region_id) AS region, round(100 - avg(coverage_pct), 1) AS coverage_gap, "
+        f"ref AS (SELECT indicator_id, CAST(hsdip_target AS double) AS target, target_direction "
+        f"FROM {_SV_REF} WHERE hsdip_target IS NOT NULL AND kpi_kind <> 'trust'), "
+        f"wi AS (SELECT b.woreda_uid, b.indicator_id, round({_SV_VALUE.format(p='b.')}, 1) AS value "
+        f"FROM b JOIN ref ON ref.indicator_id = b.indicator_id GROUP BY 1, 2), "
+        f"g AS (SELECT wi.woreda_uid, wi.indicator_id, "
+        f"round(IF(ref.target_direction = 'lower_better', wi.value - ref.target, ref.target - wi.value), 1) AS gap "
+        f"FROM wi JOIN ref ON ref.indicator_id = wi.indicator_id WHERE wi.value IS NOT NULL), "
+        f"worst AS (SELECT woreda_uid, indicator_id, gap FROM (SELECT g.*, row_number() OVER "
+        f"(PARTITION BY woreda_uid ORDER BY gap DESC, indicator_id) AS rn FROM g WHERE gap > 0) WHERE rn = 1), "
+        # the mart carries woreda_name (resolved from the DHIS2 org-unit tree)
+        f"wz AS (SELECT woreda_uid, max(region_id) AS region, max(woreda_name) AS woreda_name, "
         f"round(100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0), 1) AS completeness "
-        # the mart now carries woreda_name (resolved from the DHIS2 org-unit tree
-        # at mart-build time) — display names, never surrogate uids.
-        f"FROM b GROUP BY 1), "
-        f"nm AS (SELECT woreda_uid, max(woreda_name) AS woreda_name FROM b GROUP BY 1) "
-        f"SELECT COALESCE(nm.woreda_name, wz.woreda_uid) AS woreda, region, coverage_gap AS coverage_gap_pct, "
-        f"CAST(NULL AS bigint) AS stockout_days, completeness AS reporting_completeness_pct, "
-        f"round(coverage_gap * 0.6 + (100 - completeness) * 0.4, 1) AS risk_score, "
-        f"CASE WHEN coverage_gap * 0.6 + (100 - completeness) * 0.4 >= 15 THEN 'High' "
-        f"WHEN coverage_gap * 0.6 + (100 - completeness) * 0.4 >= 8 THEN 'Medium' ELSE 'Low' END AS risk_band "
-        f"FROM wz LEFT JOIN nm ON nm.woreda_uid = wz.woreda_uid "
-        f"ORDER BY risk_score DESC, wz.woreda_uid LIMIT 12"))
+        f"FROM b GROUP BY 1) "
+        f"SELECT COALESCE(wz.woreda_name, worst.woreda_uid) AS woreda, wz.region, "
+        f"worst.indicator_id AS indicator, worst.gap AS gap_to_target_pts, "
+        f"wz.completeness AS reporting_completeness_pct "
+        f"FROM worst JOIN wz ON wz.woreda_uid = worst.woreda_uid "
+        f"ORDER BY worst.gap DESC, worst.woreda_uid LIMIT 500"))
 
 # sv-facility-outliers: per-facility observation outliers from the EMR feed —
 # facility observation counts vs the cross-facility mean, flagged by z-distance.
@@ -1294,21 +1378,40 @@ FETCHERS["sv-facility-outliers"] = Fetcher(
 # mart_reported_vs_recorded (the #33 reconciliation mart has since landed)
 # (region × indicator × month; the demo EMR facilities aren't in the DHIS2 org
 # tree, so REGION is the honest comparison grain — noted in BI-UI-GAPS.md).
+# Both widgets read the same rows: region × indicator × observation, agreement
+# averaged over every month in the period window (_sv_agreement_rows), and the
+# same bands (>= 80 agree, 60 to 79 moderate, < 60 low), so the donut shares
+# are the shares of the table's rows. The donut's delta is the latest month's
+# average agreement minus the previous month's, in points.
+_SV_AGREE_BANDS = (80, 60)
+
+
+def _sv_agreement_rows(t: str, w: str) -> str:
+    return (f"SELECT region_id, indicator_id, observation, "
+            f"round(avg(agreement_pct), 1) AS agreement, "
+            f"round(avg(dhis2_rate_per_facility)) AS dhis2_rate, "
+            f"round(avg(emr_rate_per_facility)) AS emr_rate "
+            f"FROM {t}{w} GROUP BY 1, 2, 3")
+
+
 FETCHERS["sv-agreement-donut"] = Fetcher(
     schema="bi_service", table="mart_reported_vs_recorded",
     subject="PRG", data_class="DC.PRO", geo_col="region_id",
     period_col="month_id", period_kind="month",
     sql=lambda t, w: (
-        f"WITH b AS (SELECT * FROM {t}{w}), mx AS (SELECT max(month_id) AS m FROM b), "
-        f"cur AS (SELECT agreement_pct FROM b JOIN mx ON b.month_id = mx.m), "
-        f"prev AS (SELECT avg(agreement_pct) AS a FROM b JOIN mx "
-        f"ON b.month_id = CAST(date_format(date_add('month', -1, date_parse(mx.m || '-01', '%Y-%m-%d')), '%Y-%m') AS varchar)) "
-        f"SELECT round(avg(agreement_pct), 0) AS overall_agreement_pct, "
-        f"round(100.0 * count_if(agreement_pct >= 80) / nullif(count(*), 0), 0) AS agree_pct, "
-        f"round(100.0 * count_if(agreement_pct >= 50 AND agreement_pct < 80) / nullif(count(*), 0), 0) AS moderate_pct, "
-        f"round(100.0 * count_if(agreement_pct < 50) / nullif(count(*), 0), 0) AS low_pct, "
-        f"round(avg(agreement_pct) - (SELECT a FROM prev), 1) AS delta_pp "
-        f"FROM cur"))
+        f"WITH b AS (SELECT * FROM {t}{w}), agg AS ({_sv_agreement_rows(t, w)}), "
+        f"mx AS (SELECT max(month_id) AS m FROM b), "
+        f"pm AS (SELECT date_format(date_add('month', -1, date_parse(m || '-01', '%Y-%m-%d')), '%Y-%m') AS m FROM mx), "
+        f"cur AS (SELECT avg(agreement_pct) AS a FROM b WHERE month_id = (SELECT m FROM mx)), "
+        f"prev AS (SELECT avg(agreement_pct) AS a FROM b WHERE month_id = (SELECT m FROM pm)) "
+        f"SELECT round(avg(agreement), 0) AS overall_agreement_pct, "
+        f"round(100.0 * count_if(agreement >= {_SV_AGREE_BANDS[0]}) / nullif(count(agreement), 0), 0) AS agree_pct, "
+        f"round(100.0 * count_if(agreement >= {_SV_AGREE_BANDS[1]} AND agreement < {_SV_AGREE_BANDS[0]}) / nullif(count(agreement), 0), 0) AS moderate_pct, "
+        f"round(100.0 * count_if(agreement < {_SV_AGREE_BANDS[1]}) / nullif(count(agreement), 0), 0) AS low_pct, "
+        f"count(agreement) AS compared_rows, "
+        f"round((SELECT a FROM cur) - (SELECT a FROM prev), 1) AS delta_pts, "
+        f"(SELECT m FROM mx) AS latest_month, (SELECT m FROM pm) AS previous_month "
+        f"FROM agg"))
 # sv-rr-timeliness: MEASURED reporting timeliness, from the eLMIS archive — the
 # only source that records when each report actually arrived. No geo_col: the
 # mart is month × programme with no geography, so a scoped user sees the same
@@ -1326,30 +1429,29 @@ FETCHERS["sv-data-trust-table"] = Fetcher(
     schema="bi_service", table="mart_reported_vs_recorded",
     subject="PRG", data_class="DC.PRO", geo_col="region_id",
     period_col="month_id", period_kind="month",
-    # GENUINELY WINDOWED: agreement averaged per region × indicator ×
-    # observation over ALL months in the window (was latest-month-only →
-    # identical across windows). Deterministic total ordering (region/
-    # indicator/observation tiebreaks after the agreement sort).
+    # Rows are regions (the mart's comparison grain). Rates are per reporting
+    # facility per month, averaged over the window. difference = EMR minus
+    # DHIS2, signed; direction says which source is higher, since agreement
+    # (min / max) alone loses it. Every row in scope is returned (the table
+    # pages), worst agreement first.
     sql=lambda t, w: (
-        f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"agg AS (SELECT region_id, indicator_id, observation, "
-        f"round(avg(agreement_pct), 1) AS agreement, "
-        f"round(avg(dhis2_rate_per_facility)) AS dhis2_rate, "
-        f"round(avg(emr_rate_per_facility)) AS emr_rate "
-        f"FROM b GROUP BY 1, 2, 3), "
+        f"WITH agg AS ({_sv_agreement_rows(t, w)}), "
         # region display names from the public reference (id → name)
         f"rn AS (SELECT region_id, max(region_name) AS region_name "
-        f"FROM bi_public.public_region_reference GROUP BY 1) "
-        f"SELECT COALESCE(rn.region_name, agg.region_id) AS facility, "
+        f"FROM marts.bi_public.public_region_reference GROUP BY 1) "
+        f"SELECT COALESCE(rn.region_name, agg.region_id) AS region, "
         f"agg.observation || ' vs ' || agg.indicator_id AS indicator, "
         f"agg.agreement AS agreement_ratio_pct, "
         f"CAST(agg.dhis2_rate AS bigint) AS expected_dhis2, "
         f"CAST(agg.emr_rate AS bigint) AS actual_emr, "
         f"CAST(agg.emr_rate - agg.dhis2_rate AS bigint) AS difference, "
-        f"CASE WHEN agg.agreement < 60 THEN 'Alert' "
-        f"WHEN agg.agreement < 80 THEN 'Watch' ELSE 'OK' END AS severity "
+        f"CASE WHEN agg.emr_rate > agg.dhis2_rate THEN 'EMR higher' "
+        f"WHEN agg.emr_rate < agg.dhis2_rate THEN 'EMR lower' "
+        f"WHEN agg.emr_rate = agg.dhis2_rate THEN 'Equal' END AS direction, "
+        f"CASE WHEN agg.agreement IS NULL THEN NULL WHEN agg.agreement < {_SV_AGREE_BANDS[1]} THEN 'Alert' "
+        f"WHEN agg.agreement < {_SV_AGREE_BANDS[0]} THEN 'Watch' ELSE 'OK' END AS severity "
         f"FROM agg LEFT JOIN rn ON rn.region_id = agg.region_id "
-        f"ORDER BY agg.agreement ASC NULLS LAST, agg.region_id, agg.indicator_id, agg.observation LIMIT 10"))
+        f"ORDER BY agg.agreement ASC NULLS LAST, agg.region_id, agg.indicator_id, agg.observation LIMIT 500"))
 
 # rm-act-week: THE warehouse join — IDSR outbreak pressure (4-week cases +
 # trend) × response-commodity stock (catchment-blended latest-month mos),
