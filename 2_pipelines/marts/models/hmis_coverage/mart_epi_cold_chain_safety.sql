@@ -29,9 +29,12 @@ vals AS (
 )
 SELECT
     month_id,
-    CAST(COALESCE(SUM(total_value) FILTER (WHERE indicator_id = 'CC-EXCURSION'), 0) AS bigint) AS excursions,
-    CAST(COALESCE(SUM(total_value) FILTER (WHERE indicator_id = 'AEFI-MILD'), 0) AS bigint)    AS aefi_mild,
-    CAST(COALESCE(SUM(total_value) FILTER (WHERE indicator_id = 'AEFI-SERIOUS'), 0) AS bigint) AS aefi_serious,
-    CAST(COALESCE(SUM(total_value) FILTER (WHERE indicator_id IN ('AEFI-MILD', 'AEFI-SERIOUS')), 0) AS bigint) AS aefi_total
+    -- NULL when the month has no value for that indicator: a month without a
+    -- report is unknown, not zero. aefi_total needs both parts.
+    CAST(SUM(total_value) FILTER (WHERE indicator_id = 'CC-EXCURSION') AS bigint) AS excursions,
+    CAST(SUM(total_value) FILTER (WHERE indicator_id = 'AEFI-MILD') AS bigint)    AS aefi_mild,
+    CAST(SUM(total_value) FILTER (WHERE indicator_id = 'AEFI-SERIOUS') AS bigint) AS aefi_serious,
+    CAST(SUM(total_value) FILTER (WHERE indicator_id = 'AEFI-MILD')
+         + SUM(total_value) FILTER (WHERE indicator_id = 'AEFI-SERIOUS') AS bigint) AS aefi_total
 FROM vals
 GROUP BY month_id
