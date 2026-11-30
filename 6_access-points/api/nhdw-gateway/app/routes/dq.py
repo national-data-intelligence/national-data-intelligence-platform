@@ -94,12 +94,11 @@ SOURCES: list[dict[str, Any]] = [
 ]
 _SOURCE_BY_PREFIX = {s["raw_prefix"]: s for s in SOURCES if s["raw_prefix"]}
 
-# mart_data_quality still emits the legacy 'EWARS/Climate' label for its
-# climate row (its accepted_values dbt test pins that exact string, and the
-# marts are owned by another workstream). Normalise it to the canonical
-# source key here so the source-health widget can fold each quality row into
-# the SAME source as its ingestion-freshness row.
-_MART_SOURCE_ALIAS = {"EWARS/Climate": "Climate"}
+# mart_data_quality labels map to the SOURCES keys one to one. Its IDSR row
+# (formerly 'EWARS/Climate', folded onto Climate here) holds IDSR case counts
+# that arrive through the DHIS2 ingestor, not climate data, so it is no longer
+# folded onto the Climate row; Climate has no quality row yet.
+_MART_SOURCE_ALIAS: dict[str, str] = {}
 
 
 def _load_artifact(name: str) -> dict[str, Any]:
