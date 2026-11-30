@@ -4,7 +4,7 @@
 
     A transparency scorecard: reporting completeness, timeliness and validity
     by source system, period and region across the six national data feeds
-    (DHIS2, HCMIS, mBrana, EthioEMR, MFR, IDSR/EWARS). The eLMIS historical
+    (DHIS2, HCMIS, mBrana, EthioEMR, MFR, IDSR). The eLMIS historical
     archive is deliberately NOT published here (see the WHERE clause). A
     dimension stays NULL
     where the source carries no honest signal for it (matching the internal

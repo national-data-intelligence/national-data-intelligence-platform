@@ -3,9 +3,13 @@
     from the weekly IDSR surveillance fact with an EARS-style threshold.
 
     Method (standard aberration detection, region grain):
-      1. Aggregate mart_idsr_disease_weekly to region × disease × week.
-      2. Baseline per week = mean + 2·stddev of the PRECEDING 8 weeks
-         (same region × disease; weeks with <8 prior weeks never flag).
+      1. Aggregate mart_idsr_disease_weekly to region × disease × week and
+         zero-fill it onto a calendar week spine. The weekly mart drops zero
+         weeks, so without the spine the "previous 8 rows" reach back more
+         than 8 weeks and skip the zero weeks of rare diseases.
+      2. Baseline per week = mean + 2·stddev of the PRECEDING 8 calendar
+         weeks (same region × disease; the first 8 weeks of the span never
+         flag).
       3. A week is IN OUTBREAK when new_cases exceeds
          GREATEST(baseline, per-disease floor) — the floor stops 2-case
          "outbreaks" of rare diseases from flagging on noise.
@@ -21,17 +25,48 @@
     ops_ml.ml_predictions) joins in when task #27 lands that table — the
     surveillance-derived episode list is the stable spine it attaches to.
 */
-WITH weekly AS (
+WITH observed AS (
     SELECT
         region_id,
         disease_code,
-        MAX(disease_label) AS disease_label,
-        iso_week,
         week_start,
         SUM(new_cases) AS new_cases,
         SUM(deaths)    AS deaths
     FROM {{ ref('mart_idsr_disease_weekly') }}
-    GROUP BY region_id, disease_code, iso_week, week_start
+    GROUP BY region_id, disease_code, week_start
+),
+series AS (
+    -- Every region × disease that ever reported a case or death.
+    SELECT region_id, disease_code, MAX(disease_label) AS disease_label
+    FROM {{ ref('mart_idsr_disease_weekly') }}
+    GROUP BY region_id, disease_code
+),
+weeks AS (
+    -- Monday spine over the observed span. Built here rather than read from
+    -- mart_ml_disease_input so the episode list keeps the weekly mart's
+    -- region key and does not depend on the ML feature frame.
+    SELECT gs::date AS week_start
+    FROM (SELECT MIN(week_start) AS lo, MAX(week_start) AS hi
+          FROM {{ ref('mart_idsr_disease_weekly') }}) bounds
+    CROSS JOIN generate_series(bounds.lo, bounds.hi, interval '1 week') gs
+),
+weekly AS (
+    -- A week with no row in the weekly mart had no cases (zero rows are
+    -- dropped there), so it enters the baseline as 0.
+    SELECT
+        s.region_id,
+        s.disease_code,
+        s.disease_label,
+        TO_CHAR(w.week_start, 'IYYY-"W"IW') AS iso_week,
+        w.week_start,
+        COALESCE(o.new_cases, 0) AS new_cases,
+        COALESCE(o.deaths, 0)    AS deaths
+    FROM series s
+    CROSS JOIN weeks w
+    LEFT JOIN observed o
+           ON  o.region_id    = s.region_id
+           AND o.disease_code = s.disease_code
+           AND o.week_start   = w.week_start
 ),
 floors (disease_code, floor_cases) AS (
     -- Minimum weekly cases before a threshold breach may flag. Rare/severe
