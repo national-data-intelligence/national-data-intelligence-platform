@@ -156,6 +156,13 @@
 
 # ── Supply chain (bi_supply) ────────────────────────────────────────────
 - schema_name: bi_supply
+  table_name: mart_priority_concern
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row per region and disease: recent cases, the response commodity with the fewest months of stock, a priority band from written rules and its reason."
+- schema_name: bi_supply
   table_name: mart_resource_allocation
   subject: PRD
   data_class: DC.STK
