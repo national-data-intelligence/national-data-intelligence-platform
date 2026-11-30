@@ -1,6 +1,6 @@
 id: internal-bi/disease/anomaly-trend
 page_id: internal-bi/disease
-title: Anomaly & Trend
+title: Trends and anomalies
 ordering: 40
 columns: 12
 dense: true
@@ -9,7 +9,3 @@ widgets:
   col_span: 12
   row_span: 3
   ordering: 0
-- id: dz-woreda-table
-  col_span: 12
-  row_span: 2
-  ordering: 1
