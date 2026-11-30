@@ -240,14 +240,20 @@ models:
 
   - name: mart_supply_stockout_forecast
     description: |
-      Per (facility-env × commodity) days-to-stockout projection using
-      AMC-12. Status: stockout (≤0d), risk (1-14d), watch (15-30d), ok (>30d).
+      Per (EPSS hub × commodity) days-to-stockout projection at the hub's
+      latest stock date: soh and AMC-12 summed across the supply modes (each
+      mode is its own stock account). Status: stockout (soh 0), risk (under
+      1 month of AMC), watch (under 2 months), ok.
     columns:
       - name: commodity_name
         tests: [not_null]
       - name: hk_hcmis_environment
-        description: "Hash key for the facility's stocking environment (cold-chain / dry)."
+        description: "Hash key of the HCMIS environment, one per EPSS hub."
         tests: [not_null]
+      - name: hub_id
+        description: "EPSS hub code (environment_code), the epss_hub_catchment join key."
+        tests: [not_null]
+      - name: hub_name
       - name: as_of
         description: "Snapshot date for the projection's starting SOH."
         tests: [not_null]
