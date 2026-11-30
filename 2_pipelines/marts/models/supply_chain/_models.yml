@@ -115,8 +115,9 @@ models:
       HUB × commodity, gaps-and-islands over monthly SOH) × affected region
       (exploded through epss_hub_catchment — a region-scoped user sees the
       hub outages that threaten their supply; hub_id/hub_name carry the
-      physical location). Backs rm-events. May be sparse when stock is
-      healthy (honest empty).
+      physical location). severity = disruption by duration: Critical (3+
+      months out), High (2), Moderate (1). Backs rm-events. May be sparse
+      when stock is healthy (honest empty).
     columns:
       - name: episode_id
         tests: [not_null, unique]
@@ -126,6 +127,11 @@ models:
         tests: [not_null]
       - name: commodity_name
         tests: [not_null]
+      - name: severity
+        tests:
+          - not_null
+          - accepted_values:
+              values: [Critical, High, Moderate]
   - name: mart_supply_outbreak_response
     description: |
       "Act this week" — outbreak pressure (IDSR 4-week signal + trend) ×

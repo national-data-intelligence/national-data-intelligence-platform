@@ -1235,15 +1235,12 @@ FETCHERS["rm-events"] = Fetcher(
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
     commodity_col="commodity_name",
     period_col="episode_start_month", period_kind="month",   # episodes STARTING in window
-    # disruption = how long the hub was empty: 3+ months Critical, 2 High,
-    # 1 Moderate (the mart's critical/watch/alert names run the wrong way next
-    # to their colours). n_status counts every episode of that status before
-    # the row cap, so the active / resolved counts stay true.
+    # disruption = the mart's severity, named by how long the hub was empty:
+    # 3+ months Critical, 2 High, 1 Moderate. n_status counts every episode of
+    # that status before the row cap, so the active / resolved counts stay true.
     sql=lambda t, w: (
         f"SELECT region_id, commodity_name, hub_name, episode_start_month, "
-        f"months_out, days_out, "
-        f"CASE WHEN months_out >= 3 THEN 'Critical' WHEN months_out = 2 THEN 'High' "
-        f"WHEN months_out = 1 THEN 'Moderate' END AS disruption, "
+        f"months_out, days_out, severity AS disruption, "
         f"status, CAST(count(*) OVER (PARTITION BY status) AS bigint) AS n_status "
         f"FROM {t}{w} ORDER BY status = 'active' DESC, episode_start_month DESC, region_id, commodity_name, episode_id LIMIT 500"))
 

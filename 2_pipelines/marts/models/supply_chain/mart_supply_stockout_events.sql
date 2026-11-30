@@ -10,7 +10,8 @@
     region-scoped user sees the hub outages that actually threaten their
     supply. hub_id/hub_name columns carry the physical location (additive to
     the original contract). Backs rm-events (when / commodity / region /
-    days-out / severity).
+    days-out / severity). severity names the disruption by duration:
+    Critical (3+ months out), High (2), Moderate (1).
 */
 WITH item AS (
     SELECT h.hk_hcmis_item, sat.full_item_name AS commodity_name
@@ -74,9 +75,11 @@ SELECT
     e.episode_end_month,
     e.months_out,
     e.months_out * 30 AS days_out,
-    CASE WHEN e.months_out >= 3 THEN 'critical'
-         WHEN e.months_out = 2  THEN 'watch'
-         ELSE 'alert' END AS severity,
+    -- historical disruption by duration: the longer the hub was empty, the
+    -- more severe (3+ months Critical, 2 High, 1 Moderate)
+    CASE WHEN e.months_out >= 3 THEN 'Critical'
+         WHEN e.months_out = 2  THEN 'High'
+         ELSE 'Moderate' END AS severity,
     e.episode_end_month AS last_flagged_month,
     CASE WHEN e.episode_end_month = latest.m THEN 'active' ELSE 'resolved' END AS status
 FROM episodes e
