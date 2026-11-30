@@ -1,5 +1,5 @@
 id: rm-map
-title: Regional Stress Map
+title: "Share of commodities under 3 months, by region"
 kind: map
 requires:
   subject: PRG

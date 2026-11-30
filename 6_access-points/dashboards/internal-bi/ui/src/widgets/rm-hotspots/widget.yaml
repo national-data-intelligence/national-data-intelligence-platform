@@ -1,5 +1,5 @@
 id: rm-hotspots
-title: Priority Hotspots
+title: Regions with most commodities under 3 months
 kind: table
 requires:
   subject: PRG
