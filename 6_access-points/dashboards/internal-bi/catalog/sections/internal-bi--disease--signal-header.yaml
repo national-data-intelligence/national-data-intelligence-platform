@@ -1,6 +1,6 @@
 id: internal-bi/disease/signal-header
 page_id: internal-bi/disease
-title: Signal Header
+title: Current situation
 ordering: 10
 columns: 12
 dense: true
@@ -9,3 +9,7 @@ widgets:
   col_span: 12
   row_span: 1
   ordering: 0
+- id: dz-outbreaks-table
+  col_span: 12
+  row_span: 2
+  ordering: 1

@@ -1,5 +1,5 @@
 id: dz-kpi-strip
-title: Disease · KPI strip (6 tiles)
+title: Disease · KPI strip
 kind: kpi
 requires:
   subject: PRG
