@@ -188,20 +188,34 @@ models:
 
   - name: mart_stockout_service_impact
     description: |
-      Stockout cost in services per (region × commodity): days_out (12-month
-      window) × the enabled indicator's avg monthly regional volume / 30.
-      est_missed_services is DERIVED or NULL (no enables linkage), never
-      guessed — consumers must label it an estimate. Backs rm-stockout-impact.
+      Stockout cost in services per (region × commodity) over the 12 months
+      ending at the latest stock month (window_start_month to
+      window_end_month): hub days out in the window, weighted by the share of
+      the region's supply the hub carries (catchment weight × hub AMC, the
+      mart_supply_region_stock allocation), × the enabled indicator's avg
+      monthly regional volume / 30. est_missed_services is DERIVED or NULL
+      (no enables linkage), never guessed; consumers must label it an
+      estimate. Backs rm-stockout-impact and the rm-hero missed-services card.
     columns:
       - name: region_id
         tests: [not_null]
       - name: commodity_name
         tests: [not_null]
       - name: days_out_12m
+        description: "Unweighted hub days out inside the window (months x 30)."
         tests:
           - not_null
           - dbt_utils.expression_is_true:
               expression: "> 0"
+      - name: weighted_days_out_12m
+        description: "Hub days out x the hub's share of the region's supply. NULL when a share is missing."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND weighted_days_out_12m <= days_out_12m OR weighted_days_out_12m IS NULL"
+      - name: window_start_month
+        tests: [not_null]
+      - name: window_end_month
+        tests: [not_null]
       - name: est_missed_services
         tests:
           - dbt_utils.expression_is_true:
