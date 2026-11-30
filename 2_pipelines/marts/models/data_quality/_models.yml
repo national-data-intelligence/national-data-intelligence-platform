@@ -6,7 +6,8 @@ seeds:
       Governed per-source reporting contract: cadence, days-after-period-end the
       report is due, and the grace window before lateness counts. cadence 'none'
       = no arrival deadline (the immutable eLMIS archive → timeliness stays NULL).
-      Joined by mart_data_quality on source_key (EWARS/Climate folds to Climate).
+      Joined by mart_data_quality on source_key. The Climate row has no
+      mart_data_quality row yet; IDSR has no deadline row (deadline NULL).
       Hand-authored governance contract — edit the CSV directly (unlike the
       entity-model-generated seeds).
     columns:
@@ -28,7 +29,7 @@ models:
       Cross-source "source pulse" — data-quality signals at ONE grain:
       source × period × region × woreda, unioned across ALL SIX ingested
       sources plus the eLMIS historical archive (DHIS2, HCMIS, mBrana,
-      EthioEMR, MFR, EWARS/Climate, eLMIS-hist). Sources
+      EthioEMR, MFR, IDSR, eLMIS-hist). Sources
       report at their native geographic + temporal depth, so period_id and
       region_id are NULL where a source carries no such dimension (e.g. MFR
       is point-in-time reference data → period_id NULL; HCMIS/mBrana report
@@ -45,9 +46,9 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ['DHIS2', 'HCMIS', 'mBrana', 'EthioEMR', 'MFR', 'EWARS/Climate', 'eLMIS-hist']
+              values: ['DHIS2', 'HCMIS', 'mBrana', 'EthioEMR', 'MFR', 'IDSR', 'eLMIS-hist']
       - name: period_id
-        description: "Period bucket as text (YYYY-MM month, or YYYY-Www ISO-week for EWARS/Climate). NULL for point-in-time reference sources (MFR)."
+        description: "Period bucket as text (YYYY-MM month, or YYYY-Www ISO-week for IDSR). NULL for point-in-time reference sources (MFR)."
       - name: region_id
         description: "2-letter Ethiopian region code. NULL where the source reports at national grain (HCMIS, mBrana) or the geography is unresolved."
       - name: completeness_pct
@@ -75,8 +76,8 @@ models:
       - name: deadline_cadence
         description: >
           Governed reporting cadence from the reporting_deadlines seed
-          (source-key joined; EWARS/Climate folds to Climate). 'none' means the
-          source has no arrival deadline.
+          (source-key joined). 'none' means the source has no arrival
+          deadline; NULL means no deadline row exists for the source (IDSR).
         tests:
           - accepted_values:
               values: ['daily', 'weekly', 'monthly', 'quarterly', 'none']
@@ -87,3 +88,31 @@ models:
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [source, period_id, region_id, woreda_uid]
+
+  - name: mart_registry_linkage
+    description: |
+      One row per MFR facility (conformed facility with at least one MFR
+      Organization record, from v_facility_resolution) and whether a DHIS2
+      facility org unit (code FAC-...) resolves to the same facility. The
+      denominator and numerator of the Overview card "Registry linkage, MFR
+      to DHIS2". region_id is the FAC-id region token, NULL when the facility
+      resolved by name.
+    columns:
+      - name: facility_bk
+        description: "Conformed facility key (FAC-id, or normalised name when the id did not parse)."
+        tests: [not_null, unique]
+      - name: region_id
+        description: "2-letter region token of the FAC-id; NULL for name-resolved facilities."
+      - name: mfr_records
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 1"
+      - name: dhis2_org_unit_code
+        description: "DHIS2 facility org-unit code; NULL when not linked."
+      - name: dhis2_linked
+        tests:
+          - not_null
+          - accepted_values:
+              values: [true, false]
+              quote: false
