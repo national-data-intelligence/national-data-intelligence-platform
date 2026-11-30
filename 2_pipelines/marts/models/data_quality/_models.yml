@@ -88,3 +88,31 @@ models:
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [source, period_id, region_id, woreda_uid]
+
+  - name: mart_registry_linkage
+    description: |
+      One row per MFR facility (conformed facility with at least one MFR
+      Organization record, from v_facility_resolution) and whether a DHIS2
+      facility org unit (code FAC-...) resolves to the same facility. The
+      denominator and numerator of the Overview card "Registry linkage, MFR
+      to DHIS2". region_id is the FAC-id region token, NULL when the facility
+      resolved by name.
+    columns:
+      - name: facility_bk
+        description: "Conformed facility key (FAC-id, or normalised name when the id did not parse)."
+        tests: [not_null, unique]
+      - name: region_id
+        description: "2-letter region token of the FAC-id; NULL for name-resolved facilities."
+      - name: mfr_records
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 1"
+      - name: dhis2_org_unit_code
+        description: "DHIS2 facility org-unit code; NULL when not linked."
+      - name: dhis2_linked
+        tests:
+          - not_null
+          - accepted_values:
+              values: [true, false]
+              quote: false

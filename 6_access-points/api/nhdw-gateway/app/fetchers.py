@@ -1385,16 +1385,21 @@ FETCHERS["ov-benchmarks"] = Fetcher(
         f") x ORDER BY ord"))
 
 # ov-trust-mapping: registry linkage, the share of MFR facilities that have a
-# DHIS2 org unit. The old value (facilities with a dhis2_path) was 100% by
-# construction, because mart_facility_capacity is built from the DHIS2 facility
-# list. No mart carries the MFR facility list yet, so the value is NULL and the
-# card says it is not measured. geography HIDDEN: nothing to scope.
+# DHIS2 facility org unit, from mart_registry_linkage (one row per MFR
+# facility). mart_facility_capacity cannot answer this: it is built from the
+# DHIS2 facility list, so it read 100% by construction. A region filter keeps
+# the facilities whose FAC-id carries that region; name-resolved facilities
+# have no region and count only nationally. No rows in scope gives NULL.
 FETCHERS["ov-trust-mapping"] = Fetcher(
-    schema="bi_facility", table="mart_facility_capacity",
-    subject="PRG", data_class="DC.PRF",
+    schema="bi_quality", table="mart_registry_linkage",
+    subject="PRG", data_class="DC.PRF", geo_col="region_id",
     sql=lambda t, w: (
-        "SELECT CAST(NULL AS double) AS value, '%' AS suffix, 'Not measured yet' AS note, "
-        "CAST(NULL AS varchar) AS delta_text, true AS delta_good, CAST(NULL AS varchar) AS spark"))
+        f"WITH f AS (SELECT * FROM {t}{w}) "
+        f"SELECT CAST(round(100.0 * count_if(dhis2_linked) / nullif(count(*), 0), 1) AS double) AS value, "
+        f"'%' AS suffix, "
+        f"CAST(count_if(dhis2_linked) AS varchar) || ' of ' || CAST(count(*) AS varchar) "
+        f"|| ' MFR facilities' AS note, "
+        f"CAST(NULL AS varchar) AS delta_text, true AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
 
 # ov-trust-silent: facilities with no HCMIS stock event within 60 days of the
 # newest HCMIS stock date (reporting_status = 'silent'). A facility with no HCMIS
