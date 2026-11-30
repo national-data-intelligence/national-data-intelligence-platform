@@ -506,18 +506,20 @@ def _sql_indicators_meeting_target(t: str, w: str) -> str:
         f"FROM r")
 
 # Care-pathway stages per programme: (mart step_indicator, display label).
-# Stages left out on purpose: HIV-VL-SUPP and TB-TX-SUCC are percentages that
-# the cascade mart turns into counts against the previous stage (ART starts,
-# treatment starts). Viral suppression belongs on ART currently active and
-# treatment success on a cohort, neither of which this yearly mart holds, so
-# both are read from the indicator scorecard instead. HIV-POS as % of tests is
-# test positivity, labelled as such.
+# Each funnel shows its stages as % of the first, so only stages counted in
+# people per year (mart value_unit 'annual_count') belong here. Left out:
+# HIV-ART-CURR, HIV-VL-SUPP, HTN-TX and HTN-CTRL count people currently on
+# treatment (value_unit 'average_current'); the mart gives suppression and
+# control as % of those on treatment (pct_of_base), not as % of tests or
+# screenings. TB-TX-SUCC sits on the cohort year of the starts it reports on,
+# so the latest year (the default period) has no outcome yet; it stays out
+# until the funnel can pick the latest cohort with an outcome. HIV-POS as % of
+# tests is test positivity, labelled as such.
 _SV_CASCADE_STAGES = {
     "HIV":  (("HIV-TEST", "Tests"), ("HIV-POS", "Positivity"), ("HIV-ART-NEW", "ART starts")),
     "TB":   (("TB-NOTIF", "Notified"), ("TB-TX-NEW", "Treatment starts")),
     "MNCH": (("ANC1", "ANC1"), ("ANC4", "ANC4"), ("SBA", "Skilled birth"), ("PNC1", "PNC1")),
-    "NCD":  (("HTN-SCRN", "Screened"), ("HTN-DX", "Diagnosed"), ("HTN-TX", "On treatment"),
-             ("HTN-CTRL", "BP controlled")),
+    "NCD":  (("HTN-SCRN", "Screened"), ("HTN-DX", "Diagnosed")),
 }
 
 
@@ -711,8 +713,7 @@ FETCHERS: dict[str, Fetcher] = {
     # region's commodities with >= 1 month of stock in the latest stock month
     # (supply is region-grain). Reporting completeness = the woreda's HMIS
     # facility reporting in the latest HMIS month; the HMIS mart keys woredas by
-    # DHIS2 UID and the IDSR mart by org-unit code, so the join goes through the
-    # DHIS2 org-unit table (code -> UID, the last element of its path).
+    # DHIS2 UID, which the IDSR mart carries as woreda_dhis2_uid.
     # The detection model is not read here.
     "dz-woreda-table": Fetcher(
         schema="bi_idsr", table="mart_idsr_disease_weekly",
@@ -721,7 +722,8 @@ FETCHERS: dict[str, Fetcher] = {
         sql=lambda t, w: (
             f"WITH b AS (SELECT * FROM {t}{w}), "
             f"mx AS (SELECT {_IDSR_LATEST_WEEK} AS m), "
-            f"win AS (SELECT b.woreda_uid, max(b.woreda_name) AS woreda, max(b.region_id) AS region, "
+            f"win AS (SELECT b.woreda_uid, max(b.woreda_dhis2_uid) AS woreda_dhis2_uid, "
+            f"max(b.woreda_name) AS woreda, max(b.region_id) AS region, "
             f"COALESCE(sum(b.new_cases) FILTER (WHERE b.week_start > mx.m - INTERVAL '28' DAY), 0) AS cases_4w, "
             f"COALESCE(sum(b.new_cases) FILTER (WHERE b.week_start <= mx.m - INTERVAL '28' DAY), 0) AS cases_prev_4w, "
             f"COALESCE(sum(b.deaths) FILTER (WHERE b.week_start > mx.m - INTERVAL '28' DAY), 0) AS deaths_4w "
@@ -729,13 +731,11 @@ FETCHERS: dict[str, Fetcher] = {
             f"GROUP BY 1), "
             f"pop AS (SELECT woreda_uid, max(population) AS pop "
             f"FROM bi_idsr.mart_ml_disease_input WHERE population IS NOT NULL GROUP BY 1), "
-            f"ou AS (SELECT code, element_at(split(path, '/'), -1) AS uid "
-            f"FROM nhdw_vault_business.v_sat_dhis2_org_unit_current WHERE code LIKE 'WOR-%'), "
             f"hm AS (SELECT max(month_id) AS m FROM bi_hmis.mart_hmis_indicator_coverage), "
-            f"rel AS (SELECT ou.code AS woreda_uid, CAST(round(100.0 * sum(c.facilities_reporting) "
+            f"rel AS (SELECT c.woreda_uid, CAST(round(100.0 * sum(c.facilities_reporting) "
             f"/ NULLIF(sum(c.facilities_expected), 0), 1) AS double) AS reporting_pct "
             f"FROM bi_hmis.mart_hmis_indicator_coverage c CROSS JOIN hm "
-            f"JOIN ou ON ou.uid = c.woreda_uid WHERE c.month_id = hm.m GROUP BY 1), "
+            f"WHERE c.month_id = hm.m GROUP BY 1), "
             f"sm AS (SELECT max(month_id) AS m FROM bi_supply.mart_supply_region_stock), "
             f"rdy AS (SELECT s.region_id, CAST(round(100.0 * count_if(s.mos >= 1) "
             f"/ NULLIF(count(*), 0), 1) AS double) AS stock_pct "
@@ -751,7 +751,7 @@ FETCHERS: dict[str, Fetcher] = {
             f"CAST(r.cases_4w - r.cases_prev_4w AS bigint) AS change, r.incidence_100k, "
             f"CAST(r.deaths_4w AS bigint) AS deaths_4w, rdy.stock_pct, rel.reporting_pct "
             f"FROM ranked r LEFT JOIN rdy ON rdy.region_id = r.region "
-            f"LEFT JOIN rel ON rel.woreda_uid = r.woreda_uid "
+            f"LEFT JOIN rel ON rel.woreda_uid = r.woreda_dhis2_uid "
             f"ORDER BY rank LIMIT 12")),
 
     # ── internal-bi · disease climate — bi_idsr.mart_idsr_climate_drivers ────
@@ -892,7 +892,7 @@ FETCHERS: dict[str, Fetcher] = {
             f"CAST(nat.measured AS bigint) AS commodities_total, CAST(rp.total AS bigint) AS total_region_pairs, "
             f"(SELECT m FROM mx) AS data_month, "
             f"oos.pairs_out, oos.commodities_out, oos.as_of AS out_as_of, oos.out_where, "
-            f"imp.window_start AS missed_window_start "
+            f"imp.window_start AS missed_window_start, imp.window_end AS missed_window_end "
             f"FROM nat CROSS JOIN rp CROSS JOIN oos CROSS JOIN imp")),
     # rm-statboard: commodity-status metric strip (kind,label,value,unit,target,
     # delta_text,delta_good,spark). target/delta/spark honest-null (no targets/prior).
@@ -921,17 +921,18 @@ FETCHERS: dict[str, Fetcher] = {
     # stock left (pairs already at zero are the hero's out-of-stock count, not a
     # projection). The 12 rows are a display cap; n_pairs is the true number of
     # pairs with stock so the chart never reads the cap as a count. horizon_days
-    # is the model horizon used by M4. period HIDDEN (owner rule): the mart is
-    # a single-as_of forward-looking snapshot — a history window can't change
-    # "current forecast", so binding as_of made every window identical (harness
-    # lie). The widget hides honestly when period is narrowed.
+    # is the model horizon used by M4. A region filter keeps the hubs serving
+    # that region (_sql_forecast_hubs_in_scope). period HIDDEN (owner rule): the
+    # mart is a single-as_of forward-looking snapshot: a history window can't
+    # change "current forecast", so binding as_of made every window identical
+    # (harness lie). The widget hides honestly when period is narrowed.
     "rm-forecast": Fetcher(
         schema="bi_supply", table="mart_supply_stockout_forecast",
-        subject="PRD", data_class="DC.STK", geo_col=None,
+        subject="PRD", data_class="DC.STK", geo_col="region_id",
         commodity_col="commodity_name",
         sql=lambda t, w: (
             f"SELECT h.*, 0 AS floor_days, {_RM_HORIZON_DAYS} AS horizon_days "
-            f"FROM ({_sql_forecast_hub_rows(t, w)}) h "
+            f"FROM ({_sql_forecast_hub_rows(_sql_forecast_hubs_in_scope(t, w), '')}) h "
             f"ORDER BY h.days_left, h.commodity, h.hub LIMIT 12")),
     # rm-wastage (friend contract: commodity, wastage_score, use_band). Score =
     # % of received units wasted; band from the score.
@@ -1112,14 +1113,12 @@ _RM_FORECAST_T = 'marts.bi_supply."mart_supply_stockout_forecast"'
 _SV_COVERAGE_T = 'marts.bi_hmis."mart_hmis_indicator_coverage"'
 _RM_IMPACT_T = 'marts.bi_supply."mart_stockout_service_impact"'
 _RM_HUB_NAME_T = "marts.nhdw_vault_business.v_sat_hcmis_environment_current"
+_RM_CATCHMENT_T = "marts.bi_public.epss_hub_catchment"
 # Scope a sibling mart to the commodities of the calling fetcher's CTE b.
 _RM_IN_B = " WHERE commodity_name IN (SELECT DISTINCT commodity_name FROM b)"
 # The stockout_forecast model horizon (bundle/seed-pack/app/ml/stockout_forecast/
 # params.yaml horizon_days); "projected out" means within this many days.
 _RM_HORIZON_DAYS = 30
-# First month of the stockout-impact window: the mart keeps episodes starting
-# from CURRENT_DATE - 12 months (same rule, evaluated at query time).
-_RM_IMPACT_WINDOW_START = "date_format(current_date - INTERVAL '12' MONTH, '%Y-%m')"
 
 
 def _sql_out_of_stock_now(t: str, w: str) -> str:
@@ -1150,6 +1149,20 @@ def _sql_projected_out_30d(t: str, w: str) -> str:
         f"FROM (SELECT * FROM {t}{w}) f")
 
 
+def _sql_forecast_hubs_in_scope(t: str, w: str) -> str:
+    """The forecast mart (hub grain) narrowed to the hubs serving the regions
+    in `w`, as a parenthesised relation for the helpers above. The mart has no
+    region: a hub serves one or more regions (epss_hub_catchment), so the scope
+    is applied to hub x region keys and folded back to one row per hub x
+    commodity. A hub serving several regions in scope is counted once, and with
+    no region filter every hub is kept (LEFT JOIN)."""
+    return (
+        f"(SELECT f.* FROM {t} f JOIN (SELECT DISTINCT hub_id, commodity_name FROM "
+        f"(SELECT x.hub_id, x.commodity_name, c.region_id FROM {t} x "
+        f"LEFT JOIN {_RM_CATCHMENT_T} c ON c.hub_id = x.hub_id) s{w}) k "
+        f"ON k.hub_id = f.hub_id AND k.commodity_name = f.commodity_name)")
+
+
 def _sql_forecast_hub_rows(t: str, w: str) -> str:
     """Hub-labelled forecast rows with stock left and a projection (amc > 0),
     soonest first; n_pairs counts every such row before any cap."""
@@ -1164,9 +1177,11 @@ def _sql_forecast_hub_rows(t: str, w: str) -> str:
 
 def _sql_services_missed_window(t: str, w: str) -> str:
     """Estimated services missed during stockouts over the impact mart's window
-    (NULL when no row carries an estimate) and the window's first month."""
+    (NULL when no row carries an estimate) and the window's first and last
+    month, as the mart computed them (12 months to the latest stock month)."""
     return (
-        f"SELECT sum(est_missed_services) AS est_missed, {_RM_IMPACT_WINDOW_START} AS window_start "
+        f"SELECT sum(est_missed_services) AS est_missed, "
+        f"max(window_start_month) AS window_start, max(window_end_month) AS window_end "
         f"FROM {t}{w}")
 
 
@@ -1182,17 +1197,18 @@ def _sql_region_share_under_3m() -> str:
 
 # rm-stockout-risk-kpi: M4 headline for the Upcoming supply risks strip, plus
 # the soonest hub x commodity pair. The widget adds the national ML model's
-# count beside it under the same 30-day horizon. Snapshot (single as_of), so
-# no period column, like rm-forecast.
+# count beside it under the same 30-day horizon. A region filter keeps the
+# hubs serving that region, like rm-forecast. Snapshot (single as_of), so no
+# period column.
 FETCHERS["rm-stockout-risk-kpi"] = Fetcher(
     schema="bi_supply", table="mart_supply_stockout_forecast",
-    subject="PRD", data_class="DC.STK", geo_col=None,
+    subject="PRD", data_class="DC.STK", geo_col="region_id",
     commodity_col="commodity_name",
     sql=lambda t, w: (
         f"SELECT p.*, s.commodity AS soonest_commodity, s.hub AS soonest_hub, "
         f"s.days_left AS soonest_days, {_RM_HORIZON_DAYS} AS horizon_days "
-        f"FROM ({_sql_projected_out_30d(t, w)}) p "
-        f"LEFT JOIN (SELECT * FROM ({_sql_forecast_hub_rows(t, w)}) h "
+        f"FROM ({_sql_projected_out_30d(_sql_forecast_hubs_in_scope(t, w), '')}) p "
+        f"LEFT JOIN (SELECT * FROM ({_sql_forecast_hub_rows(_sql_forecast_hubs_in_scope(t, w), '')}) h "
         f"ORDER BY h.days_left, h.commodity, h.hub LIMIT 1) s ON true"))
 
 
@@ -1235,15 +1251,12 @@ FETCHERS["rm-events"] = Fetcher(
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
     commodity_col="commodity_name",
     period_col="episode_start_month", period_kind="month",   # episodes STARTING in window
-    # disruption = how long the hub was empty: 3+ months Critical, 2 High,
-    # 1 Moderate (the mart's critical/watch/alert names run the wrong way next
-    # to their colours). n_status counts every episode of that status before
-    # the row cap, so the active / resolved counts stay true.
+    # disruption = the mart's severity, named by how long the hub was empty:
+    # 3+ months Critical, 2 High, 1 Moderate. n_status counts every episode of
+    # that status before the row cap, so the active / resolved counts stay true.
     sql=lambda t, w: (
         f"SELECT region_id, commodity_name, hub_name, episode_start_month, "
-        f"months_out, days_out, "
-        f"CASE WHEN months_out >= 3 THEN 'Critical' WHEN months_out = 2 THEN 'High' "
-        f"WHEN months_out = 1 THEN 'Moderate' END AS disruption, "
+        f"months_out, days_out, severity AS disruption, "
         f"status, CAST(count(*) OVER (PARTITION BY status) AS bigint) AS n_status "
         f"FROM {t}{w} ORDER BY status = 'active' DESC, episode_start_month DESC, region_id, commodity_name, episode_id LIMIT 500"))
 
@@ -1341,49 +1354,23 @@ FETCHERS["ov-trust-completeness"] = Fetcher(
         f"(SELECT pct FROM latest) >= (SELECT pct FROM prior) AS delta_good, "
         f"(SELECT array_agg(pct ORDER BY iso_week) FROM wk) AS spark"))
 
-# ov-act-first-woredas: woredas in the order the outbreak detector ranks them for
-# its latest scored week. The detector score is not a probability (its expected
-# count is a single prior year), so it is not returned: it only orders the rows
-# and sets the priority band. Evidence is the woreda's reported cases of its
-# top-scored disease in that week, read from the IDSR mart; rows with no score
-# carry no evidence (NULL). Readiness and reporting % were hard-coded NULL and are
-# left out until a model supplies them. Every woreda at or above the alarm band
-# (0.5) is listed, topped up to 8 rows, so a tie at 0.5 cannot cut one off.
-# data_through = Monday of the scored ISO week (ISO week 1 contains 4 January).
+# ov-act-first-woredas = the Overview's Priority concerns: one row per region x
+# disease from mart_priority_concern, whose header holds the band rules (rising
+# cases against the previous 4 weeks, and the response commodity with the fewest
+# months of stock). Ordered by band, then by that stock, then by cases. Every
+# concern above Monitor is listed, topped up to 8 rows. No detector score.
 FETCHERS["ov-act-first-woredas"] = Fetcher(
-    schema="bi_idsr", table="mart_idsr_disease_weekly",
+    schema="bi_supply", table="mart_priority_concern",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
-    # period intentionally UNSUPPORTED: the list ranks by the LATEST ML run's alarm
-    # probability (as-of "act first now") — a period window can't change the current
-    # priority ranking, so it honestly HIDES on a period narrow instead of lying.
-    params_spec={"model": Param("ears", DZ_MODELS)},
-    sql=lambda t, w, p: (
-        f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"names AS (SELECT woreda_uid, max(woreda_name) AS woreda, max(region_id) AS region FROM b GROUP BY 1), "
-        f"lbl AS (SELECT disease_code, max(disease_label) AS dl FROM b GROUP BY 1), "
-        f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
-        f"ml AS ({_ml_latest_run(p['model'])}), "
-        f"mlx AS (SELECT max(year * 100 + week) AS yw FROM ml), "
-        f"wk AS (SELECT format('%d-W%02d', yw / 100, yw % 100) AS iso_week, "
-        f"date_add('week', yw % 100 - 1, date_trunc('week', date(format('%d-01-04', yw / 100)))) AS week_start "
-        f"FROM mlx), "
-        f"pr AS (SELECT m.district, max(m.alarm_prob) AS score, max_by(m.disease, m.alarm_prob) AS top_dis "
-        f"FROM ml m CROSS JOIN mlx JOIN scope s ON s.woreda_uid = m.district AND s.disease_code = m.disease "
-        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1), "
-        f"cases AS (SELECT b.woreda_uid, b.disease_code, sum(b.new_cases) AS n "
-        f"FROM b JOIN wk ON b.iso_week = wk.iso_week GROUP BY 1, 2), "
-        # district tiebreak: score ties (many zeros) must not reshuffle ranks
-        f"ranked AS (SELECT row_number() OVER (ORDER BY pr.score DESC NULLS LAST, pr.district) AS rank, pr.* FROM pr) "
-        f"SELECT r.rank, n.woreda, n.region, "
-        f"CASE WHEN r.score > 0 AND c.n IS NOT NULL "
-        f"THEN COALESCE(lbl.dl, r.top_dis) || ': ' || CAST(c.n AS varchar) "
-        f"|| CASE WHEN c.n = 1 THEN ' case' ELSE ' cases' END END AS evidence, "
-        f"CASE WHEN r.score >= 0.8 THEN 'Immediate' WHEN r.score >= 0.5 THEN 'This week' ELSE 'Monitor' END AS action_priority, "
-        f"(SELECT week_start FROM wk) AS data_through "
-        f"FROM ranked r JOIN names n ON n.woreda_uid = r.district "
-        f"LEFT JOIN lbl ON lbl.disease_code = r.top_dis "
-        f"LEFT JOIN cases c ON c.woreda_uid = r.district AND c.disease_code = r.top_dis "
-        f"WHERE r.rank <= 8 OR r.score >= 0.5 ORDER BY r.rank"))
+    sql=lambda t, w: (
+        f"WITH r AS (SELECT c.*, row_number() OVER (ORDER BY c.priority_order, c.worst_mos NULLS LAST, "
+        f"c.cases_4w DESC, c.region_id, c.disease_code) AS rank FROM {t}{w} c) "
+        f"SELECT CAST(rank AS integer) AS rank, priority_band, region_id, disease_code, disease_label, programme_id, "
+        f"hotspot_woreda_name, CAST(hotspot_cases_4w AS bigint) AS hotspot_cases_4w, "
+        f"CAST(cases_4w AS bigint) AS cases_4w, CAST(cases_prior_4w AS bigint) AS cases_prior_4w, "
+        f"CAST(deaths_4w AS bigint) AS deaths_4w, worst_commodity_name, CAST(worst_mos AS double) AS worst_mos, "
+        f"worst_supply_status, priority_reason, as_of_week, stock_month "
+        f"FROM r WHERE priority_band <> 'Monitor' OR rank <= 8 ORDER BY rank"))
 
 # ov-benchmarks: 4 headline stat cards (icon, value, label, note) from the facility
 # registry + workforce marts — facilities, population, regions, reporting rate.
@@ -1411,16 +1398,21 @@ FETCHERS["ov-benchmarks"] = Fetcher(
         f") x ORDER BY ord"))
 
 # ov-trust-mapping: registry linkage, the share of MFR facilities that have a
-# DHIS2 org unit. The old value (facilities with a dhis2_path) was 100% by
-# construction, because mart_facility_capacity is built from the DHIS2 facility
-# list. No mart carries the MFR facility list yet, so the value is NULL and the
-# card says it is not measured. geography HIDDEN: nothing to scope.
+# DHIS2 facility org unit, from mart_registry_linkage (one row per MFR
+# facility). mart_facility_capacity cannot answer this: it is built from the
+# DHIS2 facility list, so it read 100% by construction. A region filter keeps
+# the facilities whose FAC-id carries that region; name-resolved facilities
+# have no region and count only nationally. No rows in scope gives NULL.
 FETCHERS["ov-trust-mapping"] = Fetcher(
-    schema="bi_facility", table="mart_facility_capacity",
-    subject="PRG", data_class="DC.PRF",
+    schema="bi_quality", table="mart_registry_linkage",
+    subject="PRG", data_class="DC.PRF", geo_col="region_id",
     sql=lambda t, w: (
-        "SELECT CAST(NULL AS double) AS value, '%' AS suffix, 'Not measured yet' AS note, "
-        "CAST(NULL AS varchar) AS delta_text, true AS delta_good, CAST(NULL AS varchar) AS spark"))
+        f"WITH f AS (SELECT * FROM {t}{w}) "
+        f"SELECT CAST(round(100.0 * count_if(dhis2_linked) / nullif(count(*), 0), 1) AS double) AS value, "
+        f"'%' AS suffix, "
+        f"CAST(count_if(dhis2_linked) AS varchar) || ' of ' || CAST(count(*) AS varchar) "
+        f"|| ' MFR facilities' AS note, "
+        f"CAST(NULL AS varchar) AS delta_text, true AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
 
 # ov-trust-silent: facilities with no HCMIS stock event within 60 days of the
 # newest HCMIS stock date (reporting_status = 'silent'). A facility with no HCMIS
@@ -1695,27 +1687,37 @@ FETCHERS["sv-data-trust-table"] = Fetcher(
 FETCHERS["rm-act-week"] = Fetcher(
     schema="bi_supply", table="mart_supply_outbreak_response",
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
+    # Urgency order: the concern's priority band (mart_priority_concern rules),
+    # then the commodity's months of stock, then cases. The band and the reason
+    # come from the concern model so this table and the Overview agree.
     sql=lambda t, w: (
-        f"SELECT region_id, disease_code, disease_label, CAST(cases_4w AS bigint) AS cases_4w, "
-        f"trend_ratio, commodity_name, commodity_role, mos, supply_status, act_score "
-        f"FROM {t}{w} ORDER BY act_score DESC, region_id, disease_code, commodity_name LIMIT 24"))
+        f"SELECT o.region_id, o.disease_code, o.disease_label, CAST(o.cases_4w AS bigint) AS cases_4w, "
+        f"o.commodity_name, o.commodity_role, o.mos, o.supply_status, "
+        f"c.priority_band, c.priority_order, c.priority_reason "
+        f"FROM (SELECT * FROM {t}{w}) o "
+        f"LEFT JOIN bi_supply.mart_priority_concern c "
+        f"ON c.region_id = o.region_id AND c.disease_code = o.disease_code "
+        f"ORDER BY c.priority_order NULLS LAST, o.mos NULLS LAST, o.cases_4w DESC, "
+        f"o.region_id, o.disease_code, o.commodity_name"))
 
 # rm-stockout-impact: stockout burden in SERVICES (mart_stockout_service_impact:
-# days_out x the enabled indicator's monthly regional volume / 30; the
-# commodity-to-service linkage rides commodity_reference.enables_indicator).
-# estimated_missed_services is a DERIVED ESTIMATE or NULL (no linkage), never
-# guessed; trend stays NULL (no prior window). No facility column: supply has
-# no facility grain. The mart counts episodes starting from CURRENT_DATE - 12
-# months at build time; window_start states that month so the days column is
-# labelled with it. No row cap: the hero card sums the same rows.
+# hub days out x the hub's share of the region's supply x the enabled
+# indicator's monthly regional volume / 30; the commodity-to-service linkage
+# rides commodity_reference.enables_indicator). estimated_missed_services is a
+# DERIVED ESTIMATE or NULL (no linkage), never guessed; trend stays NULL (no
+# prior window). No facility column: supply has no facility grain. The window
+# is the mart's: 12 months to the latest stock month (window_start,
+# window_end). No row cap: the hero card sums the same rows.
 FETCHERS["rm-stockout-impact"] = Fetcher(
     schema="bi_supply", table="mart_stockout_service_impact",
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
     sql=lambda t, w: (
         f"SELECT commodity_name AS commodity, region_id AS region, CAST(days_out_12m AS bigint) AS days_out_ytd, "
+        f"weighted_days_out_12m, hubs_out, "
         f"CAST(est_missed_services AS bigint) AS estimated_missed_services, "
         f"CAST(monthly_service_volume AS bigint) AS monthly_service_volume, enables_indicator, "
-        f"service_disruption_pct, CAST(NULL AS varchar) AS trend, {_RM_IMPACT_WINDOW_START} AS window_start "
+        f"service_disruption_pct, CAST(NULL AS varchar) AS trend, "
+        f"window_start_month AS window_start, window_end_month AS window_end "
         f"FROM {t}{w} ORDER BY est_missed_services DESC NULLS LAST, days_out_ytd DESC, commodity, region"))
 # ov-disease-outbreaks: overview mini-list (friend contract disease_label,
 # region_id, cases_total, status) — its own fetcher now that dz-outbreaks-table
@@ -1749,7 +1751,7 @@ FETCHERS["ov-service-cascade"]     = FETCHERS["sv-compliance"]
 # ov-source-pulse: per-SOURCE trust pulse from mart_data_quality — "which
 # feeds can I trust today". Completeness graded against the HLR's OWN §3.2.4
 # reporting norms (>=90 ok / 80-90 watch / <80 poor), not invented thresholds.
-# Sources without a computed metric (EWARS/Climate) show no_metric — honest.
+# Sources without a computed metric (IDSR) show no_metric.
 # geo_col: a region-scoped user sees THEIR region's source trust.
 FETCHERS["ov-source-pulse"] = Fetcher(
     schema="bi_quality", table="mart_data_quality",

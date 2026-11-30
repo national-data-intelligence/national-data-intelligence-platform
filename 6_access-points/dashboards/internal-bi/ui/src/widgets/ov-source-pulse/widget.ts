@@ -10,11 +10,12 @@ import type { WidgetDef } from '../../runtime/types';
 import { fmtCount } from '../_shared/format';
 
 
-// Source system → its own recognisable logo where it has one (DHIS2; EthioEMR
-// runs on OpenMRS and carries its mark); ministry systems without a public
-// logo (MFR, HCMIS, IDSR, eLMIS) show the Ministry of Health emblem.
+// Source system → its own recognisable logo where it has one (DHIS2, and IDSR
+// which is reported through DHIS2; EthioEMR runs on OpenMRS and carries its
+// mark); ministry systems without a public logo (MFR, HCMIS, eLMIS) show the
+// Ministry of Health emblem.
 const SOURCE_LOGO: [RegExp, string][] = [
-  [/dhis/i, 'dhis2.png'], [/emr/i, 'ethioemr.png'],
+  [/dhis|idsr/i, 'dhis2.png'], [/emr/i, 'ethioemr.png'],
 ];
 const logoFor = (src: string) => `/static/assets/sources/${SOURCE_LOGO.find(([re]) => re.test(src))?.[1] ?? 'moh.png'}`;
 

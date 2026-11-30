@@ -11,7 +11,7 @@
  *   value_at_risk_etb:num · services_exposed:int · estimated_service_disruption:int ·
  *   urgent_items:str ("name|days;name|days;…")
  * Live fetcher adds: commodities_total · total_region_pairs · data_month ·
- *   pairs_out · commodities_out · out_as_of · out_where (M3) · missed_window_start.
+ *   pairs_out · commodities_out · out_as_of · out_where (M3) · missed_window_start · missed_window_end.
  * reactsTo: geography · period · commodity.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
@@ -64,13 +64,13 @@ const def: WidgetDef = {
     ].join('');
     const extra = `<div style="font-size:.72rem;color:${t.ink[3]}">${total ? `of ${total.toLocaleString()} commodities` : ''}${total && month ? ', ' : ''}${month}</div>
       <div style="display:flex;flex-wrap:wrap;gap:.35rem">${pills}</div>`;
-    const missedFrom = monthName(r.missed_window_start);
+    const missedTo = monthName(r.missed_window_end);
     const val = (v: unknown) => (numOrNull(v) == null ? naHtml() : fmtCount(v));
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
         <div style="grid-column:1 / -1">${iconCard(t, { label: 'Commodities under 3 months, national', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
         ${iconCard(t, { label: 'Services exposed', value: val(r.services_exposed), icon: 'i-users', color: t.navy['600'] })}
-        ${iconCard(t, { label: missedFrom ? `Estimated services missed since ${missedFrom}` : 'Estimated services missed', value: val(r.estimated_service_disruption), icon: 'i-trend-down', color: t.navy['600'] })}
+        ${iconCard(t, { label: missedTo ? `Estimated services missed, last 12 months to ${missedTo}` : 'Estimated services missed', value: val(r.estimated_service_disruption), icon: 'i-trend-down', color: t.navy['600'] })}
       </div>`;
     return () => { /* pure DOM */ };
   },

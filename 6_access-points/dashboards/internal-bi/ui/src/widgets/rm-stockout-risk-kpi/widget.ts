@@ -5,7 +5,9 @@
  * bi_supply.mart_supply_stockout_forecast): hub x commodity pairs with stock
  * left whose projected days of cover fall within the stockout_forecast model
  * horizon (30 days), and the distinct commodities among them. The soonest pair
- * comes from the same rows rm-forecast charts.
+ * comes from the same rows rm-forecast charts. A region filter keeps the hubs
+ * serving that region (gateway, epss_hub_catchment); the national model cell
+ * stays national and says so.
  *
  * The national ML model (GET /api/ml/stockout_forecast/predictions, via
  * fetchEntity) is shown beside it under the same 30-day horizon. Its rows are
@@ -16,6 +18,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { kpiStrip, type KpiCell } from '../_shared/charts';
 import { NA, numOrNull } from '../_shared/format';
+import { regionName } from '../_shared/reference';
 
 const MODEL = 'stockout_forecast';
 // The model horizon (bundle/seed-pack/app/ml/stockout_forecast/params.yaml);
@@ -32,7 +35,7 @@ const hubShort = (h: unknown) => String(h ?? '').replace(/^EPSS\s+/i, '').replac
 
 const def: WidgetDef = {
   id: 'rm-stockout-risk-kpi',
-  reactsTo: ['commodity'],
+  reactsTo: ['geography', 'commodity'],
   async render(ctx: WidgetCtx) {
     const [hubRows, mlRows] = await Promise.all([
       ctx.fetchData(),
@@ -41,6 +44,7 @@ const def: WidgetDef = {
     const p = hubRows?.[0];
     const t = ctx.theme;
     const horizon = numOrNull(p?.horizon_days) ?? HORIZON_DAYS;
+    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(ctx.filters.geography) : '';
     const cells: KpiCell[] = [];
 
     if (p) {
@@ -54,7 +58,7 @@ const def: WidgetDef = {
         label: `Commodities out within ${horizon} days`,
         value: comms == null ? NA : String(comms),
         status: comms ? 'alert' : 'good',
-        foot: `At one or more hubs${commTotal ? `, of ${commTotal}` : ''}`,
+        foot: `${geo ? `At hubs serving ${geo}` : 'At one or more hubs'}${commTotal ? `, of ${commTotal}` : ''}`,
       });
       cells.push({
         icon: 'i-package',
@@ -62,7 +66,7 @@ const def: WidgetDef = {
         label: `Hub-commodity pairs out in ${horizon} days`,
         value: pairs == null ? NA : pairs.toLocaleString(),
         status: pairs ? 'alert' : 'good',
-        foot: `${withStock ? `Of ${withStock.toLocaleString()} with stock` : ''}`,
+        foot: `${withStock ? `Of ${withStock.toLocaleString()} with stock` : ''}${geo ? `${withStock ? ', ' : ''}hubs serving ${geo}` : ''}`,
       });
       const soonDays = numOrNull(p.soonest_days);
       cells.push({
