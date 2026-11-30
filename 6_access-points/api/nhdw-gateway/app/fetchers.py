@@ -1064,9 +1064,15 @@ FETCHERS["ov-trust-completeness"] = Fetcher(
         f"(SELECT pct FROM latest) >= (SELECT pct FROM prior) AS delta_good, "
         f"(SELECT array_agg(pct ORDER BY iso_week) FROM wk) AS spark"))
 
-# ov-act-first-woredas: prioritised woredas by model alarm (rank, woreda, region,
-# p_alarm real; readiness_index/reporting_reliability_pct HONEST NULL — no mart;
-# evidence = a short real reason; action_priority from the alarm band).
+# ov-act-first-woredas: woredas in the order the outbreak detector ranks them for
+# its latest scored week. The detector score is not a probability (its expected
+# count is a single prior year), so it is not returned: it only orders the rows
+# and sets the priority band. Evidence is the woreda's reported cases of its
+# top-scored disease in that week, read from the IDSR mart; rows with no score
+# carry no evidence (NULL). Readiness and reporting % were hard-coded NULL and are
+# left out until a model supplies them. Every woreda at or above the alarm band
+# (0.5) is listed, topped up to 8 rows, so a tie at 0.5 cannot cut one off.
+# data_through = Monday of the scored ISO week (ISO week 1 contains 4 January).
 FETCHERS["ov-act-first-woredas"] = Fetcher(
     schema="bi_idsr", table="mart_idsr_disease_weekly",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
@@ -1077,19 +1083,30 @@ FETCHERS["ov-act-first-woredas"] = Fetcher(
     sql=lambda t, w, p: (
         f"WITH b AS (SELECT * FROM {t}{w}), "
         f"names AS (SELECT woreda_uid, max(woreda_name) AS woreda, max(region_id) AS region FROM b GROUP BY 1), "
+        f"lbl AS (SELECT disease_code, max(disease_label) AS dl FROM b GROUP BY 1), "
         f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
         f"ml AS ({_ml_latest_run(p['model'])}), "
         f"mlx AS (SELECT max(year * 100 + week) AS yw FROM ml), "
-        f"pr AS (SELECT m.district, max(m.alarm_prob) AS p_alarm, max_by(m.disease, m.alarm_prob) AS top_dis "
+        f"wk AS (SELECT format('%d-W%02d', yw / 100, yw % 100) AS iso_week, "
+        f"date_add('week', yw % 100 - 1, date_trunc('week', date(format('%d-01-04', yw / 100)))) AS week_start "
+        f"FROM mlx), "
+        f"pr AS (SELECT m.district, max(m.alarm_prob) AS score, max_by(m.disease, m.alarm_prob) AS top_dis "
         f"FROM ml m CROSS JOIN mlx JOIN scope s ON s.woreda_uid = m.district AND s.disease_code = m.disease "
-        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1) "
-        # district tiebreak: alarm-prob ties (many zeros) must not reshuffle ranks
-        f"SELECT row_number() OVER (ORDER BY pr.p_alarm DESC NULLS LAST, pr.district) AS rank, "
-        f"n.woreda, n.region, round(pr.p_alarm, 3) AS p_alarm, "
-        f"CAST(NULL AS double) AS readiness_index, CAST(NULL AS double) AS reporting_reliability_pct, "
-        f"'Elevated ' || pr.top_dis || ' alarm' AS evidence, "
-        f"CASE WHEN pr.p_alarm >= 0.8 THEN 'Immediate' WHEN pr.p_alarm >= 0.5 THEN 'This week' ELSE 'Monitor' END AS action_priority "
-        f"FROM pr JOIN names n ON n.woreda_uid = pr.district ORDER BY rank LIMIT 8"))
+        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1), "
+        f"cases AS (SELECT b.woreda_uid, b.disease_code, sum(b.new_cases) AS n "
+        f"FROM b JOIN wk ON b.iso_week = wk.iso_week GROUP BY 1, 2), "
+        # district tiebreak: score ties (many zeros) must not reshuffle ranks
+        f"ranked AS (SELECT row_number() OVER (ORDER BY pr.score DESC NULLS LAST, pr.district) AS rank, pr.* FROM pr) "
+        f"SELECT r.rank, n.woreda, n.region, "
+        f"CASE WHEN r.score > 0 AND c.n IS NOT NULL "
+        f"THEN COALESCE(lbl.dl, r.top_dis) || ': ' || CAST(c.n AS varchar) "
+        f"|| CASE WHEN c.n = 1 THEN ' case' ELSE ' cases' END END AS evidence, "
+        f"CASE WHEN r.score >= 0.8 THEN 'Immediate' WHEN r.score >= 0.5 THEN 'This week' ELSE 'Monitor' END AS action_priority, "
+        f"(SELECT week_start FROM wk) AS data_through "
+        f"FROM ranked r JOIN names n ON n.woreda_uid = r.district "
+        f"LEFT JOIN lbl ON lbl.disease_code = r.top_dis "
+        f"LEFT JOIN cases c ON c.woreda_uid = r.district AND c.disease_code = r.top_dis "
+        f"WHERE r.rank <= 8 OR r.score >= 0.5 ORDER BY r.rank"))
 
 # ov-benchmarks: 4 headline stat cards (icon, value, label, note) from the facility
 # registry + workforce marts — facilities, population, regions, reporting rate.
