@@ -1,5 +1,5 @@
 id: dz-woreda-table
-title: Hotspot Action Queue
+title: Woredas to focus on
 kind: table
 requires:
   subject: PRG
