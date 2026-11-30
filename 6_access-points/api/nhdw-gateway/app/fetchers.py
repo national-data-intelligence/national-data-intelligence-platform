@@ -506,18 +506,20 @@ def _sql_indicators_meeting_target(t: str, w: str) -> str:
         f"FROM r")
 
 # Care-pathway stages per programme: (mart step_indicator, display label).
-# Stages left out on purpose: HIV-VL-SUPP and TB-TX-SUCC are percentages that
-# the cascade mart turns into counts against the previous stage (ART starts,
-# treatment starts). Viral suppression belongs on ART currently active and
-# treatment success on a cohort, neither of which this yearly mart holds, so
-# both are read from the indicator scorecard instead. HIV-POS as % of tests is
-# test positivity, labelled as such.
+# Each funnel shows its stages as % of the first, so only stages counted in
+# people per year (mart value_unit 'annual_count') belong here. Left out:
+# HIV-ART-CURR, HIV-VL-SUPP, HTN-TX and HTN-CTRL count people currently on
+# treatment (value_unit 'average_current'); the mart gives suppression and
+# control as % of those on treatment (pct_of_base), not as % of tests or
+# screenings. TB-TX-SUCC sits on the cohort year of the starts it reports on,
+# so the latest year (the default period) has no outcome yet; it stays out
+# until the funnel can pick the latest cohort with an outcome. HIV-POS as % of
+# tests is test positivity, labelled as such.
 _SV_CASCADE_STAGES = {
     "HIV":  (("HIV-TEST", "Tests"), ("HIV-POS", "Positivity"), ("HIV-ART-NEW", "ART starts")),
     "TB":   (("TB-NOTIF", "Notified"), ("TB-TX-NEW", "Treatment starts")),
     "MNCH": (("ANC1", "ANC1"), ("ANC4", "ANC4"), ("SBA", "Skilled birth"), ("PNC1", "PNC1")),
-    "NCD":  (("HTN-SCRN", "Screened"), ("HTN-DX", "Diagnosed"), ("HTN-TX", "On treatment"),
-             ("HTN-CTRL", "BP controlled")),
+    "NCD":  (("HTN-SCRN", "Screened"), ("HTN-DX", "Diagnosed")),
 }
 
 
