@@ -1005,18 +1005,21 @@ FETCHERS["ov-disease-pulse"] = Fetcher(
         f"SELECT o.cases_wk, pr.alarms_now, o.active_diseases FROM o CROSS JOIN pr"))
 
 # ── internal-bi · Overview (friend's new widgets) ────────────────────────────
-# ov-disease-snapshot: this-week new_cases + alert_count + a comma-joined list of
-# the diseases currently in alarm.
+# ov-disease-snapshot: new cases in the latest IDSR week in scope (data_through =
+# that week's Monday), the number of diseases the detector flags, and the top
+# three of them with the region where each peaks. The card is labelled "latest
+# week"; summing the whole window printed a 53-week total under it. period is
+# therefore unsupported: a max-anchored window always holds the latest week. The
+# detector score only orders the list and is not returned.
 FETCHERS["ov-disease-snapshot"] = Fetcher(
     schema="bi_idsr", table="mart_idsr_disease_weekly",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
-    period_col="week_start",
     params_spec={"model": Param("ears", DZ_MODELS)},
     sql=lambda t, w, p: (
-        # GENUINELY WINDOWED: new_cases = cases IN the period window (was
-        # latest-week-only → identical across every window → harness lie).
         f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"o AS (SELECT COALESCE(sum(new_cases), 0) AS new_cases FROM b), "
+        f"mx AS (SELECT max(week_start) AS m FROM b), "
+        f"o AS (SELECT sum(b.new_cases) AS new_cases, max(mx.m) AS data_through "
+        f"FROM b JOIN mx ON b.week_start = mx.m), "
         f"lbl AS (SELECT disease_code, max(disease_label) AS dl FROM b GROUP BY 1), "
         f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
         f"ml AS ({_ml_latest_run(p['model'])}), "
@@ -1038,8 +1041,8 @@ FETCHERS["ov-disease-snapshot"] = Fetcher(
         # dl tiebreaks: alarm-prob ties must not reshuffle the top-3 across calls
         f"top3 AS (SELECT dl, region, ap FROM flagged ORDER BY ap DESC, dl LIMIT 3), "
         f"tp AS (SELECT CAST((SELECT count(*) FROM flagged) AS bigint) AS alert_count, "
-        f"(SELECT array_agg(array[dl, region, CAST(round(100 * ap) AS varchar)] ORDER BY ap DESC, dl) FROM top3) AS top_alerts) "
-        f"SELECT o.new_cases, tp.alert_count, tp.top_alerts FROM o CROSS JOIN tp"))
+        f"(SELECT array_agg(array[dl, region] ORDER BY ap DESC, dl) FROM top3) AS top_alerts) "
+        f"SELECT o.new_cases, o.data_through, tp.alert_count, tp.top_alerts FROM o CROSS JOIN tp"))
 
 # ov-trust-completeness: reporting completeness KPI (value/suffix/note/delta_text/
 # delta_good/spark). value = observed÷expected woreda-weeks. spark left null (no
