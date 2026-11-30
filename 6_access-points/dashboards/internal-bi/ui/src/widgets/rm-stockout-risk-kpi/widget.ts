@@ -51,15 +51,15 @@ const def: WidgetDef = {
     const cells: KpiCell[] = [
       {
         icon: 'i-alert',
-        iconColor: atRisk > 0 ? t.status.alert : t.status.good,
+        iconColor: t.navy['600'],
         label: 'Commodities at stockout risk',
         value: String(atRisk),
         status: atRisk > 0 ? 'alert' : 'good',
         foot: `within ${HORIZON_DAYS} days · ${MODEL} @champion`,
       },
       {
-        icon: 'i-package',
-        iconColor: t.status.watch,
+        icon: 'i-clock',
+        iconColor: t.navy['600'],
         label: 'Soonest to run out',
         value: (soonest.district as string) || '—',
         sub: Number.isFinite(soonestDays)
@@ -68,8 +68,8 @@ const def: WidgetDef = {
         status: 'watch',
       },
       {
-        icon: 'i-info',
-        iconColor: t.status.info,
+        icon: 'i-chart-line',
+        iconColor: t.navy['600'],
         label: 'Commodities forecast',
         value: String(total),
         status: 'info',

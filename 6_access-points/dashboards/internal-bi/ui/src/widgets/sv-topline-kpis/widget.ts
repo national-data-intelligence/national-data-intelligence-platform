@@ -10,7 +10,7 @@
  * reactsTo: geography · programme · period.
  */
 import type { WidgetDef } from '../../runtime/types';
-import { kpiStrip, type KpiCell } from '../_shared/charts';
+import { kpiStripIconHead, type KpiCell } from '../_shared/charts';
 
 const def: WidgetDef = {
   id: 'sv-topline-kpis',
@@ -40,7 +40,7 @@ const def: WidgetDef = {
         iconColor: accents[i % accents.length],
       };
     });
-    return kpiStrip(ctx.el, cells, t, 4);
+    return kpiStripIconHead(ctx.el, cells, t, 4);
   },
 };
 export default def;
