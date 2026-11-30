@@ -1005,18 +1005,21 @@ FETCHERS["ov-disease-pulse"] = Fetcher(
         f"SELECT o.cases_wk, pr.alarms_now, o.active_diseases FROM o CROSS JOIN pr"))
 
 # ── internal-bi · Overview (friend's new widgets) ────────────────────────────
-# ov-disease-snapshot: this-week new_cases + alert_count + a comma-joined list of
-# the diseases currently in alarm.
+# ov-disease-snapshot: new cases in the latest IDSR week in scope (data_through =
+# that week's Monday), the number of diseases the detector flags, and the top
+# three of them with the region where each peaks. The card is labelled "latest
+# week"; summing the whole window printed a 53-week total under it. period is
+# therefore unsupported: a max-anchored window always holds the latest week. The
+# detector score only orders the list and is not returned.
 FETCHERS["ov-disease-snapshot"] = Fetcher(
     schema="bi_idsr", table="mart_idsr_disease_weekly",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
-    period_col="week_start",
     params_spec={"model": Param("ears", DZ_MODELS)},
     sql=lambda t, w, p: (
-        # GENUINELY WINDOWED: new_cases = cases IN the period window (was
-        # latest-week-only → identical across every window → harness lie).
         f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"o AS (SELECT COALESCE(sum(new_cases), 0) AS new_cases FROM b), "
+        f"mx AS (SELECT max(week_start) AS m FROM b), "
+        f"o AS (SELECT sum(b.new_cases) AS new_cases, max(mx.m) AS data_through "
+        f"FROM b JOIN mx ON b.week_start = mx.m), "
         f"lbl AS (SELECT disease_code, max(disease_label) AS dl FROM b GROUP BY 1), "
         f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
         f"ml AS ({_ml_latest_run(p['model'])}), "
@@ -1038,8 +1041,8 @@ FETCHERS["ov-disease-snapshot"] = Fetcher(
         # dl tiebreaks: alarm-prob ties must not reshuffle the top-3 across calls
         f"top3 AS (SELECT dl, region, ap FROM flagged ORDER BY ap DESC, dl LIMIT 3), "
         f"tp AS (SELECT CAST((SELECT count(*) FROM flagged) AS bigint) AS alert_count, "
-        f"(SELECT array_agg(array[dl, region, CAST(round(100 * ap) AS varchar)] ORDER BY ap DESC, dl) FROM top3) AS top_alerts) "
-        f"SELECT o.new_cases, tp.alert_count, tp.top_alerts FROM o CROSS JOIN tp"))
+        f"(SELECT array_agg(array[dl, region] ORDER BY ap DESC, dl) FROM top3) AS top_alerts) "
+        f"SELECT o.new_cases, o.data_through, tp.alert_count, tp.top_alerts FROM o CROSS JOIN tp"))
 
 # ov-trust-completeness: reporting completeness KPI (value/suffix/note/delta_text/
 # delta_good/spark). value = observed÷expected woreda-weeks. spark left null (no
@@ -1056,17 +1059,26 @@ FETCHERS["ov-trust-completeness"] = Fetcher(
         f"wk AS (SELECT iso_week, round(100.0 * count(DISTINCT woreda_uid) / max(tot.n)) AS pct "
         f"FROM b CROSS JOIN tot GROUP BY iso_week ORDER BY iso_week DESC LIMIT 6), "
         f"latest AS (SELECT pct FROM wk ORDER BY iso_week DESC LIMIT 1), "
-        f"prior AS (SELECT pct FROM wk ORDER BY iso_week DESC OFFSET 1 LIMIT 1) "
+        f"prior AS (SELECT pct FROM wk ORDER BY iso_week DESC OFFSET 1 LIMIT 1), "
+        # The denominator is the woredas that have ever reported to IDSR (there is
+        # no expected-woreda list yet), so the note prints both counts.
+        f"lw AS (SELECT count(DISTINCT woreda_uid) AS n FROM b WHERE iso_week = (SELECT max(iso_week) FROM b)) "
         f"SELECT (SELECT pct FROM latest) AS value, '%' AS suffix, "
-        f"'Woredas reporting · latest week' AS note, "
+        f"CAST((SELECT n FROM lw) AS varchar) || ' of ' || CAST((SELECT n FROM tot) AS varchar) || ' woredas' AS note, "
         f"(CASE WHEN (SELECT pct FROM latest) >= (SELECT pct FROM prior) THEN '▲ ' ELSE '▼ ' END) "
         f"|| CAST(abs((SELECT pct FROM latest) - (SELECT pct FROM prior)) AS varchar) || ' pp vs prior week' AS delta_text, "
         f"(SELECT pct FROM latest) >= (SELECT pct FROM prior) AS delta_good, "
         f"(SELECT array_agg(pct ORDER BY iso_week) FROM wk) AS spark"))
 
-# ov-act-first-woredas: prioritised woredas by model alarm (rank, woreda, region,
-# p_alarm real; readiness_index/reporting_reliability_pct HONEST NULL — no mart;
-# evidence = a short real reason; action_priority from the alarm band).
+# ov-act-first-woredas: woredas in the order the outbreak detector ranks them for
+# its latest scored week. The detector score is not a probability (its expected
+# count is a single prior year), so it is not returned: it only orders the rows
+# and sets the priority band. Evidence is the woreda's reported cases of its
+# top-scored disease in that week, read from the IDSR mart; rows with no score
+# carry no evidence (NULL). Readiness and reporting % were hard-coded NULL and are
+# left out until a model supplies them. Every woreda at or above the alarm band
+# (0.5) is listed, topped up to 8 rows, so a tie at 0.5 cannot cut one off.
+# data_through = Monday of the scored ISO week (ISO week 1 contains 4 January).
 FETCHERS["ov-act-first-woredas"] = Fetcher(
     schema="bi_idsr", table="mart_idsr_disease_weekly",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
@@ -1077,19 +1089,30 @@ FETCHERS["ov-act-first-woredas"] = Fetcher(
     sql=lambda t, w, p: (
         f"WITH b AS (SELECT * FROM {t}{w}), "
         f"names AS (SELECT woreda_uid, max(woreda_name) AS woreda, max(region_id) AS region FROM b GROUP BY 1), "
+        f"lbl AS (SELECT disease_code, max(disease_label) AS dl FROM b GROUP BY 1), "
         f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
         f"ml AS ({_ml_latest_run(p['model'])}), "
         f"mlx AS (SELECT max(year * 100 + week) AS yw FROM ml), "
-        f"pr AS (SELECT m.district, max(m.alarm_prob) AS p_alarm, max_by(m.disease, m.alarm_prob) AS top_dis "
+        f"wk AS (SELECT format('%d-W%02d', yw / 100, yw % 100) AS iso_week, "
+        f"date_add('week', yw % 100 - 1, date_trunc('week', date(format('%d-01-04', yw / 100)))) AS week_start "
+        f"FROM mlx), "
+        f"pr AS (SELECT m.district, max(m.alarm_prob) AS score, max_by(m.disease, m.alarm_prob) AS top_dis "
         f"FROM ml m CROSS JOIN mlx JOIN scope s ON s.woreda_uid = m.district AND s.disease_code = m.disease "
-        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1) "
-        # district tiebreak: alarm-prob ties (many zeros) must not reshuffle ranks
-        f"SELECT row_number() OVER (ORDER BY pr.p_alarm DESC NULLS LAST, pr.district) AS rank, "
-        f"n.woreda, n.region, round(pr.p_alarm, 3) AS p_alarm, "
-        f"CAST(NULL AS double) AS readiness_index, CAST(NULL AS double) AS reporting_reliability_pct, "
-        f"'Elevated ' || pr.top_dis || ' alarm' AS evidence, "
-        f"CASE WHEN pr.p_alarm >= 0.8 THEN 'Immediate' WHEN pr.p_alarm >= 0.5 THEN 'This week' ELSE 'Monitor' END AS action_priority "
-        f"FROM pr JOIN names n ON n.woreda_uid = pr.district ORDER BY rank LIMIT 8"))
+        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1), "
+        f"cases AS (SELECT b.woreda_uid, b.disease_code, sum(b.new_cases) AS n "
+        f"FROM b JOIN wk ON b.iso_week = wk.iso_week GROUP BY 1, 2), "
+        # district tiebreak: score ties (many zeros) must not reshuffle ranks
+        f"ranked AS (SELECT row_number() OVER (ORDER BY pr.score DESC NULLS LAST, pr.district) AS rank, pr.* FROM pr) "
+        f"SELECT r.rank, n.woreda, n.region, "
+        f"CASE WHEN r.score > 0 AND c.n IS NOT NULL "
+        f"THEN COALESCE(lbl.dl, r.top_dis) || ': ' || CAST(c.n AS varchar) "
+        f"|| CASE WHEN c.n = 1 THEN ' case' ELSE ' cases' END END AS evidence, "
+        f"CASE WHEN r.score >= 0.8 THEN 'Immediate' WHEN r.score >= 0.5 THEN 'This week' ELSE 'Monitor' END AS action_priority, "
+        f"(SELECT week_start FROM wk) AS data_through "
+        f"FROM ranked r JOIN names n ON n.woreda_uid = r.district "
+        f"LEFT JOIN lbl ON lbl.disease_code = r.top_dis "
+        f"LEFT JOIN cases c ON c.woreda_uid = r.district AND c.disease_code = r.top_dis "
+        f"WHERE r.rank <= 8 OR r.score >= 0.5 ORDER BY r.rank"))
 
 # ov-benchmarks: 4 headline stat cards (icon, value, label, note) from the facility
 # registry + workforce marts — facilities, population, regions, reporting rate.
@@ -1116,29 +1139,33 @@ FETCHERS["ov-benchmarks"] = Fetcher(
         f"UNION ALL SELECT 4, 'map', CAST((SELECT woredas FROM fs) AS varchar), 'Woredas covered', 'Districts with a facility' "
         f") x ORDER BY ord"))
 
-# ov-trust-mapping: facility-registry coverage (% facilities placed in the DHIS2 org
-# hierarchy). GPS lat/long is unpopulated in the demo feed, so registry path is the
-# honest mapping signal. geography HIDDEN (owner rule): dhis2_path coverage is
-# 100.0% in EVERY region (probed live), so a region narrow can never change the
-# value — the SQL filtered correctly but the payload was byte-identical (harness
-# lie). supports.geography=false → hides under a region filter instead.
+# ov-trust-mapping: registry linkage, the share of MFR facilities that have a
+# DHIS2 org unit. The old value (facilities with a dhis2_path) was 100% by
+# construction, because mart_facility_capacity is built from the DHIS2 facility
+# list. No mart carries the MFR facility list yet, so the value is NULL and the
+# card says it is not measured. geography HIDDEN: nothing to scope.
 FETCHERS["ov-trust-mapping"] = Fetcher(
     schema="bi_facility", table="mart_facility_capacity",
     subject="PRG", data_class="DC.PRF",
     sql=lambda t, w: (
-        f"WITH f AS (SELECT * FROM {t}{w}) "
-        f"SELECT round(100.0 * count(*) FILTER (WHERE dhis2_path IS NOT NULL) / greatest(count(*), 1), 1) AS value, "
-        f"'%' AS suffix, 'Facilities in the registry' AS note, CAST(NULL AS varchar) AS delta_text, "
-        f"true AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
+        "SELECT CAST(NULL AS double) AS value, '%' AS suffix, 'Not measured yet' AS note, "
+        "CAST(NULL AS varchar) AS delta_text, true AS delta_good, CAST(NULL AS varchar) AS spark"))
 
-# ov-trust-silent: active-but-silent facilities (registered but not reporting).
+# ov-trust-silent: facilities with no HCMIS stock event within 60 days of the
+# newest HCMIS stock date (reporting_status = 'silent'). A facility with no HCMIS
+# record at all is also 'silent', so the note says how many of them that is.
+# This is supply data; it does not test IDSR or DHIS2 reporting.
 FETCHERS["ov-trust-silent"] = Fetcher(
     schema="bi_facility", table="mart_facility_capacity",
     subject="PRG", data_class="DC.PRF", geo_col="region_id",
     sql=lambda t, w: (
         f"WITH f AS (SELECT * FROM {t}{w}) "
         f"SELECT CAST(count(*) FILTER (WHERE reporting_status = 'silent') AS varchar) AS value, "
-        f"'' AS suffix, 'Active but not reporting' AS note, CAST(NULL AS varchar) AS delta_text, "
+        f"'' AS suffix, "
+        f"CAST(count(*) FILTER (WHERE reporting_status = 'silent') AS varchar) || ' of ' "
+        f"|| CAST(count(*) AS varchar) || ' facilities; ' "
+        f"|| CAST(count(*) FILTER (WHERE reporting_status = 'silent' AND last_reporting_date IS NULL) AS varchar) "
+        f"|| ' with no HCMIS record' AS note, CAST(NULL AS varchar) AS delta_text, "
         f"false AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
 
 # ov-reliability-table: per-region service-reliability composite. coverage_pct +
@@ -1417,16 +1444,31 @@ FETCHERS["ov-service-cascade"]     = FETCHERS["sv-compliance"]
 FETCHERS["ov-source-pulse"] = Fetcher(
     schema="bi_quality", table="mart_data_quality",
     subject="PRG", data_class="DC.PRO", geo_col="region_id",
+    # Each tile is the source's LATEST period only (the MFR snapshot has no
+    # period and uses all its rows). The % is pooled: reports received over
+    # reports expected across the rows of that period, so a small region weighs
+    # less than a large one. A source with no expected count (NULL) has no
+    # reporting %, whatever its completeness_pct column holds, and shows
+    # "Not measured".
     sql=lambda t, w: (
+        f"WITH b AS (SELECT * FROM {t}{w}), "
+        f"lp AS (SELECT source, max(period_id) AS m FROM b GROUP BY 1), "
+        f"cur AS (SELECT b.* FROM b JOIN lp ON lp.source = b.source "
+        f"AND (b.period_id = lp.m OR lp.m IS NULL)), "
+        f"agg AS (SELECT source, "
+        f"100.0 * sum(reports_received) FILTER (WHERE reports_expected IS NOT NULL) "
+        f"/ nullif(sum(reports_expected), 0) AS pct, "
+        f"sum(reports_received) AS rr, sum(reports_expected) AS re, max(period_id) AS latest "
+        f"FROM cur GROUP BY 1) "
         f"SELECT source, "
-        f"round(avg(completeness_pct), 1) AS completeness_pct, "
-        f"CAST(sum(reports_received) AS bigint) AS reports_received, "
-        f"CAST(sum(reports_expected) AS bigint) AS reports_expected, "
-        f"max(period_id) AS latest_period, "
-        f"CASE WHEN avg(completeness_pct) IS NULL THEN 'no_metric' "
-        f"WHEN avg(completeness_pct) >= 90 THEN 'ok' "
-        f"WHEN avg(completeness_pct) >= 80 THEN 'watch' ELSE 'poor' END AS status "
-        f"FROM {t}{w} GROUP BY source ORDER BY completeness_pct NULLS LAST, source"))
+        f"CAST(round(pct, 1) AS double) AS completeness_pct, "
+        f"CAST(rr AS bigint) AS reports_received, "
+        f"CAST(re AS bigint) AS reports_expected, "
+        f"latest AS latest_period, "
+        f"CASE WHEN pct IS NULL THEN 'no_metric' "
+        f"WHEN pct >= 90 THEN 'ok' "
+        f"WHEN pct >= 80 THEN 'watch' ELSE 'poor' END AS status "
+        f"FROM agg ORDER BY completeness_pct NULLS LAST, source"))
 
 FETCHERS["ov-brief"] = Fetcher(
     schema="bi_supply", table="mart_supply_outbreak_response",
