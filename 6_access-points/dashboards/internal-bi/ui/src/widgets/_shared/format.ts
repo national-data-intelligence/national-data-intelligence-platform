@@ -36,3 +36,19 @@ export const fmtPct = (v: unknown, digits = 1): string => {
   const n = numOrNull(v);
   return n === null ? NA : `${n.toFixed(digits)}%`;
 };
+
+/** '2026-06-29' -> '29 Jun 2026' (UTC, so the day never shifts), or NA. */
+export const fmtDate = (v: unknown): string => {
+  const d = isMissing(v) ? null : new Date(String(v));
+  return d && !isNaN(d.getTime())
+    ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : NA;
+};
+
+/** '2026-06' -> 'Jun 2026', or NA. */
+export const fmtMonth = (v: unknown): string => {
+  const m = /^(\d{4})-(\d{2})/.exec(String(v ?? ''));
+  if (!m) return NA;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
+    .toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+};

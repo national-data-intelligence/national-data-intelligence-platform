@@ -1109,6 +1109,7 @@ FETCHERS["rm-equipment"] = Fetcher(
 # `w`, or a commodity subselect that inherits another fetcher's scope) and
 # returns one SELECT.
 _RM_FORECAST_T = 'marts.bi_supply."mart_supply_stockout_forecast"'
+_SV_COVERAGE_T = 'marts.bi_hmis."mart_hmis_indicator_coverage"'
 _RM_IMPACT_T = 'marts.bi_supply."mart_stockout_service_impact"'
 _RM_HUB_NAME_T = "marts.nhdw_vault_business.v_sat_hcmis_environment_current"
 # Scope a sibling mart to the commodities of the calling fetcher's CTE b.
@@ -1779,36 +1780,24 @@ FETCHERS["ov-source-pulse"] = Fetcher(
         f"WHEN pct >= 80 THEN 'watch' ELSE 'poor' END AS status "
         f"FROM agg ORDER BY completeness_pct NULLS LAST, source"))
 
+# ov-brief = the Overview's Current situation: four national measures, each the
+# same SQL builder its own page uses (M1/M2 Disease, M3/M4 Resource, M6 Service),
+# so the Overview can never show a different number for the same definition.
+# Each column set carries its own period: the IDSR week, the stock snapshot and
+# the months the indicator results cover.
 FETCHERS["ov-brief"] = Fetcher(
-    schema="bi_supply", table="mart_supply_outbreak_response",
+    schema="bi_idsr", table="mart_idsr_outbreaks",
     subject="PRG", data_class="DC.CAT",
     sql=lambda t, w: (
-        "SELECT kind, headline, severity FROM ("
-        "SELECT 1 AS ord, 'act' AS kind, "
-        "(SELECT 'Act first: ' || coalesce(rr.region_name, o.region_id) || ' - ' || o.disease_label || ', ' || CAST(CAST(o.cases_4w AS bigint) AS varchar) || ' cases/4w; ' || o.commodity_name || ' at ' || format('%.1f', o.mos) || ' months' "
-        " FROM marts.bi_supply.mart_supply_outbreak_response o LEFT JOIN marts.bi_public.public_region_reference rr ON rr.region_id = o.region_id "
-        " WHERE o.supply_status IN ('stockout','critical','tight') ORDER BY o.act_score DESC LIMIT 1) AS headline, "
-        "(SELECT supply_status FROM marts.bi_supply.mart_supply_outbreak_response WHERE supply_status IN ('stockout','critical','tight') ORDER BY act_score DESC LIMIT 1) AS severity "
-        "UNION ALL SELECT 2, 'surveillance', "
-        "(SELECT 'Active outbreaks: ' || CAST(count(*) AS varchar) || ' under response' FROM marts.bi_idsr.mart_idsr_outbreaks WHERE status = 'active'), "
-        "(SELECT CASE WHEN count(*) > 5 THEN 'critical' WHEN count(*) > 0 THEN 'tight' ELSE 'ok' END FROM marts.bi_idsr.mart_idsr_outbreaks WHERE status = 'active') "
-        "UNION ALL SELECT 3, 'supply', "
-        "(SELECT 'Supply: ' || CAST(CAST(round(100.0 * sum(CASE WHEN mos >= 3 THEN amc ELSE 0 END) / nullif(sum(amc), 0), 0) AS bigint) AS varchar) || '% of consumption volume covered >=3 months; ' || CAST(count(*) FILTER (WHERE mos < 1) AS varchar) || ' commodities critical' "
-        " FROM marts.bi_supply.mart_resource_allocation WHERE month_id = (SELECT max(month_id) FROM marts.bi_supply.mart_resource_allocation)), "
-        "(SELECT CASE WHEN count(*) FILTER (WHERE mos < 1) > 0 THEN 'critical' WHEN count(*) FILTER (WHERE mos < 3) > 3 THEN 'tight' ELSE 'ok' END "
-        " FROM marts.bi_supply.mart_resource_allocation WHERE month_id = (SELECT max(month_id) FROM marts.bi_supply.mart_resource_allocation)) "
-        "UNION ALL SELECT 4, 'trust', "
-        "(SELECT 'Reporting: ' || format('%.1f', 100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0)) || '% national completeness' "
-        " FROM marts.bi_hmis.mart_hmis_indicator_coverage), "
-        "(SELECT CASE WHEN 100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0) >= 90 THEN 'ok' "
-        "        WHEN 100.0 * sum(facilities_reporting) / nullif(sum(facilities_expected), 0) >= 80 THEN 'tight' ELSE 'critical' END "
-        " FROM marts.bi_hmis.mart_hmis_indicator_coverage) "
-        "UNION ALL SELECT 5, 'service', "
-        "(SELECT 'Weakest cascade: ' || programme_id || ' retains ' || format('%.1f', min_ret) || '% of entry cohort' FROM ("
-        "  SELECT programme_id, min(retention_pct_vs_entry) AS min_ret FROM marts.bi_service.mart_programme_cascade "
-        "  WHERE year_id = (SELECT max(year_id) FROM marts.bi_service.mart_programme_cascade) GROUP BY programme_id) x ORDER BY min_ret ASC LIMIT 1), "
-        "'info' "
-        ") b WHERE headline IS NOT NULL ORDER BY ord"))
+        f"SELECT a.active_episodes, a.as_of_week, c.cases_latest_week, "
+        f"o.pairs_out, o.commodities_out, o.as_of AS stock_as_of, "
+        f"p.pairs_30d, p.commodities_30d, p.pairs_with_stock, "
+        f"m.met, m.eligible, m.first_month, m.last_month "
+        f"FROM ({_sql_active_episodes('')}) a "
+        f"CROSS JOIN ({_sql_cases_latest_week('')}) c "
+        f"CROSS JOIN ({_sql_out_of_stock_now(_RM_FORECAST_T, '')}) o "
+        f"CROSS JOIN ({_sql_projected_out_30d(_RM_FORECAST_T, '')}) p "
+        f"CROSS JOIN ({_sql_indicators_meeting_target(_SV_COVERAGE_T, '')}) m"))
 
 FETCHERS["ov-national-kpis"] = Fetcher(
     schema="bi_idsr", table="mart_idsr_outbreaks",
