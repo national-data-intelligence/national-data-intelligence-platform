@@ -1,6 +1,6 @@
 id: internal-bi/service/care-cascades
 page_id: internal-bi/service
-title: Care Cascades & Leakage
+title: Service volumes along care pathways
 ordering: 20
 columns: 12
 dense: true
@@ -29,11 +29,7 @@ widgets:
   col_span: 5
   row_span: 3
   ordering: 5
-- id: sv-risk-woredas
-  col_span: 12
-  row_span: 2
-  ordering: 6
 - id: sv-zero-dose
   col_span: 12
   row_span: 3
-  ordering: 7
+  ordering: 6
