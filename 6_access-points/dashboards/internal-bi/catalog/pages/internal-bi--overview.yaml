@@ -4,6 +4,7 @@ ordering: 10
 filters:
 - region
 sections:
+- internal-bi/overview/current-situation
 - internal-bi/overview/headline
 - internal-bi/overview/reliability
 - internal-bi/overview/act-now
