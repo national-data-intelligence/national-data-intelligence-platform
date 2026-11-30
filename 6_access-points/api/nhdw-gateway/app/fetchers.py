@@ -921,17 +921,18 @@ FETCHERS: dict[str, Fetcher] = {
     # stock left (pairs already at zero are the hero's out-of-stock count, not a
     # projection). The 12 rows are a display cap; n_pairs is the true number of
     # pairs with stock so the chart never reads the cap as a count. horizon_days
-    # is the model horizon used by M4. period HIDDEN (owner rule): the mart is
-    # a single-as_of forward-looking snapshot — a history window can't change
-    # "current forecast", so binding as_of made every window identical (harness
-    # lie). The widget hides honestly when period is narrowed.
+    # is the model horizon used by M4. A region filter keeps the hubs serving
+    # that region (_sql_forecast_hubs_in_scope). period HIDDEN (owner rule): the
+    # mart is a single-as_of forward-looking snapshot: a history window can't
+    # change "current forecast", so binding as_of made every window identical
+    # (harness lie). The widget hides honestly when period is narrowed.
     "rm-forecast": Fetcher(
         schema="bi_supply", table="mart_supply_stockout_forecast",
-        subject="PRD", data_class="DC.STK", geo_col=None,
+        subject="PRD", data_class="DC.STK", geo_col="region_id",
         commodity_col="commodity_name",
         sql=lambda t, w: (
             f"SELECT h.*, 0 AS floor_days, {_RM_HORIZON_DAYS} AS horizon_days "
-            f"FROM ({_sql_forecast_hub_rows(t, w)}) h "
+            f"FROM ({_sql_forecast_hub_rows(_sql_forecast_hubs_in_scope(t, w), '')}) h "
             f"ORDER BY h.days_left, h.commodity, h.hub LIMIT 12")),
     # rm-wastage (friend contract: commodity, wastage_score, use_band). Score =
     # % of received units wasted; band from the score.
@@ -1112,6 +1113,7 @@ _RM_FORECAST_T = 'marts.bi_supply."mart_supply_stockout_forecast"'
 _SV_COVERAGE_T = 'marts.bi_hmis."mart_hmis_indicator_coverage"'
 _RM_IMPACT_T = 'marts.bi_supply."mart_stockout_service_impact"'
 _RM_HUB_NAME_T = "marts.nhdw_vault_business.v_sat_hcmis_environment_current"
+_RM_CATCHMENT_T = "marts.bi_public.epss_hub_catchment"
 # Scope a sibling mart to the commodities of the calling fetcher's CTE b.
 _RM_IN_B = " WHERE commodity_name IN (SELECT DISTINCT commodity_name FROM b)"
 # The stockout_forecast model horizon (bundle/seed-pack/app/ml/stockout_forecast/
@@ -1145,6 +1147,20 @@ def _sql_projected_out_30d(t: str, w: str) -> str:
         f"CAST(count(DISTINCT f.commodity_name) AS bigint) AS commodities_total, "
         f"max(f.as_of) AS as_of "
         f"FROM (SELECT * FROM {t}{w}) f")
+
+
+def _sql_forecast_hubs_in_scope(t: str, w: str) -> str:
+    """The forecast mart (hub grain) narrowed to the hubs serving the regions
+    in `w`, as a parenthesised relation for the helpers above. The mart has no
+    region: a hub serves one or more regions (epss_hub_catchment), so the scope
+    is applied to hub x region keys and folded back to one row per hub x
+    commodity. A hub serving several regions in scope is counted once, and with
+    no region filter every hub is kept (LEFT JOIN)."""
+    return (
+        f"(SELECT f.* FROM {t} f JOIN (SELECT DISTINCT hub_id, commodity_name FROM "
+        f"(SELECT x.hub_id, x.commodity_name, c.region_id FROM {t} x "
+        f"LEFT JOIN {_RM_CATCHMENT_T} c ON c.hub_id = x.hub_id) s{w}) k "
+        f"ON k.hub_id = f.hub_id AND k.commodity_name = f.commodity_name)")
 
 
 def _sql_forecast_hub_rows(t: str, w: str) -> str:
@@ -1181,17 +1197,18 @@ def _sql_region_share_under_3m() -> str:
 
 # rm-stockout-risk-kpi: M4 headline for the Upcoming supply risks strip, plus
 # the soonest hub x commodity pair. The widget adds the national ML model's
-# count beside it under the same 30-day horizon. Snapshot (single as_of), so
-# no period column, like rm-forecast.
+# count beside it under the same 30-day horizon. A region filter keeps the
+# hubs serving that region, like rm-forecast. Snapshot (single as_of), so no
+# period column.
 FETCHERS["rm-stockout-risk-kpi"] = Fetcher(
     schema="bi_supply", table="mart_supply_stockout_forecast",
-    subject="PRD", data_class="DC.STK", geo_col=None,
+    subject="PRD", data_class="DC.STK", geo_col="region_id",
     commodity_col="commodity_name",
     sql=lambda t, w: (
         f"SELECT p.*, s.commodity AS soonest_commodity, s.hub AS soonest_hub, "
         f"s.days_left AS soonest_days, {_RM_HORIZON_DAYS} AS horizon_days "
-        f"FROM ({_sql_projected_out_30d(t, w)}) p "
-        f"LEFT JOIN (SELECT * FROM ({_sql_forecast_hub_rows(t, w)}) h "
+        f"FROM ({_sql_projected_out_30d(_sql_forecast_hubs_in_scope(t, w), '')}) p "
+        f"LEFT JOIN (SELECT * FROM ({_sql_forecast_hub_rows(_sql_forecast_hubs_in_scope(t, w), '')}) h "
         f"ORDER BY h.days_left, h.commodity, h.hub LIMIT 1) s ON true"))
 
 
