@@ -40,19 +40,17 @@
                     the period's governed deadline; workflow reached a
                     submitted state → validity. completeness stays NULL (the
                     expected-report schedule is current-state only).
-      EWARS/Climate mart_idsr_disease_weekly — weekly notifiable-disease
-                    signal volume (reports_received). completeness/validity
-                    stay NULL because no reporting-deadline / expected-report
-                    contract is wired for this row yet — NOT because a source
-                    is un-ingested.
+      IDSR          mart_idsr_disease_weekly: the weekly notifiable-disease
+                    reports Ethiopia's IDSR sends through DHIS2 (IDSR-* data
+                    elements on weekly periods); reports_received carries the
+                    case volume. completeness/validity stay NULL because no
+                    expected-report contract is wired for this row yet, and
+                    no deadline row exists for it in reporting_deadlines.
 
-    CLIMATE honesty note: weather IS a directly-ingested source
-    (nhdw-raw/climate/… lands via the climate ingestor → hub_climate_week +
-    v_sat_climate_week_current in the vault). The earlier "no direct ingest"
-    framing was wrong and is not repeated here. This mart's EWARS/Climate row
-    currently carries only the IDSR disease-surveillance case volume; the
-    meteorological driver is available in the vault for a future
-    completeness/validity signal but is not folded into this row yet.
+    This row used to be labelled 'EWARS/Climate'. It never held climate data
+    or EWARS output, only IDSR case counts, so it now says IDSR. Climate is a
+    separate directly-ingested source (hub_climate_week) with no row in this
+    mart yet; the 'Climate' deadline in reporting_deadlines is kept for it.
 
     Source labels are clean, human-facing names (the raw '!'-prefixed
     record_source convention stays in the vault, not here).
@@ -172,13 +170,12 @@ mfr AS (
     ) o
     GROUP BY 1,3
 ),
-ewars AS (
-    -- Weekly notifiable-disease surveillance signal (IDSR/EWARS). We expose
-    -- the honest case volume; completeness/validity stay NULL because no
-    -- reporting-deadline / expected-report contract is wired for this row
-    -- yet (climate weather is separately, directly ingested — see header).
+idsr AS (
+    -- Weekly notifiable-disease surveillance (IDSR, reported through DHIS2).
+    -- We expose the case volume; completeness/validity stay NULL because no
+    -- expected-report contract is wired for this row yet.
     SELECT
-        'EWARS/Climate'::text                   AS source,
+        'IDSR'::text                            AS source,
         iso_week                                AS period_id,
         region_id                               AS region_id,
         woreda_uid                              AS woreda_uid,
@@ -228,7 +225,7 @@ unioned AS (
     UNION ALL SELECT * FROM mbrana
     UNION ALL SELECT * FROM ethioemr
     UNION ALL SELECT * FROM mfr
-    UNION ALL SELECT * FROM ewars
+    UNION ALL SELECT * FROM idsr
     UNION ALL SELECT * FROM elmis
 )
 
@@ -247,4 +244,4 @@ SELECT
     dl.grace_hours          AS deadline_grace_hours
 FROM unioned u
 LEFT JOIN {{ ref('reporting_deadlines') }} dl
-       ON dl.source_key = CASE u.source WHEN 'EWARS/Climate' THEN 'Climate' ELSE u.source END
+       ON dl.source_key = u.source

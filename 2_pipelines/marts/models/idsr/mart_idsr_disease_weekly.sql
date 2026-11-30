@@ -29,8 +29,13 @@
 WITH ou AS (                                   -- woreda org-units (level 4)
     -- region_id decoded from the woreda code: the BV geography hub carries
     -- these nodes but no dim/hierarchy view exists yet.
+    -- woreda_dhis2_uid is the woreda's DHIS2 org-unit UID, the key the HMIS
+    -- marts use for the same woreda. It is the 5th path segment
+    -- (/<root>/<region>/<zone>/<woreda>), decoded exactly as
+    -- mart_hmis_indicator_coverage does so the two keys always join.
     SELECT sat.hk_dhis2_org_unit,
            sat.code AS woreda_uid,
+           SPLIT_PART(sat.path, '/', 5) AS woreda_dhis2_uid,
            sat.name AS woreda_name,
            SUBSTRING(sat.code FROM '^WOR-([A-Z]{2})-') AS region_id
     FROM {{ source('nhdw_vault_business', 'v_sat_dhis2_org_unit_current') }} sat
@@ -53,7 +58,7 @@ pe AS (                                        -- weekly periods only → iso_we
     WHERE sat.period_type = 'weekly'
 ),
 vals AS (
-    SELECT ou.region_id, ou.woreda_uid, ou.woreda_name,
+    SELECT ou.region_id, ou.woreda_uid, ou.woreda_dhis2_uid, ou.woreda_name,
            de.disease_code, de.metric, pe.iso_week, pe.week_start,
            dv_sat.value::numeric AS value
     FROM {{ source('nhdw_vault_raw', 'lnk_dhis2_data_value') }} dv_lnk
@@ -63,17 +68,18 @@ vals AS (
     JOIN pe USING (hk_dhis2_period)
 ),
 pivoted AS (
-    SELECT region_id, woreda_uid, woreda_name, disease_code, iso_week, week_start,
+    SELECT region_id, woreda_uid, woreda_dhis2_uid, woreda_name, disease_code, iso_week, week_start,
            SUM(value) FILTER (WHERE metric = 'C') AS new_cases,
            SUM(value) FILTER (WHERE metric = 'D') AS deaths
     FROM vals
-    GROUP BY 1, 2, 3, 4, 5, 6
+    GROUP BY 1, 2, 3, 4, 5, 6, 7
 )
 SELECT
     iso_week,
     week_start,
     region_id,
     woreda_uid,
+    woreda_dhis2_uid,
     woreda_name,
     CASE disease_code
         WHEN 'MAL'  THEN 'MALARIA'
