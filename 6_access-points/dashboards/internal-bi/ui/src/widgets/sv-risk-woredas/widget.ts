@@ -1,48 +1,38 @@
 /**
- * Highest-Risk Woredas by Composite Score (Service §2, EMR-active).
- * answers.md Q3-sv-risk-woredas. risk_score = 0.40*coverage_gap + 0.35*normalized_stockout_days
- * + 0.25*(100 − reporting_completeness), normalised 0–100; High≥70 · Elevated 55–69 · Watch <55.
- * Guardrail G2: EMR-active scope stated; formula shown (not a black box).
- * DATA CONTRACT (mock: sv-risk-woredas.json): woreda · region · coverage_gap_pct · stockout_days ·
- *   reporting_completeness_pct · risk_score:int · risk_band. reactsTo: geography · programme · period.
- *
- * 2026-07-12 (X5): migrated onto the shared paginatedTable (sticky header, fixed-height scroll,
- * search + click-to-sort). rows arrive ranked worst-first. The Risk score (number) and its Band
- * (a tone-coloured pill: High→alert, Elevated→watch, Watch→neutral) are separate columns —
- * restoring the pre-X5 band pill that the first migration had flattened to "82 · High" text.
+ * Woredas furthest below target (Service §1).
+ * One row per woreda that is below target on at least one indicator with a target: the
+ * indicator where it is furthest below, the gap in points (direction-aware), and the woreda's
+ * reporting completeness. Values are computed the same way as the indicator scorecard.
+ * DATA CONTRACT: woreda · region · indicator · gap_to_target_pts:num ·
+ *   reporting_completeness_pct:num|null. reactsTo: geography · programme · period.
+ * Rows arrive largest gap first and unpaged.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
+import { numOrNull } from '../_shared/format';
 import { regionName, levelName } from '../_shared/reference';
-
-const BAND_TONE: Record<string, string> = { High: 'alert', Elevated: 'watch', Watch: 'neutral' };
 
 const def: WidgetDef = {
   id: 'sv-risk-woredas',
   reactsTo: ['geography', 'programme', 'period'],
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
-    if (!rows || !rows.length) { ctx.empty(`No high-risk ${levelName('admin3').toLowerCase()} rows for the selected filters.`); return; }
-    const t = ctx.theme;
+    if (!rows || !rows.length) { ctx.empty(`No ${levelName('admin3').toLowerCase()} below target on an indicator with a target for the selected filters.`); return; }
 
     const shaped = rows.map(r => ({
-      woreda: r.woreda ?? '-',
-      region: regionName(String(r.region ?? '')),
-      coverage_gap: Number(r.coverage_gap_pct ?? 0),
-      stockout_days: Number(r.stockout_days ?? 0),
-      reporting_completeness: Number(r.reporting_completeness_pct ?? 0),
-      risk_score: Number(r.risk_score ?? 0),
-      band: String(r.risk_band ?? '-'),
+      woreda: r.woreda ?? null,
+      region: r.region ? regionName(String(r.region)) : null,
+      indicator: r.indicator ?? null,
+      gap: numOrNull(r.gap_to_target_pts),
+      reporting_completeness: numOrNull(r.reporting_completeness_pct),
     }));
     const columns: TableColumn[] = [
       { id: 'woreda', label: levelName('admin3') },
       { id: 'region', label: levelName('admin1') },
-      { id: 'coverage_gap', label: 'Coverage gap', format: 'pct' },
-      { id: 'stockout_days', label: 'Stockout days' },
+      { id: 'indicator', label: 'Indicator' },
+      { id: 'gap', label: 'Gap to target, points' },
       { id: 'reporting_completeness', label: 'Reporting completeness', format: 'pct' },
-      { id: 'risk_score', label: 'Risk score' },
-      { id: 'band', label: 'Band', format: 'pill', tone: BAND_TONE },
     ];
 
     ctx.el.innerHTML = `

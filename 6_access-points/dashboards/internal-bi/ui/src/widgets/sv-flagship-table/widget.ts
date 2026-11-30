@@ -1,54 +1,58 @@
 /**
- * Flagship Attainment with confidence (Service §1).
- * answers.md Q3-sv-flagship-table · insight-notes: KEEP AND EXTEND — keep every official Ministry
- * indicator (G1), add coverage-CONFIDENCE (completeness + timeliness + mapping) + lineage so the
- * warehouse's value is trust context, not the number. Guardrails: only show a target where the
- * indicator really has one (G4); confidence is NOT coverage (G3).
- * Source: DHIS2 + DQ + MFR.
+ * Indicator results against target (Service §1).
+ * One row per indicator in scope, from the gateway's shared indicator-results query (the
+ * headline "Indicators meeting target" counts the same rows). Value is the indicator's own
+ * reported value; Target and its direction come from the indicator reference seed; Status is
+ * Met / Not met / Not assessed (no target). Reporting completeness is facilities reporting /
+ * expected. Timeliness is not measurable from the source (no per-report arrival time), so it
+ * arrives as null and renders NA.
  *
- * DATA CONTRACT (mock: sv-flagship-table.json): indicator · programme · current_pct:int ·
- *   target_pct:int|null · status:'Good'|'Watch'|'Alert' · completeness_pct:int · timeliness_pct:int ·
- *   mapping_status · confidence_status ('High'|'Medium'|'Low'). reactsTo: geography · programme · period.
- *
- * 2026-07-12 (X5): migrated onto the shared paginatedTable (sticky header, fixed-height scroll,
- * search + click-to-sort). Timeliness renders as a plain % (the inline progress bar is dropped).
- * Status + Confidence pills are coloured via TableColumn.tone (Good→good, Watch→watch, Alert→alert;
- * High→good, Medium→watch, Low→alert) — restoring the pre-X5 status pill + confidence-dot colours.
+ * DATA CONTRACT: indicator · programme · value:num|null · unit:'percent'|'per_facility_month' ·
+ *   target_pct:num|null · direction:'higher_better'|'lower_better'|null ·
+ *   status:'Met'|'Not met'|'Not assessed' · completeness_pct:num|null · timeliness_pct:null.
+ * reactsTo: geography · programme · period. Rows arrive sorted (Not met first) and unpaged.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
+import { fmtNum, numOrNull } from '../_shared/format';
 
-const STATUS_TONE: Record<string, string> = { Good: 'good', Watch: 'watch', Alert: 'alert' };
-const CONF_TONE: Record<string, string> = { High: 'good', Medium: 'watch', Low: 'alert' };
+const STATUS_TONE: Record<string, string> = { 'Met': 'good', 'Not met': 'alert', 'Not assessed': 'neutral' };
+
+const fmtValue = (v: unknown, unit: string): string | null => {
+  if (numOrNull(v) === null) return null;
+  return unit === 'percent' ? `${fmtNum(v)}%` : `${fmtNum(v)} per facility-month`;
+};
+
+const fmtTarget = (v: unknown, direction: string): string | null => {
+  if (numOrNull(v) === null) return null;
+  return `${direction === 'lower_better' ? '≤' : '≥'} ${fmtNum(v, 0)}%`;
+};
 
 const def: WidgetDef = {
   id: 'sv-flagship-table',
   reactsTo: ['geography', 'programme', 'period'],
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
-    if (!rows || !rows.length) { ctx.empty('No flagship indicators for the selected filters.'); return; }
-    const t = ctx.theme;
+    if (!rows || !rows.length) { ctx.empty('No indicators for the selected filters.'); return; }
 
     const shaped = rows.map(r => ({
-      indicator: r.indicator ?? '-',
-      programme: r.programme ?? '-',
-      current: Number(r.current_pct ?? 0),
-      target: r.target_pct == null ? 'No target' : `${r.target_pct}%`,
-      status: String(r.status ?? '-'),
-      completeness: Number(r.completeness_pct ?? 0),
-      timeliness: Number(r.timeliness_pct ?? 0),
-      confidence: String(r.confidence_status ?? '-'),
+      indicator: r.indicator ?? null,
+      programme: r.programme ?? null,
+      value: fmtValue(r.value, String(r.unit ?? '')),
+      target: fmtTarget(r.target_pct, String(r.direction ?? '')),
+      status: r.status ?? null,
+      completeness: numOrNull(r.completeness_pct),
+      timeliness: numOrNull(r.timeliness_pct),
     }));
     const columns: TableColumn[] = [
       { id: 'indicator', label: 'Indicator' },
       { id: 'programme', label: 'Programme' },
-      { id: 'current', label: 'Current', format: 'pct' },
+      { id: 'value', label: 'Value' },
       { id: 'target', label: 'Target' },
       { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE },
-      { id: 'completeness', label: 'Completeness', format: 'pct' },
-      { id: 'timeliness', label: 'Timeliness', format: 'pct' },
-      { id: 'confidence', label: 'Confidence', format: 'pill', tone: CONF_TONE },
+      { id: 'completeness', label: 'Reporting completeness', format: 'pct' },
+      { id: 'timeliness', label: 'Timeliness (NA)', format: 'pct' },
     ];
 
     ctx.el.innerHTML = `

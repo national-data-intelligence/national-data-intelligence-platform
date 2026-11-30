@@ -1,5 +1,5 @@
 id: sv-cascade-ncd
-title: NCD Cascade
+title: NCD, yearly counts as % of screened
 kind: funnel
 requires:
   subject: PRG
