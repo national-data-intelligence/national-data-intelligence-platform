@@ -8,6 +8,7 @@
 import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
+import { naHtml } from './format';
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -239,10 +240,10 @@ export function paginatedTable(
     // Optional conditional styling → merged into the <td>'s style attribute.
     const extra = col.cellClass ? col.cellClass(v, r, index) : '';
     const sa = extra ? ` style="${extra}"` : '';
-    if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : '-'}</td>`;
+    if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : naHtml()}</td>`;
     if (col.format === 'pill') {
       const tok = col.tone?.[String(v)] ?? pillClass(v);
-      return `<td${sa}><span class="pill ${tok}">${v != null ? v : '-'}</span></td>`;
+      return v != null ? `<td${sa}><span class="pill ${tok}">${v}</span></td>` : `<td${sa}>${naHtml()}</td>`;
     }
     if (col.format === 'link') {
       const raw = col.href ? r[col.href] : v;
@@ -252,7 +253,7 @@ export function paginatedTable(
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
         : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
     }
-    return `<td${sa}>${v != null ? v : '-'}</td>`;
+    return `<td${sa}>${v != null && v !== '' ? v : naHtml()}</td>`;
   };
   const draw = () => {
     let view = rows.slice();

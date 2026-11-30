@@ -90,6 +90,9 @@ export interface ModalRequest {
  *  `renderAppShell`, which renders the registered detail/modal for the route. */
 export interface HostAPI {
   navigateToPage(pageId: string): void;
+  /** Open a page with some of its filters set (region, programme, period, commodity),
+   *  so a link between pages keeps the context it was clicked in. */
+  openPage(pageId: string, filters?: Record<string, string>): void;
   focusWidget(widgetId: string): void;
   openSubscribe?(programme: string, geography: string): void;
 
