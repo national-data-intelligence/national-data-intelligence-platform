@@ -17,7 +17,7 @@ const def: WidgetDef = {
     const t = ctx.theme;
     const data = rows.map(r => ({ stage: String(r.stage ?? '-'), pct: numOrNull(r.pct_of_anc1), visits: r.visits }));
     ctx.el.innerHTML = `
-      <div class="sv-cont-mount" style="height:280px"></div>`;
+      <div class="sv-cont-mount" style="height:100%;min-height:280px"></div>`;
     const chart = echarts.init(ctx.el.querySelector('.sv-cont-mount') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },

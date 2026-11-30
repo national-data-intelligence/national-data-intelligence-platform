@@ -575,7 +575,7 @@ def _dz_kpi_sql(t: str, w: str, period: str | None) -> str:
         f"UNION ALL SELECT 4, 'Largest 4-week increase', COALESCE((SELECT woreda_name FROM top), 'None'), 'text', "
         f"CASE WHEN (SELECT woreda_name FROM top) IS NULL THEN 'good' ELSE 'watch' END, 'trend-up', "
         f"(SELECT CAST(c4 AS bigint) FROM top), (SELECT CAST(p4 AS bigint) FROM top) "
-        f"UNION ALL SELECT 5, 'Reporting completeness', "
+        f"UNION ALL SELECT 5, 'IDSR woreda-weeks reported', "
         f"CAST(round(100.0 * (SELECT obs FROM rep) / (SELECT exp FROM rep)) AS varchar), 'percent', "
         f"CAST(NULL AS varchar), 'check-circle', NULL, NULL "
         f") AS x ORDER BY ord")

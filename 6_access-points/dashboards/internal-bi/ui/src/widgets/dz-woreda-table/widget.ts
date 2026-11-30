@@ -49,7 +49,7 @@ const def: WidgetDef = {
       { id: 'change', label: 'Change' },
       { id: 'incidence', label: 'Incidence per 100,000, last 4 weeks' },
       { id: 'deaths', label: 'Deaths' },
-      { id: 'stock', label: 'Region response stock', format: 'pct' },
+      { id: 'stock', label: 'Region commodities with 1+ month of stock', format: 'pct' },
       { id: 'reporting', label: 'Reporting completeness', format: 'pct' },
     ];
 

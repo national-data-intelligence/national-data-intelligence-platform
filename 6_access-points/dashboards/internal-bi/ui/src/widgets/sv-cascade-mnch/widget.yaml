@@ -1,5 +1,5 @@
 id: sv-cascade-mnch
-title: MNCH, yearly counts as % of ANC1
+title: MNCH, % of ANC1
 kind: funnel
 requires:
   subject: PRG

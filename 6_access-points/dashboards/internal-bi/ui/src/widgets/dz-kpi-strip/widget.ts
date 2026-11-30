@@ -36,7 +36,7 @@ const def: WidgetDef = {
       [/latest week/i, 'i-trend-up', t.status.watch],
       [/fatality/i, 'i-heart', t.status.alert],
       [/increase/i, 'i-target', t.navy['600']],
-      [/completeness/i, 'i-check-circle', t.status.good],
+      [/reported|completeness/i, 'i-check-circle', t.status.good],
     ];
     const cells: KpiCell[] = rows.map(r => {
       const dir = String(r.delta_direction ?? '');
@@ -45,7 +45,7 @@ const def: WidgetDef = {
       // Subtitles only where the number cannot be read without them.
       const sub = /latest week/i.test(tile) ? `Week of ${fmtDay(r.as_of_week)}`
         : /increase/i.test(tile) && numOrNull(r.current_4w) !== null
-          ? `${fmtCount(r.current_4w)} cases, up from ${fmtCount(r.previous_4w)}`
+          ? `${fmtCount(r.current_4w)} vs ${fmtCount(r.previous_4w)} cases`
           : undefined;
       return {
         label: tile,

@@ -1,5 +1,5 @@
 id: sv-cascade-hiv
-title: HIV, yearly counts as % of tests
+title: HIV, % of tests
 kind: funnel
 requires:
   subject: PRG

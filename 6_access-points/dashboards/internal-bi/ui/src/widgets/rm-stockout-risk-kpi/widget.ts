@@ -28,10 +28,6 @@ function daysLeft(r: Record<string, any>): number {
   return Number.isFinite(v) ? v : Infinity;
 }
 
-const asOfText = (v: unknown): string => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
-  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
-};
 const hubShort = (h: unknown) => String(h ?? '').replace(/^EPSS\s+/i, '').replace(/\s+Hub$/i, '');
 
 const def: WidgetDef = {
@@ -52,22 +48,21 @@ const def: WidgetDef = {
       const comms = numOrNull(p.commodities_30d);
       const withStock = numOrNull(p.pairs_with_stock);
       const commTotal = numOrNull(p.commodities_total);
-      const asOf = asOfText(p.as_of);
       cells.push({
         icon: 'i-alert',
         iconColor: t.navy['600'],
-        label: `Commodities projected out within ${horizon} days`,
+        label: `Commodities out within ${horizon} days`,
         value: comms == null ? NA : String(comms),
         status: comms ? 'alert' : 'good',
-        foot: `at one or more hubs${commTotal ? `, of ${commTotal}` : ''}`,
+        foot: `At one or more hubs${commTotal ? `, of ${commTotal}` : ''}`,
       });
       cells.push({
         icon: 'i-package',
         iconColor: t.navy['600'],
-        label: `Hub-commodity pairs projected out within ${horizon} days`,
+        label: `Hub-commodity pairs out in ${horizon} days`,
         value: pairs == null ? NA : pairs.toLocaleString(),
         status: pairs ? 'alert' : 'good',
-        foot: `${withStock ? `of ${withStock.toLocaleString()} with stock` : ''}${withStock && asOf ? ', ' : ''}${asOf ? `as of ${asOf}` : ''}`,
+        foot: `${withStock ? `Of ${withStock.toLocaleString()} with stock` : ''}`,
       });
       const soonDays = numOrNull(p.soonest_days);
       cells.push({
@@ -91,10 +86,10 @@ const def: WidgetDef = {
       cells.push({
         icon: 'i-chart-line',
         iconColor: t.navy['600'],
-        label: `National forecast: commodities out within ${horizon} days`,
+        label: `National model, out in ${horizon} days`,
         value: String(atRisk),
         status: atRisk > 0 ? 'alert' : 'good',
-        foot: `of ${ml.length}, ${MODEL} model`,
+        foot: `Of ${ml.length} commodities`,
       });
     }
     if (!cells.length) { ctx.empty('No stockout projection available for the selected filters.'); return; }

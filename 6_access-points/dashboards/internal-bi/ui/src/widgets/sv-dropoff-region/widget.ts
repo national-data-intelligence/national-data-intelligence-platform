@@ -32,7 +32,7 @@ const def: WidgetDef = {
         { name: 'ANC4 to skilled birth, points', data: rows.map(r => numOrNull(r.anc4_sba_gap_pts)) as number[], color: t.navy['500'] },
         { name: 'Skilled birth to PNC1, points', data: rows.map(r => numOrNull(r.sba_pnc1_gap_pts)) as number[], color: t.ink[3] },
       ],
-    }, t);
+    }, t, { rowHeight: 26, barWidth: 14, legendTop: true });
   },
 };
 export default def;

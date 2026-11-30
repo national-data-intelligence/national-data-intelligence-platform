@@ -52,7 +52,7 @@ const def: WidgetDef = {
       { id: 'target', label: 'Target' },
       { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE },
       { id: 'completeness', label: 'Reporting completeness', format: 'pct' },
-      { id: 'timeliness', label: 'Timeliness (NA)', format: 'pct' },
+      { id: 'timeliness', label: 'Timeliness', format: 'pct' },
     ];
 
     ctx.el.innerHTML = `

@@ -15,16 +15,17 @@ const def: WidgetDef = {
     if (!r) { ctx.empty('No current situation available.'); return; }
     const t = ctx.theme;
     const met = numOrNull(r.met), eligible = numOrNull(r.eligible);
+    // Label carries the unit, sub the detail, foot the period: each fits one line.
     const cells: KpiCell[] = [
       { label: 'Active outbreak episodes', value: fmtCount(r.active_episodes), icon: 'i-outbreak', iconColor: t.navy['600'],
-        sub: `${fmtCount(r.cases_latest_week)} cases, week of ${fmtDate(r.as_of_week)}` },
-      { label: 'Out of stock now', value: fmtCount(r.pairs_out), icon: 'i-package', iconColor: t.navy['600'],
-        sub: `Hub-commodity pairs, stock as of ${fmtDate(r.stock_as_of)}` },
-      { label: 'Projected out within 30 days', value: fmtCount(r.pairs_30d), icon: 'i-clock', iconColor: t.navy['600'],
-        sub: `Hub-commodity pairs, ${fmtCount(r.commodities_30d)} commodities` },
+        sub: `${fmtCount(r.cases_latest_week)} cases that week`, foot: `Week of ${fmtDate(r.as_of_week)}` },
+      { label: 'Hub-commodity pairs out of stock', value: fmtCount(r.pairs_out), icon: 'i-package', iconColor: t.navy['600'],
+        sub: `${fmtCount(r.commodities_out)} commodities`, foot: `Stock as of ${fmtDate(r.stock_as_of)}` },
+      { label: 'Hub-commodity pairs out within 30 days', value: fmtCount(r.pairs_30d), icon: 'i-clock', iconColor: t.navy['600'],
+        sub: `${fmtCount(r.commodities_30d)} commodities`, foot: `Projection from ${fmtDate(r.stock_as_of)}` },
       { label: 'Indicators meeting target', value: met === null || eligible === null || eligible === 0 ? NA : `${met} / ${eligible}`,
         icon: 'i-target', iconColor: t.navy['600'],
-        sub: `${fmtMonth(r.first_month)} to ${fmtMonth(r.last_month)}` },
+        sub: 'Of indicators with a target', foot: `${fmtMonth(r.first_month)} to ${fmtMonth(r.last_month)}` },
     ];
     const dispose = kpiStrip(ctx.el, cells, t, 4);
     // Each card opens the page that owns its measure.

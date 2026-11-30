@@ -48,7 +48,7 @@ const def: WidgetDef = {
             <span style="width:7px;height:7px;margin-top:.2em;border-radius:50%;background:${color};flex-shrink:0" title="${status.replace('_', ' ')}"></span>
             <span>${src.replace(/([/-])/g, '$1<wbr>')}</span>
           </div>
-          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${compl}</div>
+          <div style="${measured ? 'font-size:1.1rem;font-weight:700;letter-spacing:-.01em' : 'font-size:.82rem;font-weight:600'};line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${compl}</div>
         </div>`;
       wrap.appendChild(tile);
     }

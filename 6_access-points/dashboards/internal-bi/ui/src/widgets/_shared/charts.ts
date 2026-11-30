@@ -693,17 +693,21 @@ export function stackedBar(
   el: HTMLElement,
   spec: { categories: string[]; series: { name: string; data: number[]; color: string }[] },
   theme: Theme,
+  // Many categories: a smaller row and the legend on top, where a wrapping
+  // legend cannot run into the value axis. Defaults keep the original layout.
+  opts: { rowHeight?: number; barWidth?: number; legendTop?: boolean } = {},
 ): () => void {
-  const host = document.createElement('div'); host.style.width = '100%'; host.style.height = `${Math.max(340, spec.categories.length * 40 + 90)}px`; el.appendChild(host);
+  const rowH = opts.rowHeight ?? 40, top = opts.legendTop ? 44 : 12;
+  const host = document.createElement('div'); host.style.width = '100%'; host.style.height = `${Math.max(340, spec.categories.length * rowH + 90)}px`; el.appendChild(host);
   const chart = echarts.init(host);
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
-    legend: { bottom: 2, left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
-    grid: { left: 110, right: 28, top: 12, bottom: 40 },
+    legend: { ...(opts.legendTop ? { top: 0 } : { bottom: 2 }), left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
+    grid: { left: 110, right: 28, top, bottom: opts.legendTop ? 24 : 40 },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     xAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     yAxis: { type: 'category', data: spec.categories, axisLabel: { fontSize: 10.5, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
-    series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: 20 })),
+    series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: opts.barWidth ?? 20 })),
   });
   return bindResize(chart);
 }

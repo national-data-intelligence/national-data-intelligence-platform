@@ -119,7 +119,10 @@ const def: WidgetDef = {
       e.preventDefault();
       ctx.host.openPage('resource', { geography: a.dataset.region || 'all', commodity: a.dataset.commodity || 'all' });
     });
-    return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });
+    // Columns the feed never fills (woreda, rapid response team, readiness today) are
+    // left out rather than shown as a column of dashes; they return when data arrives.
+    const filled = columns.filter(c => shaped.some((r: Record<string, unknown>) => r[c.id] != null && r[c.id] !== ''));
+    return paginatedTable(mount, shaped, filled, ctx.theme, { search: true, sort: true });
   },
 };
 export default def;
