@@ -892,7 +892,7 @@ FETCHERS: dict[str, Fetcher] = {
             f"CAST(nat.measured AS bigint) AS commodities_total, CAST(rp.total AS bigint) AS total_region_pairs, "
             f"(SELECT m FROM mx) AS data_month, "
             f"oos.pairs_out, oos.commodities_out, oos.as_of AS out_as_of, oos.out_where, "
-            f"imp.window_start AS missed_window_start "
+            f"imp.window_start AS missed_window_start, imp.window_end AS missed_window_end "
             f"FROM nat CROSS JOIN rp CROSS JOIN oos CROSS JOIN imp")),
     # rm-statboard: commodity-status metric strip (kind,label,value,unit,target,
     # delta_text,delta_good,spark). target/delta/spark honest-null (no targets/prior).
@@ -921,17 +921,18 @@ FETCHERS: dict[str, Fetcher] = {
     # stock left (pairs already at zero are the hero's out-of-stock count, not a
     # projection). The 12 rows are a display cap; n_pairs is the true number of
     # pairs with stock so the chart never reads the cap as a count. horizon_days
-    # is the model horizon used by M4. period HIDDEN (owner rule): the mart is
-    # a single-as_of forward-looking snapshot — a history window can't change
-    # "current forecast", so binding as_of made every window identical (harness
-    # lie). The widget hides honestly when period is narrowed.
+    # is the model horizon used by M4. A region filter keeps the hubs serving
+    # that region (_sql_forecast_hubs_in_scope). period HIDDEN (owner rule): the
+    # mart is a single-as_of forward-looking snapshot: a history window can't
+    # change "current forecast", so binding as_of made every window identical
+    # (harness lie). The widget hides honestly when period is narrowed.
     "rm-forecast": Fetcher(
         schema="bi_supply", table="mart_supply_stockout_forecast",
-        subject="PRD", data_class="DC.STK", geo_col=None,
+        subject="PRD", data_class="DC.STK", geo_col="region_id",
         commodity_col="commodity_name",
         sql=lambda t, w: (
             f"SELECT h.*, 0 AS floor_days, {_RM_HORIZON_DAYS} AS horizon_days "
-            f"FROM ({_sql_forecast_hub_rows(t, w)}) h "
+            f"FROM ({_sql_forecast_hub_rows(_sql_forecast_hubs_in_scope(t, w), '')}) h "
             f"ORDER BY h.days_left, h.commodity, h.hub LIMIT 12")),
     # rm-wastage (friend contract: commodity, wastage_score, use_band). Score =
     # % of received units wasted; band from the score.
@@ -1112,14 +1113,12 @@ _RM_FORECAST_T = 'marts.bi_supply."mart_supply_stockout_forecast"'
 _SV_COVERAGE_T = 'marts.bi_hmis."mart_hmis_indicator_coverage"'
 _RM_IMPACT_T = 'marts.bi_supply."mart_stockout_service_impact"'
 _RM_HUB_NAME_T = "marts.nhdw_vault_business.v_sat_hcmis_environment_current"
+_RM_CATCHMENT_T = "marts.bi_public.epss_hub_catchment"
 # Scope a sibling mart to the commodities of the calling fetcher's CTE b.
 _RM_IN_B = " WHERE commodity_name IN (SELECT DISTINCT commodity_name FROM b)"
 # The stockout_forecast model horizon (bundle/seed-pack/app/ml/stockout_forecast/
 # params.yaml horizon_days); "projected out" means within this many days.
 _RM_HORIZON_DAYS = 30
-# First month of the stockout-impact window: the mart keeps episodes starting
-# from CURRENT_DATE - 12 months (same rule, evaluated at query time).
-_RM_IMPACT_WINDOW_START = "date_format(current_date - INTERVAL '12' MONTH, '%Y-%m')"
 
 
 def _sql_out_of_stock_now(t: str, w: str) -> str:
@@ -1150,6 +1149,20 @@ def _sql_projected_out_30d(t: str, w: str) -> str:
         f"FROM (SELECT * FROM {t}{w}) f")
 
 
+def _sql_forecast_hubs_in_scope(t: str, w: str) -> str:
+    """The forecast mart (hub grain) narrowed to the hubs serving the regions
+    in `w`, as a parenthesised relation for the helpers above. The mart has no
+    region: a hub serves one or more regions (epss_hub_catchment), so the scope
+    is applied to hub x region keys and folded back to one row per hub x
+    commodity. A hub serving several regions in scope is counted once, and with
+    no region filter every hub is kept (LEFT JOIN)."""
+    return (
+        f"(SELECT f.* FROM {t} f JOIN (SELECT DISTINCT hub_id, commodity_name FROM "
+        f"(SELECT x.hub_id, x.commodity_name, c.region_id FROM {t} x "
+        f"LEFT JOIN {_RM_CATCHMENT_T} c ON c.hub_id = x.hub_id) s{w}) k "
+        f"ON k.hub_id = f.hub_id AND k.commodity_name = f.commodity_name)")
+
+
 def _sql_forecast_hub_rows(t: str, w: str) -> str:
     """Hub-labelled forecast rows with stock left and a projection (amc > 0),
     soonest first; n_pairs counts every such row before any cap."""
@@ -1164,9 +1177,11 @@ def _sql_forecast_hub_rows(t: str, w: str) -> str:
 
 def _sql_services_missed_window(t: str, w: str) -> str:
     """Estimated services missed during stockouts over the impact mart's window
-    (NULL when no row carries an estimate) and the window's first month."""
+    (NULL when no row carries an estimate) and the window's first and last
+    month, as the mart computed them (12 months to the latest stock month)."""
     return (
-        f"SELECT sum(est_missed_services) AS est_missed, {_RM_IMPACT_WINDOW_START} AS window_start "
+        f"SELECT sum(est_missed_services) AS est_missed, "
+        f"max(window_start_month) AS window_start, max(window_end_month) AS window_end "
         f"FROM {t}{w}")
 
 
@@ -1182,17 +1197,18 @@ def _sql_region_share_under_3m() -> str:
 
 # rm-stockout-risk-kpi: M4 headline for the Upcoming supply risks strip, plus
 # the soonest hub x commodity pair. The widget adds the national ML model's
-# count beside it under the same 30-day horizon. Snapshot (single as_of), so
-# no period column, like rm-forecast.
+# count beside it under the same 30-day horizon. A region filter keeps the
+# hubs serving that region, like rm-forecast. Snapshot (single as_of), so no
+# period column.
 FETCHERS["rm-stockout-risk-kpi"] = Fetcher(
     schema="bi_supply", table="mart_supply_stockout_forecast",
-    subject="PRD", data_class="DC.STK", geo_col=None,
+    subject="PRD", data_class="DC.STK", geo_col="region_id",
     commodity_col="commodity_name",
     sql=lambda t, w: (
         f"SELECT p.*, s.commodity AS soonest_commodity, s.hub AS soonest_hub, "
         f"s.days_left AS soonest_days, {_RM_HORIZON_DAYS} AS horizon_days "
-        f"FROM ({_sql_projected_out_30d(t, w)}) p "
-        f"LEFT JOIN (SELECT * FROM ({_sql_forecast_hub_rows(t, w)}) h "
+        f"FROM ({_sql_projected_out_30d(_sql_forecast_hubs_in_scope(t, w), '')}) p "
+        f"LEFT JOIN (SELECT * FROM ({_sql_forecast_hub_rows(_sql_forecast_hubs_in_scope(t, w), '')}) h "
         f"ORDER BY h.days_left, h.commodity, h.hub LIMIT 1) s ON true"))
 
 
@@ -1235,15 +1251,12 @@ FETCHERS["rm-events"] = Fetcher(
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
     commodity_col="commodity_name",
     period_col="episode_start_month", period_kind="month",   # episodes STARTING in window
-    # disruption = how long the hub was empty: 3+ months Critical, 2 High,
-    # 1 Moderate (the mart's critical/watch/alert names run the wrong way next
-    # to their colours). n_status counts every episode of that status before
-    # the row cap, so the active / resolved counts stay true.
+    # disruption = the mart's severity, named by how long the hub was empty:
+    # 3+ months Critical, 2 High, 1 Moderate. n_status counts every episode of
+    # that status before the row cap, so the active / resolved counts stay true.
     sql=lambda t, w: (
         f"SELECT region_id, commodity_name, hub_name, episode_start_month, "
-        f"months_out, days_out, "
-        f"CASE WHEN months_out >= 3 THEN 'Critical' WHEN months_out = 2 THEN 'High' "
-        f"WHEN months_out = 1 THEN 'Moderate' END AS disruption, "
+        f"months_out, days_out, severity AS disruption, "
         f"status, CAST(count(*) OVER (PARTITION BY status) AS bigint) AS n_status "
         f"FROM {t}{w} ORDER BY status = 'active' DESC, episode_start_month DESC, region_id, commodity_name, episode_id LIMIT 500"))
 
@@ -1683,21 +1696,23 @@ FETCHERS["rm-act-week"] = Fetcher(
         f"o.region_id, o.disease_code, o.commodity_name"))
 
 # rm-stockout-impact: stockout burden in SERVICES (mart_stockout_service_impact:
-# days_out x the enabled indicator's monthly regional volume / 30; the
-# commodity-to-service linkage rides commodity_reference.enables_indicator).
-# estimated_missed_services is a DERIVED ESTIMATE or NULL (no linkage), never
-# guessed; trend stays NULL (no prior window). No facility column: supply has
-# no facility grain. The mart counts episodes starting from CURRENT_DATE - 12
-# months at build time; window_start states that month so the days column is
-# labelled with it. No row cap: the hero card sums the same rows.
+# hub days out x the hub's share of the region's supply x the enabled
+# indicator's monthly regional volume / 30; the commodity-to-service linkage
+# rides commodity_reference.enables_indicator). estimated_missed_services is a
+# DERIVED ESTIMATE or NULL (no linkage), never guessed; trend stays NULL (no
+# prior window). No facility column: supply has no facility grain. The window
+# is the mart's: 12 months to the latest stock month (window_start,
+# window_end). No row cap: the hero card sums the same rows.
 FETCHERS["rm-stockout-impact"] = Fetcher(
     schema="bi_supply", table="mart_stockout_service_impact",
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
     sql=lambda t, w: (
         f"SELECT commodity_name AS commodity, region_id AS region, CAST(days_out_12m AS bigint) AS days_out_ytd, "
+        f"weighted_days_out_12m, hubs_out, "
         f"CAST(est_missed_services AS bigint) AS estimated_missed_services, "
         f"CAST(monthly_service_volume AS bigint) AS monthly_service_volume, enables_indicator, "
-        f"service_disruption_pct, CAST(NULL AS varchar) AS trend, {_RM_IMPACT_WINDOW_START} AS window_start "
+        f"service_disruption_pct, CAST(NULL AS varchar) AS trend, "
+        f"window_start_month AS window_start, window_end_month AS window_end "
         f"FROM {t}{w} ORDER BY est_missed_services DESC NULLS LAST, days_out_ytd DESC, commodity, region"))
 # ov-disease-outbreaks: overview mini-list (friend contract disease_label,
 # region_id, cases_total, status) — its own fetcher now that dz-outbreaks-table

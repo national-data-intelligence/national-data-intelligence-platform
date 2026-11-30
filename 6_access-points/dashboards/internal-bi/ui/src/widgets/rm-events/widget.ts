@@ -1,7 +1,7 @@
 /** Stockout episodes, active and resolved, from bi_supply.mart_supply_stockout_events
  *  (region x commodity x hub episodes). Active and resolved episodes are shown
  *  apart (View control, counts from the gateway's n_status). Disruption by
- *  duration comes from the gateway: 3+ months Critical, 2 High, 1 Moderate.
+ *  duration is the mart's severity: 3+ months Critical, 2 High, 1 Moderate.
  *  Honestly empty when stock is healthy. */
 import type { WidgetDef } from '../../runtime/types';
 import { paginatedTable } from '../_shared/charts';

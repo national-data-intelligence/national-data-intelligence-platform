@@ -115,8 +115,9 @@ models:
       HUB × commodity, gaps-and-islands over monthly SOH) × affected region
       (exploded through epss_hub_catchment — a region-scoped user sees the
       hub outages that threaten their supply; hub_id/hub_name carry the
-      physical location). Backs rm-events. May be sparse when stock is
-      healthy (honest empty).
+      physical location). severity = disruption by duration: Critical (3+
+      months out), High (2), Moderate (1). Backs rm-events. May be sparse
+      when stock is healthy (honest empty).
     columns:
       - name: episode_id
         tests: [not_null, unique]
@@ -126,6 +127,11 @@ models:
         tests: [not_null]
       - name: commodity_name
         tests: [not_null]
+      - name: severity
+        tests:
+          - not_null
+          - accepted_values:
+              values: [Critical, High, Moderate]
   - name: mart_supply_outbreak_response
     description: |
       "Act this week" — outbreak pressure (IDSR 4-week signal + trend) ×
@@ -182,20 +188,34 @@ models:
 
   - name: mart_stockout_service_impact
     description: |
-      Stockout cost in services per (region × commodity): days_out (12-month
-      window) × the enabled indicator's avg monthly regional volume / 30.
-      est_missed_services is DERIVED or NULL (no enables linkage), never
-      guessed — consumers must label it an estimate. Backs rm-stockout-impact.
+      Stockout cost in services per (region × commodity) over the 12 months
+      ending at the latest stock month (window_start_month to
+      window_end_month): hub days out in the window, weighted by the share of
+      the region's supply the hub carries (catchment weight × hub AMC, the
+      mart_supply_region_stock allocation), × the enabled indicator's avg
+      monthly regional volume / 30. est_missed_services is DERIVED or NULL
+      (no enables linkage), never guessed; consumers must label it an
+      estimate. Backs rm-stockout-impact and the rm-hero missed-services card.
     columns:
       - name: region_id
         tests: [not_null]
       - name: commodity_name
         tests: [not_null]
       - name: days_out_12m
+        description: "Unweighted hub days out inside the window (months x 30)."
         tests:
           - not_null
           - dbt_utils.expression_is_true:
               expression: "> 0"
+      - name: weighted_days_out_12m
+        description: "Hub days out x the hub's share of the region's supply. NULL when a share is missing."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND weighted_days_out_12m <= days_out_12m OR weighted_days_out_12m IS NULL"
+      - name: window_start_month
+        tests: [not_null]
+      - name: window_end_month
+        tests: [not_null]
       - name: est_missed_services
         tests:
           - dbt_utils.expression_is_true:
@@ -240,14 +260,20 @@ models:
 
   - name: mart_supply_stockout_forecast
     description: |
-      Per (facility-env × commodity) days-to-stockout projection using
-      AMC-12. Status: stockout (≤0d), risk (1-14d), watch (15-30d), ok (>30d).
+      Per (EPSS hub × commodity) days-to-stockout projection at the hub's
+      latest stock date: soh and AMC-12 summed across the supply modes (each
+      mode is its own stock account). Status: stockout (soh 0), risk (under
+      1 month of AMC), watch (under 2 months), ok.
     columns:
       - name: commodity_name
         tests: [not_null]
       - name: hk_hcmis_environment
-        description: "Hash key for the facility's stocking environment (cold-chain / dry)."
+        description: "Hash key of the HCMIS environment, one per EPSS hub."
         tests: [not_null]
+      - name: hub_id
+        description: "EPSS hub code (environment_code), the epss_hub_catchment join key."
+        tests: [not_null]
+      - name: hub_name
       - name: as_of
         description: "Snapshot date for the projection's starting SOH."
         tests: [not_null]
