@@ -1056,9 +1056,12 @@ FETCHERS["ov-trust-completeness"] = Fetcher(
         f"wk AS (SELECT iso_week, round(100.0 * count(DISTINCT woreda_uid) / max(tot.n)) AS pct "
         f"FROM b CROSS JOIN tot GROUP BY iso_week ORDER BY iso_week DESC LIMIT 6), "
         f"latest AS (SELECT pct FROM wk ORDER BY iso_week DESC LIMIT 1), "
-        f"prior AS (SELECT pct FROM wk ORDER BY iso_week DESC OFFSET 1 LIMIT 1) "
+        f"prior AS (SELECT pct FROM wk ORDER BY iso_week DESC OFFSET 1 LIMIT 1), "
+        # The denominator is the woredas that have ever reported to IDSR (there is
+        # no expected-woreda list yet), so the note prints both counts.
+        f"lw AS (SELECT count(DISTINCT woreda_uid) AS n FROM b WHERE iso_week = (SELECT max(iso_week) FROM b)) "
         f"SELECT (SELECT pct FROM latest) AS value, '%' AS suffix, "
-        f"'Woredas reporting · latest week' AS note, "
+        f"CAST((SELECT n FROM lw) AS varchar) || ' of ' || CAST((SELECT n FROM tot) AS varchar) || ' woredas' AS note, "
         f"(CASE WHEN (SELECT pct FROM latest) >= (SELECT pct FROM prior) THEN '▲ ' ELSE '▼ ' END) "
         f"|| CAST(abs((SELECT pct FROM latest) - (SELECT pct FROM prior)) AS varchar) || ' pp vs prior week' AS delta_text, "
         f"(SELECT pct FROM latest) >= (SELECT pct FROM prior) AS delta_good, "
@@ -1133,29 +1136,33 @@ FETCHERS["ov-benchmarks"] = Fetcher(
         f"UNION ALL SELECT 4, 'map', CAST((SELECT woredas FROM fs) AS varchar), 'Woredas covered', 'Districts with a facility' "
         f") x ORDER BY ord"))
 
-# ov-trust-mapping: facility-registry coverage (% facilities placed in the DHIS2 org
-# hierarchy). GPS lat/long is unpopulated in the demo feed, so registry path is the
-# honest mapping signal. geography HIDDEN (owner rule): dhis2_path coverage is
-# 100.0% in EVERY region (probed live), so a region narrow can never change the
-# value — the SQL filtered correctly but the payload was byte-identical (harness
-# lie). supports.geography=false → hides under a region filter instead.
+# ov-trust-mapping: registry linkage, the share of MFR facilities that have a
+# DHIS2 org unit. The old value (facilities with a dhis2_path) was 100% by
+# construction, because mart_facility_capacity is built from the DHIS2 facility
+# list. No mart carries the MFR facility list yet, so the value is NULL and the
+# card says it is not measured. geography HIDDEN: nothing to scope.
 FETCHERS["ov-trust-mapping"] = Fetcher(
     schema="bi_facility", table="mart_facility_capacity",
     subject="PRG", data_class="DC.PRF",
     sql=lambda t, w: (
-        f"WITH f AS (SELECT * FROM {t}{w}) "
-        f"SELECT round(100.0 * count(*) FILTER (WHERE dhis2_path IS NOT NULL) / greatest(count(*), 1), 1) AS value, "
-        f"'%' AS suffix, 'Facilities in the registry' AS note, CAST(NULL AS varchar) AS delta_text, "
-        f"true AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
+        "SELECT CAST(NULL AS double) AS value, '%' AS suffix, 'Not measured yet' AS note, "
+        "CAST(NULL AS varchar) AS delta_text, true AS delta_good, CAST(NULL AS varchar) AS spark"))
 
-# ov-trust-silent: active-but-silent facilities (registered but not reporting).
+# ov-trust-silent: facilities with no HCMIS stock event within 60 days of the
+# newest HCMIS stock date (reporting_status = 'silent'). A facility with no HCMIS
+# record at all is also 'silent', so the note says how many of them that is.
+# This is supply data; it does not test IDSR or DHIS2 reporting.
 FETCHERS["ov-trust-silent"] = Fetcher(
     schema="bi_facility", table="mart_facility_capacity",
     subject="PRG", data_class="DC.PRF", geo_col="region_id",
     sql=lambda t, w: (
         f"WITH f AS (SELECT * FROM {t}{w}) "
         f"SELECT CAST(count(*) FILTER (WHERE reporting_status = 'silent') AS varchar) AS value, "
-        f"'' AS suffix, 'Active but not reporting' AS note, CAST(NULL AS varchar) AS delta_text, "
+        f"'' AS suffix, "
+        f"CAST(count(*) FILTER (WHERE reporting_status = 'silent') AS varchar) || ' of ' "
+        f"|| CAST(count(*) AS varchar) || ' facilities; ' "
+        f"|| CAST(count(*) FILTER (WHERE reporting_status = 'silent' AND last_reporting_date IS NULL) AS varchar) "
+        f"|| ' with no HCMIS record' AS note, CAST(NULL AS varchar) AS delta_text, "
         f"false AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
 
 # ov-reliability-table: per-region service-reliability composite. coverage_pct +
