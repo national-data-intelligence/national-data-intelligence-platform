@@ -212,12 +212,16 @@ apiVersion: batch/v1
 kind: Job
 metadata: { name: dbt-marts, namespace: nhdw, labels: { app: dbt-marts, tier: pipeline } }
 spec:
-  backoffLimit: 1
-  ttlSecondsAfterFinished: 600
+  # No in-place retry, and the failed pod is kept: with OnFailure + backoffLimit 1
+  # the retry was killed a second after it started, after dbt had already dropped
+  # dependent views, and the pod (with the only copy of the dbt log) was deleted.
+  # A failed run now stays readable for an hour (kubectl logs job/dbt-marts).
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
   template:
     metadata: { labels: { app: dbt-marts, tier: pipeline } }
     spec:
-      restartPolicy: OnFailure
+      restartPolicy: Never
       containers:
         - name: dbt
           image: nhdw-registry:5500/nhdw/marts-dbt:1.0.0
