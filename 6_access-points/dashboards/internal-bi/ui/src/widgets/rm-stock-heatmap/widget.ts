@@ -3,6 +3,7 @@
 import type { WidgetDef } from '../../runtime/types';
 import { heatmap, STOCK_RAMP } from '../_shared/charts';
 import { regionName } from '../_shared/reference';
+import { numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'rm-stock-heatmap',
@@ -11,8 +12,9 @@ const def: WidgetDef = {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No regional stock data for the current scope.'); return; }
     const regions = [...new Set(rows.map(r => String(r.region_id)))].sort();
-    const byCommodity: Record<string, Record<string, number>> = {};
-    for (const r of rows) (byCommodity[String(r.commodity_name)] ||= {})[String(r.region_id)] = Number(r.mos ?? 0);
+    // A missing months-of-stock value stays an empty cell, never 0 months.
+    const byCommodity: Record<string, Record<string, number | null>> = {};
+    for (const r of rows) (byCommodity[String(r.commodity_name)] ||= {})[String(r.region_id)] = numOrNull(r.mos);
     // No display cap: the X6 heatmap scrolls + paginates, so every commodity is reachable.
     const commodities = Object.keys(byCommodity).sort();
     const heatRows = commodities.map(c => ({ name: c, probs: regions.map(reg => (byCommodity[c][reg] ?? null)) }));

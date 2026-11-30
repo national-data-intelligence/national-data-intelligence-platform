@@ -16,10 +16,15 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { iconCard } from '../_shared/charts';
 import { moneyM } from '../_shared/reference';
+import { naHtml, numOrNull } from '../_shared/format';
 
-const fmt = (v: number, unit: string) =>
-  unit === 'percent' ? `${v}%` : unit === 'etb-m' ? moneyM(v)
-  : unit === 'months' ? `${v} mo` : Number(v).toLocaleString();
+// A NULL value renders as NA, never as 0.
+const fmt = (raw: unknown, unit: string) => {
+  const v = numOrNull(raw);
+  if (v == null) return naHtml();
+  return unit === 'percent' ? `${v}%` : unit === 'etb-m' ? moneyM(v)
+    : unit === 'months' ? `${v} mo` : v.toLocaleString();
+};
 
 const def: WidgetDef = {
   id: 'rm-statboard',
@@ -34,14 +39,12 @@ const def: WidgetDef = {
     const stats = rows.filter(r => r.kind !== 'integrity');
     const integ = rows.filter(r => r.kind === 'integrity');
 
-    const ICON: [RegExp, string, string][] = [
-      [/availab/i, 'i-check-circle', t.navy['600']], [/month/i, 'i-calendar', t.navy['600']],
-      [/stock(ed)? ?out/i, 'i-x-circle', t.navy['600']], [/wastage/i, 'i-pill', t.navy['600']],
-    ];
-    const card = (r: any) => {
-      const hit = ICON.find(([re]) => re.test(String(r.label ?? '')));
-      return iconCard(t, { label: String(r.label ?? ''), value: fmt(Number(r.value ?? 0), String(r.unit ?? '')), icon: hit?.[1] ?? 'i-chart-bar', color: hit?.[2] });
+    // Icons keyed by the fetcher's kind, so a label rename keeps its icon.
+    const ICON: Record<string, string> = {
+      availability: 'i-check-circle', mos: 'i-calendar', stockout: 'i-x-circle', wastage: 'i-pill',
     };
+    const card = (r: any) =>
+      iconCard(t, { label: String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] });
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
@@ -50,7 +53,7 @@ const def: WidgetDef = {
         <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[3]};margin-bottom:.5rem">Facility Integrity</div>
         <div style="display:flex;gap:1.4rem">
           ${integ.map(r => `<div>
-            <div style="font-size:1.15rem;font-weight:800;color:${t.ink[0]};font-variant-numeric:tabular-nums">${fmt(Number(r.value ?? 0), String(r.unit ?? 'count'))}</div>
+            <div style="font-size:1.15rem;font-weight:800;color:${t.ink[0]};font-variant-numeric:tabular-nums">${fmt(r.value, String(r.unit ?? 'count'))}</div>
             <div style="font-size:.72rem;color:${t.ink[3]}">${r.label}</div></div>`).join('')}
         </div>
       </div>` : ''}`;
