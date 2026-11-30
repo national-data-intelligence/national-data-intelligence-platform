@@ -1341,49 +1341,23 @@ FETCHERS["ov-trust-completeness"] = Fetcher(
         f"(SELECT pct FROM latest) >= (SELECT pct FROM prior) AS delta_good, "
         f"(SELECT array_agg(pct ORDER BY iso_week) FROM wk) AS spark"))
 
-# ov-act-first-woredas: woredas in the order the outbreak detector ranks them for
-# its latest scored week. The detector score is not a probability (its expected
-# count is a single prior year), so it is not returned: it only orders the rows
-# and sets the priority band. Evidence is the woreda's reported cases of its
-# top-scored disease in that week, read from the IDSR mart; rows with no score
-# carry no evidence (NULL). Readiness and reporting % were hard-coded NULL and are
-# left out until a model supplies them. Every woreda at or above the alarm band
-# (0.5) is listed, topped up to 8 rows, so a tie at 0.5 cannot cut one off.
-# data_through = Monday of the scored ISO week (ISO week 1 contains 4 January).
+# ov-act-first-woredas = the Overview's Priority concerns: one row per region x
+# disease from mart_priority_concern, whose header holds the band rules (rising
+# cases against the previous 4 weeks, and the response commodity with the fewest
+# months of stock). Ordered by band, then by that stock, then by cases. Every
+# concern above Monitor is listed, topped up to 8 rows. No detector score.
 FETCHERS["ov-act-first-woredas"] = Fetcher(
-    schema="bi_idsr", table="mart_idsr_disease_weekly",
+    schema="bi_supply", table="mart_priority_concern",
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
-    # period intentionally UNSUPPORTED: the list ranks by the LATEST ML run's alarm
-    # probability (as-of "act first now") — a period window can't change the current
-    # priority ranking, so it honestly HIDES on a period narrow instead of lying.
-    params_spec={"model": Param("ears", DZ_MODELS)},
-    sql=lambda t, w, p: (
-        f"WITH b AS (SELECT * FROM {t}{w}), "
-        f"names AS (SELECT woreda_uid, max(woreda_name) AS woreda, max(region_id) AS region FROM b GROUP BY 1), "
-        f"lbl AS (SELECT disease_code, max(disease_label) AS dl FROM b GROUP BY 1), "
-        f"scope AS (SELECT DISTINCT woreda_uid, disease_code FROM b), "
-        f"ml AS ({_ml_latest_run(p['model'])}), "
-        f"mlx AS (SELECT max(year * 100 + week) AS yw FROM ml), "
-        f"wk AS (SELECT format('%d-W%02d', yw / 100, yw % 100) AS iso_week, "
-        f"date_add('week', yw % 100 - 1, date_trunc('week', date(format('%d-01-04', yw / 100)))) AS week_start "
-        f"FROM mlx), "
-        f"pr AS (SELECT m.district, max(m.alarm_prob) AS score, max_by(m.disease, m.alarm_prob) AS top_dis "
-        f"FROM ml m CROSS JOIN mlx JOIN scope s ON s.woreda_uid = m.district AND s.disease_code = m.disease "
-        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1), "
-        f"cases AS (SELECT b.woreda_uid, b.disease_code, sum(b.new_cases) AS n "
-        f"FROM b JOIN wk ON b.iso_week = wk.iso_week GROUP BY 1, 2), "
-        # district tiebreak: score ties (many zeros) must not reshuffle ranks
-        f"ranked AS (SELECT row_number() OVER (ORDER BY pr.score DESC NULLS LAST, pr.district) AS rank, pr.* FROM pr) "
-        f"SELECT r.rank, n.woreda, n.region, "
-        f"CASE WHEN r.score > 0 AND c.n IS NOT NULL "
-        f"THEN COALESCE(lbl.dl, r.top_dis) || ': ' || CAST(c.n AS varchar) "
-        f"|| CASE WHEN c.n = 1 THEN ' case' ELSE ' cases' END END AS evidence, "
-        f"CASE WHEN r.score >= 0.8 THEN 'Immediate' WHEN r.score >= 0.5 THEN 'This week' ELSE 'Monitor' END AS action_priority, "
-        f"(SELECT week_start FROM wk) AS data_through "
-        f"FROM ranked r JOIN names n ON n.woreda_uid = r.district "
-        f"LEFT JOIN lbl ON lbl.disease_code = r.top_dis "
-        f"LEFT JOIN cases c ON c.woreda_uid = r.district AND c.disease_code = r.top_dis "
-        f"WHERE r.rank <= 8 OR r.score >= 0.5 ORDER BY r.rank"))
+    sql=lambda t, w: (
+        f"WITH r AS (SELECT c.*, row_number() OVER (ORDER BY c.priority_order, c.worst_mos NULLS LAST, "
+        f"c.cases_4w DESC, c.region_id, c.disease_code) AS rank FROM {t}{w} c) "
+        f"SELECT CAST(rank AS integer) AS rank, priority_band, region_id, disease_code, disease_label, programme_id, "
+        f"hotspot_woreda_name, CAST(hotspot_cases_4w AS bigint) AS hotspot_cases_4w, "
+        f"CAST(cases_4w AS bigint) AS cases_4w, CAST(cases_prior_4w AS bigint) AS cases_prior_4w, "
+        f"CAST(deaths_4w AS bigint) AS deaths_4w, worst_commodity_name, CAST(worst_mos AS double) AS worst_mos, "
+        f"worst_supply_status, priority_reason, as_of_week, stock_month "
+        f"FROM r WHERE priority_band <> 'Monitor' OR rank <= 8 ORDER BY rank"))
 
 # ov-benchmarks: 4 headline stat cards (icon, value, label, note) from the facility
 # registry + workforce marts — facilities, population, regions, reporting rate.
@@ -1695,10 +1669,18 @@ FETCHERS["sv-data-trust-table"] = Fetcher(
 FETCHERS["rm-act-week"] = Fetcher(
     schema="bi_supply", table="mart_supply_outbreak_response",
     subject="PRD", data_class="DC.STK", geo_col="region_id", prog_col="programme_id",
+    # Urgency order: the concern's priority band (mart_priority_concern rules),
+    # then the commodity's months of stock, then cases. The band and the reason
+    # come from the concern model so this table and the Overview agree.
     sql=lambda t, w: (
-        f"SELECT region_id, disease_code, disease_label, CAST(cases_4w AS bigint) AS cases_4w, "
-        f"trend_ratio, commodity_name, commodity_role, mos, supply_status, act_score "
-        f"FROM {t}{w} ORDER BY act_score DESC, region_id, disease_code, commodity_name LIMIT 24"))
+        f"SELECT o.region_id, o.disease_code, o.disease_label, CAST(o.cases_4w AS bigint) AS cases_4w, "
+        f"o.commodity_name, o.commodity_role, o.mos, o.supply_status, "
+        f"c.priority_band, c.priority_order, c.priority_reason "
+        f"FROM (SELECT * FROM {t}{w}) o "
+        f"LEFT JOIN bi_supply.mart_priority_concern c "
+        f"ON c.region_id = o.region_id AND c.disease_code = o.disease_code "
+        f"ORDER BY c.priority_order NULLS LAST, o.mos NULLS LAST, o.cases_4w DESC, "
+        f"o.region_id, o.disease_code, o.commodity_name"))
 
 # rm-stockout-impact: stockout burden in SERVICES (mart_stockout_service_impact:
 # days_out x the enabled indicator's monthly regional volume / 30; the

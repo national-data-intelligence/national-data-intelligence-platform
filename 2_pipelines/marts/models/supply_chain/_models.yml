@@ -154,6 +154,32 @@ models:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [region_id, disease_code, commodity_id]
 
+  - name: mart_priority_concern
+    description: |
+      One row per region x disease: recent cases against the previous 4
+      weeks, the mapped response commodity with the fewest months of stock,
+      the woreda with the most recent cases, and a priority band from the
+      rules written in the model header (Immediate, This week, Monitor) with a
+      generated reason. Backs the Overview's Priority concerns and the
+      priority reason on rm-act-week.
+    columns:
+      - name: region_id
+        tests: [not_null]
+      - name: disease_code
+        tests: [not_null]
+      - name: cases_4w
+        tests: [not_null]
+      - name: priority_band
+        tests:
+          - not_null
+          - accepted_values:
+              values: [Immediate, This week, Monitor]
+      - name: priority_reason
+        tests: [not_null]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [region_id, disease_code]
+
   - name: mart_stockout_service_impact
     description: |
       Stockout cost in services per (region × commodity): days_out (12-month
