@@ -1,5 +1,5 @@
 id: dz-outbreaks-table
-title: Active
+title: Detected outbreak episodes
 kind: table
 requires:
   subject: PRG

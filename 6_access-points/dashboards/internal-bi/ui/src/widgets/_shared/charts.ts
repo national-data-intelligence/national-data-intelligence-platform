@@ -8,6 +8,7 @@
 import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
+import { naHtml } from './format';
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -239,10 +240,10 @@ export function paginatedTable(
     // Optional conditional styling → merged into the <td>'s style attribute.
     const extra = col.cellClass ? col.cellClass(v, r, index) : '';
     const sa = extra ? ` style="${extra}"` : '';
-    if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : '-'}</td>`;
+    if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : naHtml()}</td>`;
     if (col.format === 'pill') {
       const tok = col.tone?.[String(v)] ?? pillClass(v);
-      return `<td${sa}><span class="pill ${tok}">${v != null ? v : '-'}</span></td>`;
+      return v != null ? `<td${sa}><span class="pill ${tok}">${v}</span></td>` : `<td${sa}>${naHtml()}</td>`;
     }
     if (col.format === 'link') {
       const raw = col.href ? r[col.href] : v;
@@ -252,7 +253,7 @@ export function paginatedTable(
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
         : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
     }
-    return `<td${sa}>${v != null ? v : '-'}</td>`;
+    return `<td${sa}>${v != null && v !== '' ? v : naHtml()}</td>`;
   };
   const draw = () => {
     let view = rows.slice();
@@ -692,17 +693,21 @@ export function stackedBar(
   el: HTMLElement,
   spec: { categories: string[]; series: { name: string; data: number[]; color: string }[] },
   theme: Theme,
+  // Many categories: a smaller row and the legend on top, where a wrapping
+  // legend cannot run into the value axis. Defaults keep the original layout.
+  opts: { rowHeight?: number; barWidth?: number; legendTop?: boolean } = {},
 ): () => void {
-  const host = document.createElement('div'); host.style.width = '100%'; host.style.height = `${Math.max(340, spec.categories.length * 40 + 90)}px`; el.appendChild(host);
+  const rowH = opts.rowHeight ?? 40, top = opts.legendTop ? 44 : 12;
+  const host = document.createElement('div'); host.style.width = '100%'; host.style.height = `${Math.max(340, spec.categories.length * rowH + 90)}px`; el.appendChild(host);
   const chart = echarts.init(host);
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
-    legend: { bottom: 2, left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
-    grid: { left: 110, right: 28, top: 12, bottom: 40 },
+    legend: { ...(opts.legendTop ? { top: 0 } : { bottom: 2 }), left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
+    grid: { left: 110, right: 28, top, bottom: opts.legendTop ? 24 : 40 },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     xAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     yAxis: { type: 'category', data: spec.categories, axisLabel: { fontSize: 10.5, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
-    series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: 20 })),
+    series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: opts.barWidth ?? 20 })),
   });
   return bindResize(chart);
 }
@@ -776,12 +781,12 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
   for (let i = 0; i < s.alarm.length; i++) { if (s.alarm[i] && s0 < 0) s0 = i; else if (!s.alarm[i] && s0 >= 0) { intervals.push([s0, i - 1]); s0 = -1; } }
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);
   const markAreaData = intervals.map(([a, b]) => [{ xAxis: w[a] }, { xAxis: w[b] }]);
-  const legendNames = ['Observed', 'Expected', 'Alarm threshold'];
-  if (opts.showCI) legendNames.push('95% CI');
+  const legendNames = ['Observed', 'Expected', 'Alarm threshold, mean + 3 SD'];
+  if (opts.showCI) legendNames.push('Expected range, mean ± 1.96 SD');
   if (opts.showAlarms) legendNames.push('Alarm-flagged week');
   const ci = opts.showCI ? [
     { name: 'CI lo', type: 'line', symbol: 'none', data: bandLo, lineStyle: { opacity: 0 }, stack: 'ci', tooltip: { show: false } },
-    { name: '95% CI', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
+    { name: 'Expected range, mean ± 1.96 SD', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
   ] : [];
   const al = opts.showAlarms ? [{ name: 'Alarm-flagged week', type: 'scatter', data: alarmPoints, symbolSize: 8, itemStyle: { color: '#9F1239', borderColor: theme.paper, borderWidth: 1 }, z: 12 }] : [];
   chart.setOption({
@@ -793,7 +798,7 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
     yAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     series: [
       ...ci,
-      { name: 'Alarm threshold', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
+      { name: 'Alarm threshold, mean + 3 SD', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
       { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.navy['600'], width: 1.5, type: 'dashed' }, itemStyle: { color: theme.navy['600'] } },
       { name: 'Observed', type: 'line', symbol: 'none', smooth: true, data: s.observed, lineStyle: { color: '#1E293B', width: 2.2 }, itemStyle: { color: '#1E293B' }, z: 6, markArea: markAreaData.length ? { silent: true, itemStyle: { color: 'rgba(159,18,57,0.06)' }, data: markAreaData } : undefined },
       ...al,

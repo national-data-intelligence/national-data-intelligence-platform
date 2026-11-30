@@ -1,5 +1,5 @@
 /**
- * Burden & Readiness Map (Disease §2) — redesigned reference layout (DS-D3).
+ * Incidence and response stock by region (Disease, Risks and context): reference layout (DS-D3).
  * answers.md Q3-dz-region-map · insight-notes: KEEP AND EXTEND — a burden-only map is something
  * DHIS2/IDSR already draw; the warehouse edge is overlaying RESPONSE CAPACITY. Toggle Burden /
  * Readiness / Reliability so "hot and unready" areas pop. Guardrail: keep burden & readiness
@@ -8,10 +8,11 @@
  * Source: bi_idsr.mart_idsr_disease_weekly + Supply (readiness) + DQ (reliability) + MFR.
  *
  * LAYOUT:
- *   · header      — subtitle + Burden/Readiness/Reliability segmented toggle (top-right)
- *   · LEFT        — choropleth map (+/- zoom) with a VERTICAL burden legend overlaid on the
- *                   water/land backdrop, just left of the Ethiopia shape (Low↓ → High↑)
- *   · RIGHT side  — "Selected region" card (name + level badge, P(alarm)·Cases 7d·CFR, weekly
+ *   · header      - measure and period subtitle + Incidence/Response stock/Reliability toggle
+ *   · LEFT        - choropleth map (+/- zoom) with a VERTICAL metric legend in its own
+ *                   narrow column beside the map (never laid over the country shape)
+ *   · RIGHT side  - "Selected region" card (name + level badge, incidence, cases and CFR in
+ *                   the latest week, weekly
  *                   sparkline) · ranked bars (Top-5 regions, OR woreda burden hotspots in a
  *                   single-region scope). The panel is the WIDER column (map narrowed).
  *   · BOTTOM      — highest · median · data freshness (region-appropriate in single-region scope)
@@ -24,24 +25,27 @@
  * unchanged: Top-5 regions + national median.
  *
  * DATA CONTRACT (dz-region-map fetcher) — one row per region (all REAL marts):
- *   region:str(id) · burden_incidence_100k:num(12wk cases/100k, workforce pop) ·
- *   readiness_pct:int(supply tracer ≥1mo stock) · reliability_pct:int(DQ completeness) ·
- *   p_alarm:num(region peak forecast alarm) · cases_7d:int(latest week) ·
- *   cfr_pct:num(deaths/cases) · data_through:date(latest week)
+ *   region:str(id) · burden_incidence_100k:num(last-4-week cases/100k over the population of
+ *   the region's IDSR woredas) · readiness_pct:num(share of commodities with >= 1 month of
+ *   stock, latest stock month) · reliability_pct:num(DQ completeness) ·
+ *   p_alarm:num(model score, not shown in Phase 1) · cases_7d:int(latest IDSR week) ·
+ *   cfr_pct:num(deaths/cases, latest week) · data_through:date(latest IDSR week) ·
+ *   stock_month:str(YYYY-MM)
  * ?spark=1  → the scoped region's weekly {week, cases} series (sidebar sparkline).
  * ?woreda=1 → one row per WOREDA in the scoped region (region=woreda_uid, woreda_name,
- *             burden_incidence_100k, cases_7d, cfr_pct, p_alarm) — the single-region pivot.
+ *             burden_incidence_100k, cases_7d, cfr_pct) - the single-region pivot.
  * reactsTo: geography · programme.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { choropleth, sparklineSvg } from '../_shared/charts';
 import { loadRegionContextGeo } from '../_shared/geo';
 import { regionName } from '../_shared/reference';
+import { NA, numOrNull, fmtCount, fmtNum } from '../_shared/format';
 
 type Metric = 'burden' | 'readiness' | 'reliability';
 const META: Record<Metric, { col: string; label: string; icon: string; higherWorse: boolean; fmt: (v: number) => string; bands: string[] }> = {
-  burden:      { col: 'burden_incidence_100k', label: 'Burden',      icon: 'i-chart-bar',    higherWorse: true,  fmt: v => `${Math.round(v)}`,      bands: ['Low', 'Moderate', 'Elevated', 'High', 'Very high'] },
-  readiness:   { col: 'readiness_pct',         label: 'Readiness',   icon: 'i-shield-check', higherWorse: false, fmt: v => `${Math.round(v)}%`,     bands: ['Critical', 'Low', 'Fair', 'Good', 'Strong'] },
+  burden:      { col: 'burden_incidence_100k', label: 'Incidence',      icon: 'i-chart-bar',    higherWorse: true,  fmt: v => `${Math.round(v)}`,      bands: ['Low', 'Moderate', 'Elevated', 'High', 'Very high'] },
+  readiness:   { col: 'readiness_pct',         label: 'Response stock', icon: 'i-shield-check', higherWorse: false, fmt: v => `${Math.round(v)}%`,     bands: ['Critical', 'Low', 'Fair', 'Good', 'Strong'] },
   reliability: { col: 'reliability_pct',       label: 'Reliability', icon: 'i-check-circle', higherWorse: false, fmt: v => `${Math.round(v)}%`,     bands: ['Critical', 'Low', 'Fair', 'Good', 'Strong'] },
 };
 
@@ -73,6 +77,11 @@ const fmtDate = (v: any, short = false): string => {
   if (isNaN(d.getTime())) return String(v ?? '—');
   const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
   return short ? `${mo} ${d.getDate()}` : `${mo} ${d.getDate()}, ${d.getFullYear()}`;
+};
+/** "2026-06" → "Jun 2026". */
+const fmtMonth = (v: any): string => {
+  const m = /^(\d{4})-(\d{2})/.exec(String(v ?? ''));
+  return m ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[2] - 1]} ${m[1]}` : String(v ?? '');
 };
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b); const n = s.length;
@@ -131,12 +140,13 @@ const def: WidgetDef = {
         .dzm-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
         .dzm-sub{font-size:.78rem;color:${t.ink[2]};line-height:1.28;max-width:56ch}
         .dzm-seg .ico{margin-right:.32rem}
-        /* map narrowed to ~0.9fr, metrics panel widened (ask #5) */
-        .dzm-main{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:.7rem;flex:1;min-height:362px}
-        .dzm-mapwrap{position:relative;min-width:0;min-height:350px;border-radius:16px;overflow:hidden;background:${t.paper};box-shadow:0 2px 10px rgba(15,23,42,.07),0 0 0 1px rgba(15,23,42,.04)}
-        .dz-map-mount{width:100%;height:100%;min-height:350px}
-        /* vertical burden legend, overlaid on the backdrop left of Ethiopia (ask #3) */
-        .dzm-maplegend{position:absolute;left:14px;top:50%;transform:translateY(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:.34rem;padding:.46rem .4rem .4rem;border-radius:11px;background:rgba(255,255,255,.7);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 1px 5px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.05)}
+        /* the map takes most of the width and is taller; the panel stays readable */
+        .dzm-main{display:grid;grid-template-columns:minmax(0,1.2fr) 360px;gap:.7rem;flex:1;min-height:452px}
+        .dzm-mapcol{display:flex;align-items:center;gap:.5rem;min-width:0}
+        .dzm-mapwrap{position:relative;flex:1;min-width:0;align-self:stretch;min-height:440px;border-radius:16px;overflow:hidden;background:${t.paper};box-shadow:0 2px 10px rgba(15,23,42,.07),0 0 0 1px rgba(15,23,42,.04)}
+        .dz-map-mount{width:100%;height:100%;min-height:440px}
+        /* vertical metric legend in its own column beside the map, so it never covers a region */
+        .dzm-maplegend{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:.34rem;padding:.46rem .4rem .4rem;border-radius:11px}
         .dzm-maplegend-cap{font-size:.55rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[2]};max-width:5.4rem;text-align:center;line-height:1.1}
         .dzm-maplegend-scale{display:flex;flex-direction:column;align-items:center;gap:.26rem}
         .dzm-maplegend-bar{width:10px;height:104px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(15,23,42,.1)}
@@ -181,23 +191,25 @@ const def: WidgetDef = {
       </style>
       <div class="dzm">
         <div class="dzm-head">
-          <div class="dzm-sub">${focusName ? `Focused on <b>${esc(focusName)}</b>` : ''}</div>
+          <div class="dzm-sub"></div>
           <div class="seg dzm-seg">
-            <button data-metric="burden" class="active"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Burden</button>
-            <button data-metric="readiness"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Readiness</button>
+            <button data-metric="burden" class="active"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Incidence</button>
+            <button data-metric="readiness"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Response stock</button>
             <button data-metric="reliability"><svg class="ico ico-sm"><use href="#i-check-circle"/></svg>Reliability</button>
           </div>
         </div>
         <div class="dzm-main">
-          <div class="dzm-mapwrap">
-            <div class="dz-map-mount"></div>
+          <div class="dzm-mapcol">
             <div class="dzm-maplegend" aria-hidden="true">
-              <span class="dzm-maplegend-cap">Burden</span>
+              <span class="dzm-maplegend-cap">Incidence</span>
               <div class="dzm-maplegend-scale">
                 <span class="dzm-maplegend-hi">High</span>
                 <div class="dzm-maplegend-bar"></div>
                 <span class="dzm-maplegend-lo">Low</span>
               </div>
+            </div>
+            <div class="dzm-mapwrap">
+              <div class="dz-map-mount"></div>
             </div>
           </div>
           <div class="dzm-side">
@@ -208,9 +220,9 @@ const def: WidgetDef = {
                 <span class="dzm-badge dzm-sel-badge"></span>
               </div>
               <div class="dzm-stats">
-                <div class="dzm-stat"><div class="k">P(alarm)</div><div class="v dzm-s-alarm">—</div></div>
-                <div class="dzm-stat"><div class="k">Cases 7d</div><div class="v dzm-s-cases">—</div></div>
-                <div class="dzm-stat"><div class="k">CFR</div><div class="v dzm-s-cfr">—</div></div>
+                <div class="dzm-stat"><div class="k">Incidence /100k</div><div class="v dzm-s-inc">${NA}</div></div>
+                <div class="dzm-stat"><div class="k">Cases, latest week</div><div class="v dzm-s-cases">${NA}</div></div>
+                <div class="dzm-stat"><div class="k">CFR, latest week</div><div class="v dzm-s-cfr">${NA}</div></div>
               </div>
               <div class="dzm-spark"><div class="dzm-spark-svg"></div><div class="dzm-spark-cap"></div></div>
             </div>
@@ -238,22 +250,24 @@ const def: WidgetDef = {
       nm.textContent = selectedName;
       const r = rowsByName[selectedName];
       const m = META[metric];
-      const vals = rows.map(x => Number(x[m.col] ?? 0));
+      const vals = rows.map(x => numOrNull(x[m.col])).filter((x): x is number => x !== null);
       const max = Math.max(1, ...vals);
-      const v = Number(r?.[m.col] ?? 0);
-      const f = Math.max(0, Math.min(1, v / max));
+      const v = numOrNull(r?.[m.col]);
+      // A region without the value gets no band badge (missing is not low).
+      if (v === null) badge.style.display = 'none';
+      const f = Math.max(0, Math.min(1, (v ?? 0) / max));
       // For "higher is better" metrics the band reads from the value's own height;
       // for burden a higher fraction is a worse band — bands[] is already ordered
       // low→high so f maps directly either way (label semantics differ, colour matches map).
       const bandIdx = Math.min(m.bands.length - 1, Math.floor(f * m.bands.length));
       const badgeCol = bandTone(m, bandIdx);
-      badge.style.display = '';
+      if (v !== null) badge.style.display = '';
       badge.style.background = tint(badgeCol, 0.16);
       badge.style.color = badgeCol;
       badge.textContent = `${m.bands[bandIdx]} ${m.label.toLowerCase()}`;
-      q<HTMLElement>('.dzm-s-alarm').textContent = `${Math.round(Number(r?.p_alarm ?? 0) * (Number(r?.p_alarm ?? 0) <= 1 ? 100 : 1))}%`;
-      q<HTMLElement>('.dzm-s-cases').textContent = Number(r?.cases_7d ?? 0).toLocaleString();
-      q<HTMLElement>('.dzm-s-cfr').textContent = `${Number(r?.cfr_pct ?? 0).toFixed(1)}%`;
+      q<HTMLElement>('.dzm-s-inc').textContent = fmtNum(r?.burden_incidence_100k, 1);
+      q<HTMLElement>('.dzm-s-cases').textContent = fmtCount(r?.cases_7d);
+      q<HTMLElement>('.dzm-s-cfr').textContent = numOrNull(r?.cfr_pct) === null ? NA : `${fmtNum(r?.cfr_pct, 1)}%`;
     };
 
     // ── Weekly-case sparkline (REAL series via ?spark=1) ────────────────
@@ -286,9 +300,11 @@ const def: WidgetDef = {
     const renderMetricParts = () => {
       const m = META[metric];
       const stops = stopsFor(metric);
+      // Regions without the value are left out of the colour scale, ranking and median.
+      const present = rows.filter(r => numOrNull(r[m.col]) !== null);
       const valuesByRegion: Record<string, number> = {};
-      for (const r of rows) valuesByRegion[regionName(String(r.region))] = Number(r[m.col] ?? 0);
-      const vals = rows.map(r => Number(r[m.col] ?? 0));
+      for (const r of present) valuesByRegion[regionName(String(r.region))] = Number(r[m.col]);
+      const vals = present.map(r => Number(r[m.col]));
       const max = Math.max(1, ...vals);
       const single = !!soleName;
       const useWoreda = single && woredaRows.length > 0;
@@ -303,36 +319,44 @@ const def: WidgetDef = {
       const tooltip = (name: string) => {
         const r = rowsByName[name];
         if (!r) return `<b>${esc(name)}</b><br/>No data`;
-        const pa = Number(r.p_alarm ?? 0); const paPct = Math.round(pa <= 1 ? pa * 100 : pa);
-        return `<b>${esc(name)}</b><br/>Burden ${Math.round(Number(r.burden_incidence_100k ?? 0))}/100k, Readiness ${Math.round(Number(r.readiness_pct ?? 0))}%<br/>P(alarm) ${paPct}%, Cases 7d ${Number(r.cases_7d ?? 0).toLocaleString()}`;
+        const stock = numOrNull(r.readiness_pct);
+        return `<b>${esc(name)}</b><br/>Incidence ${fmtNum(r.burden_incidence_100k, 1)} per 100,000, last 4 weeks<br/>Response stock ${stock === null ? NA : `${Math.round(stock)}%`}, Cases latest week ${fmtCount(r.cases_7d)}`;
       };
       chartCleanup = choropleth(mapMount, {
         valuesByRegion, fmt: m.fmt, onSelect: selectRegion, ramp, tooltip,
-        showScale: false,                                     // we draw our own overlaid legend
+        showScale: false,                                     // the legend is drawn beside the map
         worldContext: true,                                   // real surrounding land on water
-        height: 300,
+        height: 420,
         focusRegion: mapFocus,
         selected: selectedName || mapFocus,
       }, t, geo);
 
-      // OVERLAID VERTICAL LEGEND — gradient bottom(low)→top(high), metric-labelled.
+      // Measure and period, so the colours can be read without a caption.
+      const stockMonth = rows[0]?.stock_month ? fmtMonth(rows[0].stock_month) : NA;
+      const measure = metric === 'burden'
+        ? `Incidence per 100,000, last 4 weeks to the week of ${dataThrough ? esc(fmtDate(dataThrough)) : NA}`
+        : metric === 'readiness'
+          ? `Share of commodities with at least 1 month of stock, ${esc(stockMonth)}`
+          : 'Average reporting completeness across sources, all months';
+      q<HTMLElement>('.dzm-sub').innerHTML = `${measure}${focusName ? `. Focused on <b>${esc(focusName)}</b>` : ''}`;
+
+      // Vertical legend beside the map: gradient bottom (low) to top (high), metric-labelled.
       q<HTMLElement>('.dzm-maplegend-cap').textContent = m.label;
       q<HTMLElement>('.dzm-maplegend-bar').style.background = `linear-gradient(to top, ${stops.join(',')})`;
 
       // RANKED LIST — national Top-5 regions, OR (single scope) that region's
-      // woreda burden hotspots so the list never collapses to a single bar.
+      // woreda incidence ranking so the list never collapses to a single bar.
       const listHost = q<HTMLElement>('.dzm-top5-list');
+      const wPresent = woredaRows.filter(w => numOrNull(w.burden_incidence_100k) !== null)
+        .sort((a, b) => Number(b.burden_incidence_100k) - Number(a.burden_incidence_100k));
       if (useWoreda) {
-        const wRanked = [...woredaRows]
-          .filter(w => w.burden_incidence_100k != null)
-          .sort((a, b) => Number(b.burden_incidence_100k ?? 0) - Number(a.burden_incidence_100k ?? 0))
-          .slice(0, 5);
-        const wMax = Math.max(1, ...wRanked.map(w => Number(w.burden_incidence_100k ?? 0)));
-        q<HTMLElement>('.dzm-top5-lbl').textContent = `Burden hotspots: ${soleName}`;
+        const wRanked = wPresent.slice(0, 5);
+        const wMax = Math.max(1, ...wRanked.map(w => Number(w.burden_incidence_100k)));
+        q<HTMLElement>('.dzm-top5-lbl').textContent = `Highest incidence: ${soleName}`;
         q<HTMLElement>('.dzm-top5-unit').textContent = 'cases/100k';
         listHost.innerHTML = wRanked.map(w => {
           const name = String(w.woreda_name ?? w.region ?? '—');
-          const v = Number(w.burden_incidence_100k ?? 0);
+          const v = Number(w.burden_incidence_100k);
           const wd = Math.max(4, Math.round((v / wMax) * 100));
           const col = colorAt(BURDEN_RAMP, Math.max(0, Math.min(1, v / wMax)));
           return `<div class="dzm-row" data-woreda="${esc(name)}">
@@ -344,16 +368,16 @@ const def: WidgetDef = {
       } else {
         // TOP 5 (metric-ranked; higher-is-better metrics rank ascending so the
         // "weakest" surface, matching the reference's attention framing for burden).
-        const ranked = [...rows].sort((a, b) => {
-          const av = Number(a[m.col] ?? 0), bv = Number(b[m.col] ?? 0);
+        const ranked = [...present].sort((a, b) => {
+          const av = Number(a[m.col]), bv = Number(b[m.col]);
           return m.higherWorse ? bv - av : av - bv;
         }).slice(0, 5);
-        const listMax = Math.max(1, ...ranked.map(r => Number(r[m.col] ?? 0)));
+        const listMax = Math.max(1, ...ranked.map(r => Number(r[m.col])));
         q<HTMLElement>('.dzm-top5-lbl').textContent = m.higherWorse ? `Top 5 ${m.label.toLowerCase()} regions` : `Lowest 5 ${m.label.toLowerCase()} regions`;
         q<HTMLElement>('.dzm-top5-unit').textContent = metric === 'burden' ? 'cases/100k' : '%';
         listHost.innerHTML = ranked.map(r => {
           const name = regionName(String(r.region));
-          const v = Number(r[m.col] ?? 0);
+          const v = Number(r[m.col]);
           const w = Math.max(4, Math.round((v / listMax) * 100));
           const col = colorAt(stops, Math.max(0, Math.min(1, v / max)));
           return `<div class="dzm-row${name === selectedName ? ' sel' : ''}" data-region="${esc(name)}">
@@ -370,25 +394,25 @@ const def: WidgetDef = {
       // SUMMARY strip — region-appropriate in single-region scope (ask: replace
       // "national median across 1 region" with a real region stat).
       if (useWoreda) {
-        const wVals = woredaRows.map(w => Number(w.burden_incidence_100k ?? 0)).filter(v => v > 0);
-        const topW = [...woredaRows].sort((a, b) => Number(b.burden_incidence_100k ?? 0) - Number(a.burden_incidence_100k ?? 0))[0];
-        const topWName = topW ? String(topW.woreda_name ?? '—') : '—';
-        const topWVal = topW ? Number(topW.burden_incidence_100k ?? 0) : 0;
+        const wVals = wPresent.map(w => Number(w.burden_incidence_100k));
+        const topW = wPresent[0];
+        const topWName = topW ? String(topW.woreda_name ?? NA) : NA;
+        const topWVal = topW ? Number(topW.burden_incidence_100k) : 0;
         const topWCol = colorAt(BURDEN_RAMP, Math.max(0, Math.min(1, topWVal / Math.max(1, topWVal))));
         const wMed = median(wVals);
         q<HTMLElement>('.dzm-sum-high').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.status.alert, 0.13)};color:${t.status.alert}"><svg class="ico"><use href="#i-star"/></svg></span>
-           <span style="min-width:0"><span class="l">Highest-burden woreda</span>
+           <span style="min-width:0"><span class="l">Highest-incidence woreda</span>
            <span class="m" title="${esc(topWName)}">${esc(topWName)}<span class="dzm-sumbadge" style="background:${tint(topWCol, 0.16)};color:${topWCol}">${Math.round(topWVal)}</span></span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.navy['600'], 0.12)};color:${t.navy['600']}"><svg class="ico"><use href="#i-chart-bar"/></svg></span>
-           <span style="min-width:0"><span class="l">${esc(soleName!)} median burden</span><span class="m">${Math.round(wMed)}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span>
+           <span style="min-width:0"><span class="l">${esc(soleName!)} median incidence</span><span class="m">${Math.round(wMed)}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span>
            <span class="s">across ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}</span></span>`;
       } else {
-        const sorted = [...rows].sort((a, b) => Number(b[m.col] ?? 0) - Number(a[m.col] ?? 0));
+        const sorted = [...present].sort((a, b) => Number(b[m.col]) - Number(a[m.col]));
         const highest = sorted[0];
-        const highName = highest ? regionName(String(highest.region)) : '—';
-        const highVal = highest ? Number(highest[m.col] ?? 0) : 0;
+        const highName = highest ? regionName(String(highest.region)) : NA;
+        const highVal = highest ? Number(highest[m.col]) : 0;
         const highCol = colorAt(stops, Math.max(0, Math.min(1, highVal / max)));
         const med = median(vals);
         q<HTMLElement>('.dzm-sum-high').innerHTML =
@@ -398,7 +422,7 @@ const def: WidgetDef = {
         q<HTMLElement>('.dzm-sum-median').innerHTML =
           `<span class="dzm-sumchip" style="background:${tint(t.navy['600'], 0.12)};color:${t.navy['600']}"><svg class="ico"><use href="#i-chart-bar"/></svg></span>
            <span style="min-width:0"><span class="l">National median</span><span class="m">${esc(m.fmt(med))}</span>
-           <span class="s">across ${rows.length} region${rows.length === 1 ? '' : 's'} in scope</span></span>`;
+           <span class="s">across ${present.length} region${present.length === 1 ? '' : 's'} in scope</span></span>`;
       }
       q<HTMLElement>('.dzm-sum-fresh').innerHTML =
         `<span class="dzm-sumchip" style="background:${tint(t.navy['500'], 0.12)};color:${t.navy['500']}"><svg class="ico"><use href="#i-clock"/></svg></span>
@@ -440,13 +464,14 @@ const def: WidgetDef = {
         mapMount.innerHTML = '';
 
         // Initial selection: the single/globally-focused region, else top-burden.
-        const topBurden = [...rows].sort((a, b) => Number(b.burden_incidence_100k ?? 0) - Number(a.burden_incidence_100k ?? 0))[0];
+        const topBurden = rows.filter(r => numOrNull(r.burden_incidence_100k) !== null)
+          .sort((a, b) => Number(b.burden_incidence_100k) - Number(a.burden_incidence_100k))[0];
         selectedName = soleName || (topBurden ? regionName(String(topBurden.region)) : null);
 
         renderMetricParts();                // draws the map (fires onSelect → sidebar + spark)
         if (selectedName) selectRegion(selectedName);
       } catch {
-        mapMount.innerHTML = '<div class="widget-empty">Could not load the burden &amp; readiness map. Please try again.</div>';
+        mapMount.innerHTML = '<div class="widget-empty">Could not load the incidence and response stock map. Please try again.</div>';
       }
     };
 

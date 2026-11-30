@@ -1,5 +1,5 @@
 id: dz-signal-chart
-title: Signal Detection
+title: Observed and expected cases
 kind: chart
 requires:
   subject: PRG

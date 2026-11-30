@@ -6,6 +6,7 @@
 import type { WidgetDef } from '../../runtime/types';
 import { paginatedTable } from '../_shared/charts';
 import { regionName } from '../_shared/reference';
+import { numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'rm-act-week',
@@ -16,25 +17,25 @@ const def: WidgetDef = {
     const shaped = rows.map(r => ({
       region: regionName(r.region_id),
       disease: r.disease_label ?? r.disease_code ?? '-',
-      cases: Number(r.cases_4w ?? 0),
-      trend: r.trend_ratio == null ? '—'
+      cases: numOrNull(r.cases_4w),
+      trend: r.trend_ratio == null ? null
         : Number(r.trend_ratio) > 1.05 ? `up ${Number(r.trend_ratio).toFixed(2)}x`
         : Number(r.trend_ratio) < 0.95 ? `down ${Number(r.trend_ratio).toFixed(2)}x`
         : `steady ${Number(r.trend_ratio).toFixed(2)}x`,
       commodity: r.commodity_name ?? 'No tracked countermeasure',
-      role: r.commodity_role ?? '—',
-      mos: r.mos == null ? '—' : Number(r.mos).toFixed(1),
+      role: r.commodity_role ?? null,
+      mos: r.mos == null ? null : Number(r.mos).toFixed(1),
       status: String(r.supply_status ?? '-').replace(/_/g, ' '),
     }));
     return paginatedTable(ctx.el, shaped, [
       { id: 'region', label: 'Region' },
-      { id: 'disease', label: 'Outbreak (4w cases)' },
-      { id: 'cases', label: 'Cases 4w' },
+      { id: 'disease', label: 'Disease' },
+      { id: 'cases', label: 'Cases, last 4 weeks' },
       { id: 'trend', label: 'Trend' },
       { id: 'commodity', label: 'Response commodity' },
       { id: 'role', label: 'Role', format: 'pill' },
-      { id: 'mos', label: 'MOS' },
-      { id: 'status', label: 'Supply', format: 'pill' },
+      { id: 'mos', label: 'Months of stock, region' },
+      { id: 'status', label: 'Stock status', format: 'pill' },
     ], ctx.theme, { search: true, sort: false, pageSize: 8 });
   },
 };

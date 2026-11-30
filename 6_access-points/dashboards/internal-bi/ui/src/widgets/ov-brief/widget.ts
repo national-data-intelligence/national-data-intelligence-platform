@@ -1,48 +1,41 @@
-/** Decision brief — the Policy-Maker persona's morning read (HLR §2.2 / FR4.1):
- *  one cross-domain brief only the warehouse can write. Each line from a
- *  different mart family (outbreak×supply, surveillance, supply, reporting trust,
- *  service cascades). Rendered as a clean table (owner 2026-07-13): area · signal
- *  · priority, minimal colour — one subtle severity pill, no loud highlights. */
+/** Current situation: the Overview's opening band. Four national measures, each
+ *  computed by the same SQL builder as the page that owns it (fetchers.py M1 to
+ *  M4 and M6), each with its own period, and each card opening that page. */
 import type { WidgetDef } from '../../runtime/types';
-
-const esc = (s: unknown) =>
-  String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-
-const TONE: Record<string, string> = {
-  stockout: 'alert', critical: 'alert', tight: 'watch', ok: 'good', info: 'info',
-};
-const AREA: Record<string, string> = {
-  act: 'Act now', surveillance: 'Surveillance', supply: 'Supply',
-  trust: 'Data trust', service: 'Service',
-};
+import { kpiStrip, type KpiCell } from '../_shared/charts';
+import { fmtCount, fmtDate, fmtMonth, numOrNull, NA } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'ov-brief',
+  frameless: true,
   reactsTo: [],
   async render(ctx) {
     const rows = await ctx.fetchData();
-    if (!rows || !rows.length) { ctx.empty('No brief available.'); return; }
+    const r = rows?.[0];
+    if (!r) { ctx.empty('No current situation available.'); return; }
     const t = ctx.theme;
-    const body = rows.map((r: any) => {
-      const sev = String(r.severity ?? 'info');
-      const area = AREA[String(r.kind)] ?? '—';
-      return `<tr>
-        <td style="white-space:nowrap;color:${t.ink[2]};font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.03em">${esc(area)}</td>
-        <td style="color:${t.ink[0]};line-height:1.45">${esc(r.headline ?? '')}</td>
-        <td style="text-align:right;white-space:nowrap"><span class="pill ${TONE[sev] ?? 'neutral'}">${esc(sev)}</span></td>
-      </tr>`;
-    }).join('');
-    ctx.el.innerHTML = `
-      <div class="scrollable" style="overflow:auto">
-        <table class="dash" style="margin:0;width:100%">
-          <thead><tr>
-            <th style="text-align:left">Area</th>
-            <th style="text-align:left">Decision signal</th>
-            <th style="text-align:right">Priority</th>
-          </tr></thead>
-          <tbody>${body}</tbody>
-        </table>
-      </div>`;
+    const met = numOrNull(r.met), eligible = numOrNull(r.eligible);
+    // Label carries the unit, sub the detail, foot the period: each fits one line.
+    const cells: KpiCell[] = [
+      { label: 'Active outbreak episodes', value: fmtCount(r.active_episodes), icon: 'i-outbreak', iconColor: t.navy['600'],
+        sub: `${fmtCount(r.cases_latest_week)} cases that week`, foot: `Week of ${fmtDate(r.as_of_week)}` },
+      { label: 'Hub-commodity pairs out of stock', value: fmtCount(r.pairs_out), icon: 'i-package', iconColor: t.navy['600'],
+        sub: `${fmtCount(r.commodities_out)} commodities`, foot: `Stock as of ${fmtDate(r.stock_as_of)}` },
+      { label: 'Hub-commodity pairs out within 30 days', value: fmtCount(r.pairs_30d), icon: 'i-clock', iconColor: t.navy['600'],
+        sub: `${fmtCount(r.commodities_30d)} commodities`, foot: `Projection from ${fmtDate(r.stock_as_of)}` },
+      { label: 'Indicators meeting target', value: met === null || eligible === null || eligible === 0 ? NA : `${met} / ${eligible}`,
+        icon: 'i-target', iconColor: t.navy['600'],
+        sub: 'Of indicators with a target', foot: `${fmtMonth(r.first_month)} to ${fmtMonth(r.last_month)}` },
+    ];
+    const dispose = kpiStrip(ctx.el, cells, t, 4);
+    // Each card opens the page that owns its measure.
+    const targets = ['disease', 'resource', 'resource', 'service'];
+    ctx.el.querySelectorAll<HTMLElement>('.kpi').forEach((el, i) => {
+      el.style.cursor = 'pointer';
+      el.title = 'Open the page this measure comes from';
+      el.onclick = () => ctx.host.openPage(targets[i]);
+    });
+    return dispose;
   },
 };
 export default def;

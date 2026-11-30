@@ -1,7 +1,7 @@
 id: internal-bi/resource/commodity-detail
 page_id: internal-bi/resource
-title: Commodity Detail
-ordering: 30
+title: History and supporting evidence
+ordering: 40
 columns: 12
 dense: true
 widgets:
@@ -13,3 +13,7 @@ widgets:
   col_span: 5
   row_span: 3
   ordering: 1
+- id: rm-events
+  col_span: 12
+  row_span: 3
+  ordering: 2

@@ -1,5 +1,5 @@
 id: rm-forecast
-title: Days to Stockout Timeline
+title: "Hub stock: days of cover remaining"
 kind: chart
 requires:
   subject: PRD

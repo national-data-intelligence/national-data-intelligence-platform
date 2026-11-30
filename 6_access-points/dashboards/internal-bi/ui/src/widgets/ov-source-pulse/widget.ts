@@ -2,8 +2,12 @@
  *  DW-unique by construction: only the warehouse sees every feed side by
  *  side. Completeness graded against the HLR §3.2.4 reporting norms
  *  (≥90 ok / 80–90 watch / <80 poor); sources without a computed metric show
- *  an honest "no metric" state, never a fabricated score. */
+ *  an honest "no metric" state, never a fabricated score.
+ *  Each tile is the source's latest period, reports received over reports
+ *  expected, pooled in the gateway. A source with no expected count reads
+ *  "Not measured"; the hover title gives the counts and the period. */
 import type { WidgetDef } from '../../runtime/types';
+import { fmtCount } from '../_shared/format';
 
 
 // Source system → its own recognisable logo where it has one (DHIS2; EthioEMR
@@ -27,9 +31,15 @@ const def: WidgetDef = {
       const t = ctx.theme;
       const color = status === 'ok' ? t.status.good : status === 'watch' ? t.status.watch
         : status === 'poor' ? t.status.alert : t.navy['500'];
-      const compl = r.completeness_pct == null ? '—' : `${Number(r.completeness_pct).toFixed(1)}%`;
+      const measured = r.completeness_pct != null;
+      const compl = measured ? `${Number(r.completeness_pct).toFixed(1)}%` : 'Not measured';
       const src = String(r.source);
       const tile = document.createElement('div');
+      tile.title = [
+        measured ? `${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected reports`
+                 : 'No expected-report count for this source',
+        r.latest_period ? `Latest period ${r.latest_period}` : '',
+      ].filter(Boolean).join('\n');
       tile.style.cssText = `background:${t.paper};border-radius:14px;padding:.9rem 1rem;box-shadow:var(--shadow-1);display:flex;align-items:center;gap:.8rem;min-height:92px;min-width:0;box-sizing:border-box`;
       tile.innerHTML = `
         <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:26px;height:26px;object-fit:contain;flex-shrink:0">
@@ -38,7 +48,7 @@ const def: WidgetDef = {
             <span style="width:7px;height:7px;margin-top:.2em;border-radius:50%;background:${color};flex-shrink:0" title="${status.replace('_', ' ')}"></span>
             <span>${src.replace(/([/-])/g, '$1<wbr>')}</span>
           </div>
-          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${t.ink[0]};font-variant-numeric:tabular-nums">${compl}</div>
+          <div style="${measured ? 'font-size:1.1rem;font-weight:700;letter-spacing:-.01em' : 'font-size:.82rem;font-weight:600'};line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${compl}</div>
         </div>`;
       wrap.appendChild(tile);
     }

@@ -1,5 +1,5 @@
 id: sv-cascade-tb
-title: TB Cascade
+title: TB, % of notified
 kind: funnel
 requires:
   subject: PRG

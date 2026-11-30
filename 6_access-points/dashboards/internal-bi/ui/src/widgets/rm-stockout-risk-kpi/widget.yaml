@@ -1,12 +1,12 @@
 id: rm-stockout-risk-kpi
-title: Commodities at Stockout Risk
+title: Commodities projected out within 30 days
 kind: kpi
-# Reads the stockout_forecast model's batch predictions through the gateway ML
-# route (GET /api/ml/stockout_forecast/predictions), which enforces PRG/DC.PRO
-# itself (analysts & decision-makers). This entity-bound widget carries no
-# gateway fetcher; `requires` documents the class — the route is the real gate.
+# Hub projections come from the gateway fetcher (bi_supply forecast mart,
+# PRD/DC.STK). The national model cell reads the stockout_forecast batch
+# predictions through the gateway ML route (GET /api/ml/stockout_forecast/
+# predictions), which enforces PRG/DC.PRO itself.
 requires:
-  subject: PRG
+  subject: PRD
   verb: read
   granularity: aggregate
   sensitivity: default

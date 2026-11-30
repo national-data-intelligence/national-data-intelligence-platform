@@ -38,12 +38,12 @@ import { host } from './host';
 /** Section-id slug → sprite icon (docs/final-mockkups: section markers are icons, not ①②③). */
 const SECTION_ICON: Record<string, string> = {
   // overview
-  reliability: 'i-shield-check', 'act-now': 'i-target', trust: 'i-database',
+  'current-situation': 'i-surveillance', reliability: 'i-shield-check', 'act-now': 'i-target', trust: 'i-database',
   // disease
   'signal-header': 'i-pulse', 'geographic-risk': 'i-map', 'outbreak-operations': 'i-outbreak',
   'anomaly-trend': 'i-chart-line', 'climate-drivers': 'i-thermo',
   // resource
-  'act-this-week': 'i-calendar', 'stockout-headline': 'i-package', 'supply-stress-geography': 'i-map',
+  'act-this-week': 'i-calendar', 'stockout-headline': 'i-package', 'stockout-model-kpi': 'i-clock', 'supply-stress-geography': 'i-map',
   'commodity-detail': 'i-pill', 'stockout-impact-service': 'i-hospital', procurement: 'i-cart',
   // service
   topline: 'i-chart-bar', 'flagship-attainment': 'i-flag', 'care-cascades': 'i-users',

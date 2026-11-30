@@ -1,17 +1,22 @@
 /**
- * Surveillance Signal Header — 6 headline tiles (Disease §1).
- * answers.md Q3-dz-kpi-strip · insight-notes: KEEP AND EXTEND (add a reporting-completeness
- * footnote per tile so a low count reads as "genuinely low" vs "under-reported" — guardrail G3:
- * completeness is a trust cue, NOT a case rate).
- * Source: bi_idsr.mart_idsr_disease_weekly (+ml) + DQ (expected woreda-weeks).
+ * Current situation: headline tiles (Disease §1).
+ * Source: bi_idsr.mart_idsr_disease_weekly + mart_idsr_outbreaks (gateway fetcher dz-kpi-strip).
  *
- * DATA CONTRACT (mock: dz-kpi-strip.json) — one row per tile:
- *   tile:str · value:num · unit:'count'|'percent' · subtitle:str · delta_text:str ·
- *   delta_direction:'good'|'watch'|'alert' · footnote_label:str · footnote_value:str · icon:str
- * reactsTo: geography · programme · period.
+ * DATA CONTRACT: one row per tile:
+ *   tile:str · value:str (count | percent | text) · unit:'count'|'percent'|'text' ·
+ *   delta_direction:'good'|'watch'|'alert'|null · icon:str · as_of_week:date (latest IDSR week) ·
+ *   current_4w / previous_4w:int (Largest 4-week increase only)
+ * reactsTo: geography · programme · period (period moves the completeness tile only).
  */
 import type { WidgetDef } from '../../runtime/types';
 import { kpiStrip, type KpiCell } from '../_shared/charts';
+import { NA, numOrNull, fmtCount } from '../_shared/format';
+
+/** "2026-06-29" → "29 Jun 2026". */
+const fmtDay = (v: unknown): string => {
+  const d = new Date(`${String(v ?? '').slice(0, 10)}T00:00:00`);
+  return isNaN(d.getTime()) ? NA : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+};
 
 const def: WidgetDef = {
   id: 'dz-kpi-strip',
@@ -20,29 +25,38 @@ const def: WidgetDef = {
   async render(ctx) {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No surveillance headline data for the selected filters.'); return; }
-    const fmt = (v: number, unit: string) =>
-      unit === 'percent' ? `${(+v).toFixed(Number.isInteger(+v) ? 0 : 1)}%` : (+v).toLocaleString();
+    const fmt = (v: unknown, unit: string) => {
+      const n = numOrNull(v);
+      if (n === null) return NA;
+      return unit === 'percent' ? `${n.toFixed(Number.isInteger(n) ? 0 : 1)}%` : n.toLocaleString();
+    };
     const t = ctx.theme;
     const ICON: [RegExp, string, string][] = [
-      [/outbreak|active/i, 'i-outbreak', t.status.alert],
-      [/new cases/i, 'i-trend-up', t.status.watch],
+      [/outbreak/i, 'i-outbreak', t.status.alert],
+      [/latest week/i, 'i-trend-up', t.status.watch],
       [/fatality/i, 'i-heart', t.status.alert],
-      [/woreda|district|highest/i, 'i-target', t.navy['600']],
-      [/completeness/i, 'i-check-circle', t.status.good],
-      [/alarm/i, 'i-bell', t.status.info],
+      [/increase/i, 'i-target', t.navy['600']],
+      [/reported|completeness/i, 'i-check-circle', t.status.good],
     ];
     const cells: KpiCell[] = rows.map(r => {
       const dir = String(r.delta_direction ?? '');
-      const hit = ICON.find(([re]) => re.test(String(r.tile ?? '')));
+      const tile = String(r.tile ?? '');
+      const hit = ICON.find(([re]) => re.test(tile));
+      // Subtitles only where the number cannot be read without them.
+      const sub = /latest week/i.test(tile) ? `Week of ${fmtDay(r.as_of_week)}`
+        : /increase/i.test(tile) && numOrNull(r.current_4w) !== null
+          ? `${fmtCount(r.current_4w)} vs ${fmtCount(r.previous_4w)} cases`
+          : undefined;
       return {
-        label: String(r.tile ?? '').replace(/\s*·\s*/g, ' '),
+        label: tile,
         icon: hit?.[1],
         iconColor: hit?.[2],
-        value: String(r.unit) === 'text' ? String(r.value ?? '-') : fmt(Number(r.value ?? 0), String(r.unit ?? 'count')),
+        value: String(r.unit) === 'text' ? String(r.value ?? NA) : fmt(r.value, String(r.unit ?? 'count')),
+        sub,
         status: dir === 'alert' ? 'alert' : dir === 'watch' ? 'watch' : dir === 'good' ? 'good' : 'info',
       };
     });
-    return kpiStrip(ctx.el, cells, ctx.theme, 6);
+    return kpiStrip(ctx.el, cells, ctx.theme, 5);
   },
 };
 export default def;
