@@ -1,5 +1,5 @@
 /*
-    mart_registry_linkage — one row per MFR facility, with whether the same
+    mart_registry_linkage: one row per MFR facility, with whether the same
     facility exists as a DHIS2 facility org unit.
 
     The Overview card "Registry linkage, MFR to DHIS2" needs the MFR facility

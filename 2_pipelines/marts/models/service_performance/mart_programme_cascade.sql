@@ -85,7 +85,7 @@ cov AS (
 ),
 monthly AS (
     -- Regional monthly totals (sum across woredas is correct for counts AND
-    -- stocks — patients at different facilities add up in space).
+    -- stocks: patients at different facilities add up in space).
     SELECT region_id, programme_id, year_id, month_id, indicator_id,
            SUM(total_value) AS month_total
     FROM cov

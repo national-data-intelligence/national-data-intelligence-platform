@@ -40,7 +40,7 @@
                     the period's governed deadline; workflow reached a
                     submitted state → validity. completeness stays NULL (the
                     expected-report schedule is current-state only).
-      IDSR          mart_idsr_disease_weekly — the weekly notifiable-disease
+      IDSR          mart_idsr_disease_weekly: the weekly notifiable-disease
                     reports Ethiopia's IDSR sends through DHIS2 (IDSR-* data
                     elements on weekly periods); reports_received carries the
                     case volume. completeness/validity stay NULL because no

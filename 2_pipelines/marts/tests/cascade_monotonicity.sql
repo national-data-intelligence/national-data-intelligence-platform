@@ -1,7 +1,7 @@
 -- Cascade funnels must be (near-)monotone: a step's value may not exceed the
 -- value of the step it is a share of (base_step_order, same unit) within a
 -- (region × programme × year) funnel. Guards the 2026-07-10 regression class
--- (TB-TX-SUCC 649 > TB-NOTIF 100 — a percentage element summed as a count).
+-- (TB-TX-SUCC 649 > TB-NOTIF 100, a percentage element summed as a count).
 -- On-treatment stocks have no base step and are not compared with the yearly
 -- counts before them. 5% headroom tolerates seeded reporting noise at small
 -- region-year grains; a unit-mixing bug overshoots by whole multiples.

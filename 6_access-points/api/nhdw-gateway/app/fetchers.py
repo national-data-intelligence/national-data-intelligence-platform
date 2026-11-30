@@ -1736,7 +1736,7 @@ FETCHERS["ov-service-cascade"]     = FETCHERS["sv-compliance"]
 # ov-source-pulse: per-SOURCE trust pulse from mart_data_quality — "which
 # feeds can I trust today". Completeness graded against the HLR's OWN §3.2.4
 # reporting norms (>=90 ok / 80-90 watch / <80 poor), not invented thresholds.
-# Sources without a computed metric (IDSR) show no_metric — honest.
+# Sources without a computed metric (IDSR) show no_metric.
 # geo_col: a region-scoped user sees THEIR region's source trust.
 FETCHERS["ov-source-pulse"] = Fetcher(
     schema="bi_quality", table="mart_data_quality",
