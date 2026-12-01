@@ -33,7 +33,8 @@ from typing import Any, Optional
 import asyncpg
 
 from .auth import UserCtx
-from .fetchers import widget_supports
+from .fetchers import unapplied_scope, widget_supports
+from .opa import context_scope
 from .dimensions import FILTER_DIMENSION
 
 
@@ -445,11 +446,28 @@ async def user_is_row_scoped(pool, user: UserCtx) -> bool:
     return any(scope.get(k) for k in ("geography", "programme", "facility"))
 
 
+def _scope_omitted(widget_id: str, data_scope: dict | None) -> bool:
+    """True when the widget data route would refuse this caller because the
+    widget cannot apply one of their scope dimensions (fetchers.unapplied_scope).
+    Such a widget is left out of the spec so the page does not render a card
+    that can only show an error. `data_scope` is opa.context_scope(...), the
+    same scope OPA turns into the row_filter."""
+    if not data_scope:
+        return False
+    gaps = unapplied_scope(widget_id, data_scope)
+    if gaps:
+        log.info("scope: widget=%s left out of spec, cannot apply %s",
+                 widget_id, ",".join(gaps))
+        return True
+    return False
+
+
 async def _resolve_dashboard_widgets(conn, dashboard_id: str,
                                       role_ids: list[int],
                                       role_scope: dict | None = None,
                                       user_scope: dict | None = None,
-                                      ov: dict | None = None) -> list[ResolvedWidget]:
+                                      ov: dict | None = None,
+                                      data_scope: dict | None = None) -> list[ResolvedWidget]:
     """All widgets the role(s) can access on this dashboard, regardless of
     which page renders them. The SPA decides per-page placement; the
     resolver only decides access."""
@@ -466,6 +484,8 @@ async def _resolve_dashboard_widgets(conn, dashboard_id: str,
     out: list[ResolvedWidget] = []
     for r in rows:
         if _ov_disabled(ov, "widget", r["id"]):          # operator-disabled (#47)
+            continue
+        if _scope_omitted(r["id"], data_scope):
             continue
         local_filters = await _resolve_widget_filters(conn, dashboard_id, r["id"], role_ids,
                                                        role_scope=role_scope, user_scope=user_scope)
@@ -485,7 +505,8 @@ async def _resolve_page_widgets(conn, dashboard_id: str, page_id: str,
                                  role_ids: list[int],
                                  role_scope: dict | None = None,
                                  user_scope: dict | None = None,
-                                 ov: dict | None = None) -> list[ResolvedWidget]:
+                                 ov: dict | None = None,
+                                 data_scope: dict | None = None) -> list[ResolvedWidget]:
     """Widgets the role(s) can access ON THIS PAGE (page-scoped grant)."""
     if not role_ids:
         return []
@@ -507,6 +528,8 @@ async def _resolve_page_widgets(conn, dashboard_id: str, page_id: str,
         # placement re-layout ({col_span,row_span,ordering,section_id}).
         if _ov_disabled(ov, "widget", r["id"]) or \
            _ov_disabled(ov, "placement", f"{page_id}::{r['id']}"):
+            continue
+        if _scope_omitted(r["id"], data_scope):
             continue
         pov = (ov or {}).get(("placement", f"{page_id}::{r['id']}"), {}).get("overrides", {})
         local_filters = await _resolve_widget_filters(conn, dashboard_id, r["id"],
@@ -617,6 +640,9 @@ async def resolve_dashboard(dashboard_id: str, user: UserCtx,
         # (was role_global_filter/role_widget_filter), user_scope tightens per-user.
         role_scope = await _load_role_scope(conn, role_ids)
         user_scope = await _load_user_scope(conn, user.kc_sub)
+        # The scope OPA will put in this caller's row_filter (user_scope narrowed
+        # by any PAT, else token claims): widgets that cannot apply it are left out.
+        data_scope = context_scope(user, await effective_user_scope(conn, user))
 
         # Runtime operator overrides (#47) — applied AFTER grants (subtract-only).
         ov = await _load_catalog_overrides(conn)
@@ -626,7 +652,7 @@ async def resolve_dashboard(dashboard_id: str, user: UserCtx,
 
         widgets = await _resolve_dashboard_widgets(conn, dashboard_id, role_ids,
                                                    role_scope=role_scope, user_scope=user_scope,
-                                                   ov=ov)
+                                                   ov=ov, data_scope=data_scope)
 
         out_pages: list[ResolvedPage] = []
         for p in pages:
@@ -634,7 +660,7 @@ async def resolve_dashboard(dashboard_id: str, user: UserCtx,
                 continue                          # operator-disabled page (#47)
             page_widgets   = await _resolve_page_widgets(conn, dashboard_id, p["id"], role_ids,
                                                          role_scope=role_scope, user_scope=user_scope,
-                                                         ov=ov)
+                                                         ov=ov, data_scope=data_scope)
             sections       = await _resolve_page_sections(conn, p["id"], page_widgets, ov=ov)
             # Page-tab elision (#52): drop a page with no visible content sections
             # so an empty/unusable tab never renders for a role that can't see any

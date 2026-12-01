@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import trino_client
+from .dimensions import DIMENSIONS
 
 log = logging.getLogger("gateway.fetchers")
 
@@ -1841,6 +1842,115 @@ FETCHERS["ov-national-kpis"] = Fetcher(
 # bundle/scripts/test_gen_exposures.py enforces it; gen-exposures.py reads this
 # for lineage.
 WIDGET_MARTS: dict[str, list[tuple[str, str]]] = {}
+
+
+# Scope enforcement: fail closed.
+# OPA returns the caller's data scope as the row_filter obligation
+# ({geography|programme|facility: [values]}) on every allowed decision, and
+# the gateway is the point that must apply it. _where can only apply a
+# dimension the fetcher has a column for, so a scope dimension with no column
+# used to be dropped silently and the widget ran unscoped (national or
+# all-programme figures to a regional or programme user). The rule now: every
+# scope dimension present in the OPA row_filter must be applied by the
+# fetcher's SQL, or be satisfied by a fixed value below, or be listed as an
+# exemption below; otherwise the request is refused.
+#
+# Facility: no fetcher has a facility column, so a facility scope refuses every
+# bound widget that is not exempt for it.
+
+class ScopeNotApplicable(Exception):
+    """The widget cannot apply one or more of the caller's scope dimensions."""
+
+    def __init__(self, widget_id: str, dimensions: list[str]):
+        self.widget_id = widget_id
+        self.dimensions = dimensions
+        super().__init__(f"{widget_id}: cannot apply scope {', '.join(dimensions)}")
+
+
+# The message a refused caller sees. It names no dimension, column or mart.
+SCOPE_REFUSAL_MESSAGE = "This widget cannot be limited to your data scope."
+
+# Widgets whose SQL is locked to one value of a dimension they have no column
+# for. The dimension counts as applied only when that value is inside the
+# caller's scope; a caller scoped to any other value is refused.
+SCOPE_FIXED: dict[str, dict[str, str]] = {
+    # _sv_cascade_sql filters programme_id to the literal below.
+    "sv-cascade-hiv":  {"programme": "HIV"},
+    "sv-cascade-tb":   {"programme": "TB"},
+    "sv-cascade-mnch": {"programme": "MNCH"},
+    "sv-cascade-ncd":  {"programme": "NCD"},
+}
+
+_PUBLIC_REASON = ("public page widget: the same rows are granted to R-PUB-ANON "
+                  "and served to anonymous visitors, so a scoped caller sees "
+                  "nothing beyond what the public sees")
+
+# Reviewed exemptions, per widget and per dimension. Each must hold for every
+# value of that dimension, not only for today's users. Adding an entry means
+# the widget serves figures that are NOT narrowed by that dimension to callers
+# scoped on it, so every entry needs a reason that says why that is safe.
+# Not exempt on purpose: ov-source-pulse for programme. Its IDSR row returns the
+# weekly case volume of every notifiable disease in reports_received, which is
+# a cross-programme figure even though the card shows it as not measured.
+SCOPE_EXEMPT: dict[str, dict[str, str]] = {
+    "ov-trust-mapping": {
+        "programme": ("share of MFR facilities linked to a DHIS2 org unit; a "
+                      "registry measure with no programme axis"),
+    },
+    "ov-trust-silent": {
+        "programme": ("count of facilities with no recent HCMIS stock event; a "
+                      "facility reporting status with no programme axis"),
+    },
+    "pub-hero": {"programme": _PUBLIC_REASON, "facility": _PUBLIC_REASON},
+    "pub-supply": {"geography": _PUBLIC_REASON, "programme": _PUBLIC_REASON,
+                   "facility": _PUBLIC_REASON},
+    "pub-insights": {"facility": _PUBLIC_REASON},
+    "pub-region": {"facility": _PUBLIC_REASON},
+    "pub-zm-kpi": {"facility": _PUBLIC_REASON},
+    "pub-zm-province": {"facility": _PUBLIC_REASON},
+}
+
+
+def _scope_column(fetcher: Fetcher, dim: str) -> str | None:
+    """The column _where applies for an OPA scope dimension (None if none)."""
+    if dim == "geography":
+        return fetcher.geo_col
+    if dim == "programme":
+        return fetcher.prog_col
+    return None
+
+
+def unapplied_scope(widget_id: str, row_filter: dict[str, Any] | None) -> list[str]:
+    """Scope dimensions in OPA's row_filter that this widget would NOT apply:
+    no column, no matching fixed value, no exemption. Empty list = safe to
+    serve. Unbound widgets (no fetcher) return no data, so nothing to check."""
+    fetcher = FETCHERS.get(widget_id)
+    if fetcher is None:
+        return []
+    gaps: list[str] = []
+    for dim in DIMENSIONS:
+        vals = (row_filter or {}).get(dim)
+        if not vals:
+            continue
+        if _scope_column(fetcher, dim):
+            continue
+        fixed = SCOPE_FIXED.get(widget_id, {}).get(dim)
+        if fixed is not None and fixed in {str(v) for v in vals}:
+            continue
+        if dim in SCOPE_EXEMPT.get(widget_id, {}):
+            continue
+        gaps.append(dim)
+    return gaps
+
+
+def require_scope_applied(widget_id: str, row_filter: dict[str, Any] | None) -> None:
+    """Raise ScopeNotApplicable when the widget cannot apply the caller's scope.
+    Call with OPA's row_filter (the scope obligation), not the UI-merged one."""
+    gaps = unapplied_scope(widget_id, row_filter)
+    if gaps:
+        log.info("scope refusal: widget=%s dimensions=%s", widget_id, ",".join(gaps))
+        raise ScopeNotApplicable(widget_id, gaps)
+
 
 def widget_supports(widget_id: str) -> dict[str, bool] | None:
     """supports{} for the resolved dashboard spec: which global-filter dims the

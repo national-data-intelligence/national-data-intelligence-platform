@@ -14,6 +14,7 @@ import csv
 import datetime as dt
 import io
 import json as _json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -22,9 +23,10 @@ from pydantic import BaseModel, Field
 from ..auth import UserCtx, get_user
 from .. import mart_attrs, masking, minio_client, ops_db, opa, permissions, trino_client
 from ..mart_attrs import MartAttrsMissing
-from ..dimensions import columns_for
+from ..dimensions import SCOPE_REFUSAL_MESSAGE_MART, columns_for, unmapped_scope
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
+log = logging.getLogger("gateway.routes.reports")
 
 _FMT = ("xlsx", "csv", "html")
 
@@ -194,6 +196,16 @@ async def generate_report(user: UserCtx = Depends(get_user),
     # Enforce the decision at the ROW + COLUMN level: AND OPA's row_filter into the
     # WHERE (mapped generically to the mart's columns) and drop masked columns.
     martcols = await _mart_columns(schema, table)
+    # Fail closed: a scope dimension the mart has no column for would otherwise
+    # be skipped below and the report would carry unscoped rows.
+    gaps = unmapped_scope(decision.row_filter, martcols)
+    if gaps:
+        log.info("scope refusal: report mart=%s dimensions=%s", mart, ",".join(gaps))
+        await ops_db.log_policy_decision(
+            user=user, action="export", resource=mart, decision="deny",
+            rule_hits=decision.rule_hits,
+            explanation={"reason": "scope not applicable", "dimensions": gaps})
+        raise HTTPException(403, SCOPE_REFUSAL_MESSAGE_MART)
     for dim, vals in (decision.row_filter or {}).items():
         if not vals:
             continue

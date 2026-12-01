@@ -154,7 +154,8 @@ async def widget_data(widget_id: str, request: Request,
     # ALLOW a legitimate read instead of denying on a missing data_class — and we
     # push the caller's user_scope so OPA returns a row_filter the fetcher applies.
     # Unbound widgets fall back to the widget's requires (may be incomplete).
-    from ..fetchers import DZ_MODELS, FETCHERS, PERIOD_KEYS, merge_ui_filters
+    from ..fetchers import (DZ_MODELS, FETCHERS, PERIOD_KEYS, SCOPE_REFUSAL_MESSAGE,
+                            ScopeNotApplicable, merge_ui_filters, require_scope_applied)
     fetcher = FETCHERS.get(widget_id)
     opa_payload: dict[str, Any] = {"decision": "skipped (no mart binding)"}
     decision = None
@@ -183,6 +184,14 @@ async def widget_data(widget_id: str, request: Request,
         }
         if not decision.allow:
             raise HTTPException(403, "mart-level policy denied: " + (decision.reason or ""))
+        # (3a) fail closed on scope: every dimension of OPA's row_filter must be
+        # applied by this widget's SQL (or be a reviewed exemption), else the
+        # widget would serve unscoped rows. Checked on OPA's obligation, before
+        # the UI narrowing is folded in.
+        try:
+            require_scope_applied(widget_id, decision.row_filter)
+        except ScopeNotApplicable:
+            raise HTTPException(403, SCOPE_REFUSAL_MESSAGE)
 
     # (3b) fold the UI's validated filter params into OPA's row_filter scope —
     # NARROW-ONLY (a role locked to ['OR'] with UI 'OR' stays ['OR']; UI 'all'
