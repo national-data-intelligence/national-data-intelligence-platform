@@ -133,9 +133,16 @@ function wire(trigger: HTMLElement, text: string): () => void {
   const onLeave = (e: PointerEvent) => { if (e.pointerType === 'mouse' && owner === trigger && !pinned) hide(); };
   const onFocus = () => { if (isKeyboardFocus(trigger)) show(trigger, text); };
   const onBlur = () => { if (owner === trigger) hide(); };
-  // Tap (touch) or click: toggle a pinned tooltip.
-  const onClick = (e: MouseEvent) => {
-    e.stopPropagation();
+  // Tap (touch) or click: toggle a pinned tooltip, unless the trigger is itself
+  // a link or control (or sits inside one): then the click keeps its own action
+  // (open a page, sort, expand) and the tooltip stays a hover and focus aid.
+  // The click is never stopped, so card-level click handlers still see it.
+  const actsOnClick = (): boolean => {
+    if (trigger.closest('a, button, [role="button"], [role="link"], summary, select, input')) return true;
+    try { return getComputedStyle(trigger).cursor === 'pointer'; } catch { return false; }
+  };
+  const onClick = () => {
+    if (actsOnClick()) { if (owner === trigger) hide(); return; }
     if (owner === trigger && pinned) { hide(); return; }
     show(trigger, text);
     pinned = true;
@@ -143,8 +150,9 @@ function wire(trigger: HTMLElement, text: string): () => void {
   const onKey = (e: KeyboardEvent) => {
     // Non-button targets get Enter and Space too, so keyboard users can pin it.
     if (trigger.tagName !== 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) {
+      if (actsOnClick()) return;
       e.preventDefault();
-      onClick(e as unknown as MouseEvent);
+      onClick();
     }
   };
   trigger.addEventListener('pointerenter', onEnter);
