@@ -39,6 +39,13 @@
 
     as_of_date is the latest HCMIS stock date in the warehouse (the date every
     active episode is measured to).
+
+    Types. Every numeric output has a fixed precision: soh, amc, requested and
+    issued numeric(18,4) (the four decimal places HCMIS carries, so no value is
+    rounded), days_out and days_with_stock numeric(6,1). The Postgres connector
+    of Trino skips an unbounded numeric unless the session sets a decimal
+    mapping, which only the gateway does; fixed precision keeps the columns
+    visible to every client (SQL editor, exports).
 */
 {{ config(materialized='table') }}
 WITH item AS (
@@ -132,13 +139,13 @@ SELECT
     month_start,
     stock_date,
     days_in_month,
-    soh,
-    amc,
-    requested,
-    issued,
+    soh::numeric(18,4)                          AS soh,
+    amc::numeric(18,4)                          AS amc,
+    requested::numeric(18,4)                    AS requested,
+    issued::numeric(18,4)                       AS issued,
     is_out,
     duration_basis,
-    days_out,
-    days_in_month - days_out AS days_with_stock,
+    days_out::numeric(6,1)                      AS days_out,
+    (days_in_month - days_out)::numeric(6,1)    AS days_with_stock,
     (SELECT MAX(stock_date) FROM monthly) AS as_of_date
 FROM dayed
