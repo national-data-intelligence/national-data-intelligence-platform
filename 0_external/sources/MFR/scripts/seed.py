@@ -279,10 +279,13 @@ def main() -> None:
 
     # ── Facilities ──
     fac_entries: list[dict] = []
-    woreda_by_pair: dict[tuple[str, str], str] = {(w["region_id"], w["name"]): w["woreda_id"] for w in woredas}
+    # Matched without regard to case: woredas.json carries the display name
+    # (build_sample._display_case capitalises names the registry has in lower
+    # case) while each facility keeps the raw registry string.
+    woreda_by_pair: dict[tuple[str, str], str] = {(w["region_id"], w["name"].casefold()): w["woreda_id"] for w in woredas}
     for f in facilities:
         rid = f["region_id"]
-        wid = woreda_by_pair.get((rid, f.get("woreda") or ""))
+        wid = woreda_by_pair.get((rid, (f.get("woreda") or "").casefold()))
         parent_ref = ref(SYS_WOREDA, wid) if wid else ref(SYS_REGION, rid)
         fid = f["facility_id"]
         type_text = f["tier_name"]

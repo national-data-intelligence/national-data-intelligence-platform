@@ -98,7 +98,10 @@ models:
       soh/amc), from HCMIS hub stock events allocated through the
       epss_hub_catchment seed (hubs serve multi-region catchments — CE/SW
       have no hub of their own). Backs rm-stock-heatmap and the readiness
-      leg of dz-region-map. Covers all 14 regions.
+      leg of dz-region-map. Covers all 14 regions. A hub's stock and
+      consumption are the SUM over its supply modes at the month's latest
+      stock date (each mode row is its own stock account), as in the events
+      and forecast marts; then the catchment weights apply.
     columns:
       - name: month_id
         tests: [not_null]
@@ -106,18 +109,120 @@ models:
         tests: [not_null]
       - name: region_id
         tests: [not_null]
+      - name: soh_eom_avg
+        description: "Region's catchment-weighted end-of-month stock on hand: sum over hubs of weight x (sum over supply modes)."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 OR soh_eom_avg IS NULL"
+      - name: amc
+        description: "Region's catchment-weighted average monthly consumption, summed over supply modes like soh_eom_avg."
+      - name: mos
+        description: "Months of stock = soh_eom_avg / amc."
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [month_id, commodity_name, region_id]
+  - name: mart_supply_stockout_days
+    description: |
+      One row per HUB x commodity x month (HCMIS month-end snapshot, summed
+      over supply modes): closing stock, requested and issued quantities, and
+      the days of the month the hub was without stock. The single definition
+      of days without stock. Rule: when the month closes at zero and
+      requested > issued, days_out = days_in_month x (requested - issued) /
+      requested, rounded to 0.1 (duration_basis derived_from_demand); when it
+      closes at zero otherwise, the whole month (duration_basis
+      inferred_month, an upper bound: the days were not measured); else 0.
+      days_in_month is the calendar month's length. Numeric columns have a
+      fixed precision so every Trino client reads them: quantities
+      numeric(18,4), days numeric(6,1).
+    columns:
+      - name: hub_id
+        tests: [not_null]
+      - name: commodity_name
+        tests: [not_null]
+      - name: month_id
+        tests: [not_null]
+      - name: stock_date
+        description: "The month's HCMIS stock date (month end)."
+        tests: [not_null]
+      - name: days_in_month
+        description: "Calendar days in the month."
+        tests: [not_null]
+      - name: is_out
+        description: "Closing stock (soh summed over supply modes) <= 0 at the month end."
+        tests: [not_null]
+      - name: soh
+        description: "Closing stock summed over supply modes, numeric(18,4)."
+      - name: amc
+        description: "12-month average consumption summed over supply modes, numeric(18,4)."
+      - name: requested
+        description: "standard_quantity_requested summed over supply modes (the demand the hub was asked to serve), numeric(18,4)."
+      - name: issued
+        description: "standard_issued summed over supply modes, numeric(18,4)."
+      - name: duration_basis
+        description: "derived_from_demand (days from requested and issued), inferred_month (month-end stock only, whole month counted), NULL when not out."
+        tests:
+          - accepted_values:
+              values: [derived_from_demand, inferred_month]
+      - name: days_out
+        description: "Days of the month without stock (0.1 day), numeric(6,1). Derived months: days_in_month x (requested - issued) / requested. Inferred months: days_in_month (upper bound)."
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND days_out <= days_in_month"
+      - name: days_with_stock
+        description: "days_in_month - days_out, numeric(6,1)."
+      - name: as_of_date
+        description: "Latest HCMIS stock date in the warehouse."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [hub_id, commodity_name, month_id]
+      - dbt_utils.expression_is_true:
+          expression: "(duration_basis IS NOT NULL) = is_out"
+
+  - name: mart_supply_stockout_region_month
+    description: |
+      One row per region x commodity x month in which a hub serving the
+      region closed at zero stock. weighted_days_out = SUM over the stocked-out
+      hubs of days_out x the hub's share of the region's supply (catchment
+      weight x hub amc, per month); hub_days_out is the unweighted sum. Read by
+      mart_stockout_service_impact and mart_service_demand_estimate so both use
+      the same days.
+    columns:
+      - name: region_id
+        tests: [not_null]
+      - name: commodity_name
+        tests: [not_null]
+      - name: month_id
+        tests: [not_null]
+      - name: hub_days_out
+        description: "Sum of the stocked-out hubs' own days without stock (unweighted), numeric(6,1)."
+        tests: [not_null]
+      - name: weighted_days_out
+        description: "The region's days without supply: hub days x hub share, numeric(6,1). NULL when a stocked-out hub had no consumption (share unknown)."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND weighted_days_out <= days_in_month OR weighted_days_out IS NULL"
+      - name: duration_basis
+        description: "derived_from_demand when every stocked-out hub's month was derived, else inferred_month."
+        tests:
+          - not_null
+          - accepted_values:
+              values: [derived_from_demand, inferred_month]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [region_id, commodity_name, month_id]
+
   - name: mart_supply_stockout_events
     description: |
-      One row per stockout EPISODE (contiguous zero-stock months for a
-      HUB × commodity, gaps-and-islands over monthly SOH) × affected region
-      (exploded through epss_hub_catchment — a region-scoped user sees the
-      hub outages that threaten their supply; hub_id/hub_name carry the
-      physical location). severity = disruption by duration: Critical (3+
-      months out), High (2), Moderate (1). Backs rm-events. May be sparse
-      when stock is healthy (honest empty).
+      One row per stockout EPISODE (contiguous months a HUB x commodity
+      closed at zero stock, gaps-and-islands over mart_supply_stockout_days)
+      x affected region (exploded through epss_hub_catchment; hub_id/hub_name
+      carry the physical location). days_out is the sum of the episode's days
+      without stock (derived from requested and issued where measurable,
+      the whole month where only month-end stock is known);
+      duration_basis says which. severity bands the days: Moderate up to 31,
+      High 32 to 62, Critical over 62. Backs rm-events. May be sparse when
+      stock is healthy (honest empty).
     columns:
       - name: episode_id
         tests: [not_null, unique]
@@ -127,18 +232,50 @@ models:
         tests: [not_null]
       - name: commodity_name
         tests: [not_null]
+      - name: days_out
+        description: "Days without stock over the episode (0.1 day), numeric(6,1). An upper bound when duration_basis is inferred_month."
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND days_out <= months_out * 31"
       - name: severity
+        description: "Banded on days_out: Moderate up to 31 days, High 32 to 62, Critical over 62."
         tests:
           - not_null
           - accepted_values:
               values: [Critical, High, Moderate]
+      - name: duration_basis
+        description: "derived_from_demand when every month's days came from requested and issued quantities; inferred_month when any month is known only from its month-end stock (days_out is then an upper bound)."
+        tests:
+          - not_null
+          - accepted_values:
+              values: [derived_from_demand, inferred_month]
+      - name: stockout_start_date
+        description: "Derived episodes: the day the stock ran out (first month start + whole days of stock, days_in_month - days_out). NULL for inferred episodes (not measured)."
+      - name: as_of_date
+        description: "Latest HCMIS stock date: an active episode's days run to this date."
+        tests: [not_null]
+      - name: requested_units
+        description: "Requested quantity over the episode's months, summed over supply modes, numeric(14,1)."
+      - name: issued_units
+        description: "Issued quantity over the episode's months, summed over supply modes, numeric(14,1)."
+      - name: duration_note
+        description: "duration_basis in words, for display."
+        tests: [not_null]
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "(stockout_start_date IS NOT NULL) = (duration_basis = 'derived_from_demand')"
+      - dbt_utils.expression_is_true:
+          expression: "stockout_start_date IS NULL OR stockout_start_date <= as_of_date"
   - name: mart_supply_outbreak_response
     description: |
       "Act this week" — outbreak pressure (IDSR 4-week signal + trend) ×
       response-commodity stock (catchment-blended latest-month mos), joined
       through disease_response_map. commodity NULL = no tracked
       countermeasure (honest absence). act_score ranks by cases × supply
-      severity. Backs rm-act-week.
+      severity. Backs rm-act-week. The 4-week windows end at the anchor
+      week of mart_idsr_reference_week (last complete week of the reference
+      period); the partial week after it is in neither window.
     columns:
       - name: region_id
         tests: [not_null]
@@ -156,6 +293,9 @@ models:
               values: [stockout, critical, tight, ok, no_countermeasure, no_stock_data]
       - name: act_score
         tests: [not_null]
+      - name: anchor_week_start
+        description: "Last week of the current 4-week window (the anchor week)."
+        tests: [not_null]
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [region_id, disease_code, commodity_id]
@@ -167,14 +307,45 @@ models:
       the woreda with the most recent cases, and a priority band from the
       rules written in the model header (Immediate, This week, Monitor) with a
       generated reason. Backs the Overview's Priority concerns and the
-      priority reason on rm-act-week.
+      priority reason on rm-act-week. Case counts are anchored on the last
+      complete week of the reference period (mart_idsr_reference_week); the
+      partial week after it is carried apart (cases_partial_week) and never
+      enters the rule. Stock is a monthly observation (stock_month).
     columns:
       - name: region_id
         tests: [not_null]
       - name: disease_code
         tests: [not_null]
       - name: cases_4w
+        description: "Region x disease cases in the anchor week and the 3 weeks before it."
         tests: [not_null]
+      - name: cases_prior_4w
+        description: "Region x disease cases in the 4 weeks before the current window."
+      - name: as_of_week
+        description: "The anchor week (same as anchor_week_start); kept for existing readers."
+        tests: [not_null]
+      - name: reference_period_end
+        description: "Last day of the reference period."
+        tests: [not_null]
+      - name: anchor_week_start
+        description: "Monday of the last complete week of the reference period."
+        tests: [not_null]
+      - name: anchor_week_end
+        description: "Sunday of the anchor week."
+        tests: [not_null]
+      - name: cases_anchor_week
+        description: "Region x disease cases in the anchor week."
+        tests: [not_null]
+      - name: partial_week_start
+        description: "Monday of the partial week after the anchor (ends after the reference period end); NULL when there is none."
+      - name: partial_week_days_in_period
+        description: "Days of the partial week inside the reference period."
+      - name: cases_partial_week
+        description: "Region x disease cases in the partial week; display only, never in a comparison. NULL when there is no partial week."
+      - name: stock_month
+        description: "Month of the stock observation (monthly)."
+      - name: hotspot_woreda_name
+        description: "Woreda with the most cases in the current 4-week window (display name from the DHIS2 org unit)."
       - name: priority_band
         tests:
           - not_null
@@ -188,27 +359,30 @@ models:
 
   - name: mart_stockout_service_impact
     description: |
-      Stockout cost in services per (region × commodity) over the 12 months
+      Stockout cost in services per (region x commodity) over the 12 months
       ending at the latest stock month (window_start_month to
-      window_end_month): hub days out in the window, weighted by the share of
-      the region's supply the hub carries (catchment weight × hub AMC, the
-      mart_supply_region_stock allocation), × the enabled indicator's avg
-      monthly regional volume / 30. est_missed_services is DERIVED or NULL
-      (no enables linkage), never guessed; consumers must label it an
-      estimate. Backs rm-stockout-impact and the rm-hero missed-services card.
+      window_end_month). Days come from mart_supply_stockout_region_month
+      (hub days, and hub days x the hub's share of the region's supply).
+      est_missed_services is an ESTIMATE read from mart_service_demand_estimate
+      (the same model the Service demand line reads): the volume delivered on
+      the days with stock in the stockout month, scaled to the days without
+      stock (delivered / days with stock x days out). It is NULL when no month
+      could be estimated (days not measured, or no linkage); consumers must
+      label it an estimate. Backs rm-stockout-impact and the rm-hero
+      missed-services card.
     columns:
       - name: region_id
         tests: [not_null]
       - name: commodity_name
         tests: [not_null]
       - name: days_out_12m
-        description: "Unweighted hub days out inside the window (months x 30)."
+        description: "Unweighted hub days without stock inside the window (derived days, or whole months where only month-end stock is known), numeric(6,1)."
         tests:
           - not_null
           - dbt_utils.expression_is_true:
-              expression: "> 0"
+              expression: ">= 0"
       - name: weighted_days_out_12m
-        description: "Hub days out x the hub's share of the region's supply. NULL when a share is missing."
+        description: "Hub days out x the hub's share of the region's supply, per month, summed, numeric(6,1). NULL when a share is missing."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND weighted_days_out_12m <= days_out_12m OR weighted_days_out_12m IS NULL"
@@ -216,11 +390,46 @@ models:
         tests: [not_null]
       - name: window_end_month
         tests: [not_null]
+      - name: monthly_service_volume
+        description: "Average monthly regional volume of the enabled indicator in the window, numeric(14,0). Context only; not the estimate's baseline."
       - name: est_missed_services
+        description: "ESTIMATE of services not delivered: sum over the window's estimated months of delivered / days with stock x days without stock (from mart_service_demand_estimate), numeric(14,1). NULL when no month could be estimated."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR est_missed_services IS NULL"
+      - name: service_link_status
+        description: "Why an estimate is present or absent: mapped, no_service_indicator (no DHIS2 indicator for the commodity's service), no_service_volume, no_hub_share, no_reference. A mapped row has no estimate when its days were not measured (service_link_note says so)."
+        tests:
+          - not_null
+          - accepted_values:
+              values: [mapped, no_service_indicator, no_service_volume, no_hub_share, no_reference]
+      - name: service_link_note
+        description: "service_link_status in words, for display."
+        tests: [not_null]
+      - name: estimate_basis
+        description: "derived_from_demand when every stockout month in the window has measured days, inferred_month when none has, mixed otherwise."
+        tests:
+          - not_null
+          - accepted_values:
+              values: [derived_from_demand, inferred_month, mixed]
+      - name: months_estimated
+        description: "Months in the window with an estimate (estimate_status estimated in mart_service_demand_estimate)."
+        tests: [not_null]
+      - name: baseline_delivered
+        description: "Volume delivered in the estimated months (the baseline numerator), numeric(14,1)."
+      - name: baseline_days_with_stock
+        description: "Days with stock in the estimated months (the baseline denominator), numeric(6,1)."
+      - name: days_out_estimated
+        description: "The region's days without supply in the estimated months, numeric(6,1)."
+      - name: estimated_demand
+        description: "ESTIMATE of demand in the estimated months: baseline_delivered + est_missed_services, numeric(14,1)."
+      - name: baseline_label
+        description: "The baseline in words, for display."
     tests:
+      # an estimate exists only for a mapped commodity, and exactly when a
+      # month in the window could be estimated
+      - dbt_utils.expression_is_true:
+          expression: "(est_missed_services IS NOT NULL) = (service_link_status = 'mapped' AND months_estimated > 0)"
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [region_id, commodity_name]
 
@@ -238,22 +447,33 @@ models:
       - name: commodity_name
         tests: [not_null]
       - name: amc
-        description: "12-month moving average consumption."
+        description: "National 12-month moving average consumption: sum of amc12 over every hub and supply mode at the month's latest stock date."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR amc IS NULL"
       - name: soh_eom_avg
-        description: "Stock on hand, averaged across env/mode/day rows in the month."
+        description: "National end-of-month stock on hand: sum over every hub and supply mode at the month's latest stock date (the name is kept for existing readers)."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR soh_eom_avg IS NULL"
       - name: stockout_days
-        description: "Days in the month with at least one zero-SOH stock event nationwide."
+        description: "Days in the month with at least one zero-SOH stock event nationwide. At the monthly grain of the feed this is 0 or 1; not a duration."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND stockout_days <= 31"
       - name: mos
         description: "Months of supply at month end. NULL when amc is 0/NULL."
+      - name: received
+        description: "Units received in the month (HCMIS quantity column)."
+      - name: wastage_units
+        description: "Units expired plus damaged in the month (HCMIS quantity columns)."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 OR wastage_units IS NULL"
+      - name: received_amount
+        description: "Received in the HCMIS Amount column (value, not units)."
+      - name: wastage_amount
+        description: "Expired plus damaged in the HCMIS Amount columns (value, not units)."
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [month_id, commodity_name]

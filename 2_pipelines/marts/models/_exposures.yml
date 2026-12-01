@@ -2,9 +2,6 @@
 # bindings: the fetchers.py registry (authoritative widget→mart binding) plus
 # the WIDGET_MARTS declarations of route-served widgets (routes/ct.py).
 # Do not edit by hand — rerun the generator, then rebuild the marts image.
-# Tables that are not dbt models/seeds in this project (no exposure edge):
-#   sv-continuity-mnch -> mnch_coverage_v
-#   sv-dropoff-region -> mnch_coverage_v
 
 version: 2
 
@@ -141,9 +138,9 @@ exposures:
     label: "ov-act-first-woredas (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `ov-act-first-woredas` reads bi_idsr.mart_idsr_disease_weekly through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `ov-act-first-woredas` reads bi_supply.mart_priority_concern through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_idsr_disease_weekly')
+      - ref('mart_priority_concern')
     owner:
       name: platform
 
@@ -163,9 +160,9 @@ exposures:
     label: "ov-brief (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `ov-brief` reads bi_supply.mart_supply_outbreak_response through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `ov-brief` reads bi_idsr.mart_idsr_outbreaks through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_supply_outbreak_response')
+      - ref('mart_idsr_outbreaks')
     owner:
       name: platform
 
@@ -295,9 +292,9 @@ exposures:
     label: "ov-trust-mapping (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `ov-trust-mapping` reads bi_facility.mart_facility_capacity through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `ov-trust-mapping` reads bi_quality.mart_registry_linkage through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_facility_capacity')
+      - ref('mart_registry_linkage')
     owner:
       name: platform
 
@@ -353,6 +350,28 @@ exposures:
     description: "Internal BI widget `pub-supply` reads bi_public.mart_supply_stockout_public through the governed gateway (Trino + OPA)."
     depends_on:
       - ref('mart_supply_stockout_public')
+    owner:
+      name: platform
+
+  - name: widget_pub_zm_kpi
+    type: dashboard
+    label: "pub-zm-kpi (Internal BI widget)"
+    maturity: high
+    url: https://internal-bi.127.0.0.1.nip.io/
+    description: "Internal BI widget `pub-zm-kpi` reads bi_supply.mart_pct_kpi through the governed gateway (Trino + OPA)."
+    depends_on:
+      - ref('mart_pct_kpi')
+    owner:
+      name: platform
+
+  - name: widget_pub_zm_province
+    type: dashboard
+    label: "pub-zm-province (Internal BI widget)"
+    maturity: high
+    url: https://internal-bi.127.0.0.1.nip.io/
+    description: "Internal BI widget `pub-zm-province` reads bi_supply.mart_pct_kpi through the governed gateway (Trino + OPA)."
+    depends_on:
+      - ref('mart_pct_kpi')
     owner:
       name: platform
 
@@ -488,6 +507,17 @@ exposures:
     owner:
       name: platform
 
+  - name: widget_rm_stockout_risk_kpi
+    type: dashboard
+    label: "rm-stockout-risk-kpi (Internal BI widget)"
+    maturity: high
+    url: https://internal-bi.127.0.0.1.nip.io/
+    description: "Internal BI widget `rm-stockout-risk-kpi` reads bi_supply.mart_supply_stockout_forecast through the governed gateway (Trino + OPA)."
+    depends_on:
+      - ref('mart_supply_stockout_forecast')
+    owner:
+      name: platform
+
   - name: widget_rm_wastage
     type: dashboard
     label: "rm-wastage (Internal BI widget)"
@@ -576,6 +606,17 @@ exposures:
     owner:
       name: platform
 
+  - name: widget_sv_continuity_mnch
+    type: dashboard
+    label: "sv-continuity-mnch (Internal BI widget)"
+    maturity: high
+    url: https://internal-bi.127.0.0.1.nip.io/
+    description: "Internal BI widget `sv-continuity-mnch` reads bi_hmis.mart_hmis_indicator_coverage through the governed gateway (Trino + OPA)."
+    depends_on:
+      - ref('mart_hmis_indicator_coverage')
+    owner:
+      name: platform
+
   - name: widget_sv_data_trust_table
     type: dashboard
     label: "sv-data-trust-table (Internal BI widget)"
@@ -584,6 +625,17 @@ exposures:
     description: "Internal BI widget `sv-data-trust-table` reads bi_service.mart_reported_vs_recorded through the governed gateway (Trino + OPA)."
     depends_on:
       - ref('mart_reported_vs_recorded')
+    owner:
+      name: platform
+
+  - name: widget_sv_dropoff_region
+    type: dashboard
+    label: "sv-dropoff-region (Internal BI widget)"
+    maturity: high
+    url: https://internal-bi.127.0.0.1.nip.io/
+    description: "Internal BI widget `sv-dropoff-region` reads bi_hmis.mart_hmis_indicator_coverage through the governed gateway (Trino + OPA)."
+    depends_on:
+      - ref('mart_hmis_indicator_coverage')
     owner:
       name: platform
 

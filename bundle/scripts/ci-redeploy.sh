@@ -387,6 +387,10 @@ for d in yaml.safe_load_all(sys.stdin):
 }
 
 if [ "$first_stage" -le 4 ]; then
+  # The raw views come from the staging image too (raw_views.sql); a staging
+  # model over a raw view added in the same change cannot be created until
+  # ch-raw-views has run, so it runs first, in the order seed-realistic uses.
+  [ "$first_stage" -le 1 ] && run_job ch-raw-views 420
   [ "$first_stage" -le 1 ] && run_job dbt-staging 1200
   [ "$first_stage" -le 2 ] && run_job bridge-sync 1800
   [ "$first_stage" -le 3 ] && run_job dbt-vault 2400

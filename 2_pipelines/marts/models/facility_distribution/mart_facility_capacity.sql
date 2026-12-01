@@ -10,6 +10,15 @@
         stock-event link has no facility FK), so the heartbeat is the max
         stock-event date of the facility's environment → online flag.
 
+    Facilities without a linked HCMIS record: hcmis_record_linked is FALSE
+    when no HCMIS institution resolves to the facility. That is what the
+    "silent" reporting_status has measured all along: every HCMIS
+    environment carries the same latest stock date, HCMIS has no
+    facility-level activity date, so a facility is "silent" exactly when it
+    has no linked HCMIS record. The measure is record linkage between DHIS2
+    and HCMIS; it says nothing about supply activity. reporting_status is
+    kept for the existing readers.
+
     facility_tier is the FAC-<region>-<tier>-<hash> code token
     (HP/HC/PHC/MC/PH/GH/SH/DS) — the contract the gateway fetchers
     (rm-hotspots/rm-map/rm-facilities) filter on. Never substitute the
@@ -87,6 +96,12 @@ hcmis_heartbeat AS (
     JOIN env_heartbeat eh USING (environment_id)
     GROUP BY 1
 ),
+-- Facilities an HCMIS institution resolves to (record linkage only).
+hcmis_linked AS (
+    SELECT DISTINCT r.conformed_bk AS facility_id
+    FROM {{ source('nhdw_vault_business', 'v_facility_resolution') }} r
+    WHERE r.source_system = 'HCMIS'
+),
 -- As-of anchor for the reporting window. The synthetic warehouse is loaded to
 -- a fixed "as-of" date (its latest ingested period), which sits months behind
 -- wall-clock in a running demo — so a CURRENT_DATE window marks EVERY facility
@@ -115,11 +130,16 @@ SELECT
     hb.last_reporting_date,
     d.opening_date,
     CASE WHEN hb.last_reporting_date >= (COALESCE((SELECT d FROM asof), CURRENT_DATE) - INTERVAL '60 days')
-         THEN 'online' ELSE 'silent' END AS reporting_status
+         THEN 'online' ELSE 'silent' END AS reporting_status,
+    -- Record linkage, not activity: TRUE when an HCMIS institution resolves to
+    -- this facility in v_facility_resolution. "Facilities without a linked
+    -- HCMIS record" counts the FALSE rows.
+    (hl.facility_id IS NOT NULL) AS hcmis_record_linked
 FROM dhis2 d
 LEFT JOIN mfr_loc       mloc USING (facility_id)
 LEFT JOIN mfr_org_fac   morg USING (facility_id)
 LEFT JOIN hcmis_heartbeat hb USING (facility_id)
+LEFT JOIN hcmis_linked    hl USING (facility_id)
 -- dim join comes LAST and by ON: an ON-joined relation that also carries
 -- facility_id would give the following USING clauses two candidates on their
 -- left side ("common column name appears more than once in left table").

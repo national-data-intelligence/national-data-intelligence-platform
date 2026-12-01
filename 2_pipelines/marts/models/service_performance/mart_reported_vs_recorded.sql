@@ -16,6 +16,10 @@
       ANC visit      → ANC1        Penta3 dose → PENTA3
       HIV test       → HIV-TEST    Malaria RDT → MAL-RDT
       TB screening   → TB-NOTIF    Blood pressure → HTN-SCRN
+
+    programme_id: the indicator's programme as mart_hmis_indicator_coverage
+    carries it (from v_programme_resolution; one programme per indicator), so
+    the Reported vs Recorded widgets can follow the Programme filter.
 */
 /*  NORMALISATION: the demo EMR feed covers ~30 fixture facilities while DHIS2
     covers every reporting facility in the region — raw totals are incomparable
@@ -44,6 +48,7 @@ emr AS (
 ),
 dhis2 AS (
     SELECT region_id, indicator_id, month_id,
+           MAX(programme_id)                      AS programme_id,
            SUM(total_value)::numeric              AS dhis2_reported,
            SUM(facilities_reporting)              AS dhis2_facilities
     FROM {{ ref('mart_hmis_indicator_coverage') }}
@@ -52,7 +57,7 @@ dhis2 AS (
 rates AS (
     SELECT
         e.month_id, e.region_id, e.indicator_id, e.observation,
-        e.emr_recorded, d.dhis2_reported,
+        e.emr_recorded, d.dhis2_reported, d.programme_id,
         e.emr_recorded::numeric  / NULLIF(e.emr_facilities, 0)   AS emr_rate,
         d.dhis2_reported::numeric / NULLIF(d.dhis2_facilities, 0) AS dhis2_rate
     FROM emr e
@@ -70,5 +75,6 @@ SELECT
     CASE WHEN GREATEST(emr_rate, dhis2_rate) > 0
          THEN ROUND(100.0 * LEAST(emr_rate, dhis2_rate)
                     / GREATEST(emr_rate, dhis2_rate), 1)
-         ELSE NULL END AS agreement_pct
+         ELSE NULL END AS agreement_pct,
+    programme_id
 FROM rates

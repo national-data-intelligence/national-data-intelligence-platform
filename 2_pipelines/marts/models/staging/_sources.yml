@@ -6,3 +6,22 @@ sources:
     tables:
       - name: demo_patient_phi
       - name: consent_revocations
+      # DHIS2 reporting contract (landed by the bridge from the staging models
+      # of the same name). Read by mart_idsr_reporting_woreda_week, which
+      # treats an absent table as "not wired" rather than failing.
+      - name: stg_dhis2__data_sets__organisation_units
+        description: "dataSet org-unit assignment: the org units each dataSet expects a report from (expected side of IDSR completeness)."
+      - name: stg_dhis2__complete_data_set_registrations
+        description: "Complete data set registrations: one row per report received (received side of IDSR completeness)."
+      # Source-health metadata only (mart_source_health): the newest landing
+      # copy time per source (the bridge's load_ts, a copy time, never shown as
+      # a refresh date) and, for DHIS2, the lastUpdated the source stamps on
+      # each value.
+      - name: stg_dhis2__data_value_sets
+      - name: stg_dhis2__data_sets
+      - name: stg_hcmiswdm__fact_dailyrecord
+      - name: stg_ethioemr__encounter
+      - name: stg_mfr__organizations
+      - name: stg_elmis_hist__history_requisition
+      - name: stg_climate__weekly
+      - name: stg_mbrana__mflowussd_sohlogs

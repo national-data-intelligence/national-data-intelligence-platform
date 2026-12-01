@@ -7,8 +7,10 @@
     only a national warehouse can put "measles is surging in Gambela" next to
     "the MR vaccine covering Gambela has 0.4 months of stock" in one row.
 
-      · outbreak signal — last 4 ISO weeks of new cases per (region, disease)
-        vs the PRIOR 4 weeks (trend_ratio > 1 = growing);
+      · outbreak signal: the 4 complete ISO weeks to the anchor week of
+        mart_idsr_reference_week (the last complete week of the reference
+        period) vs the 4 weeks before them (trend_ratio > 1 = growing). The
+        partial week after the anchor is left out of both windows;
       · response mapping — disease_response_map seed (GENERATED from
         entity-model.yaml; diseases with no tracked countermeasure appear
         with commodity NULL — surfaced honestly, never faked);
@@ -22,7 +24,7 @@
     NULL as "no tracked countermeasure", not as missing data.
 */
 WITH latest AS (
-    SELECT MAX(week_start) AS wk FROM {{ ref('mart_idsr_disease_weekly') }}
+    SELECT anchor_week_start AS wk FROM {{ ref('mart_idsr_reference_week') }}
 ),
 sig AS (
     SELECT
@@ -38,6 +40,7 @@ sig AS (
             WHERE w.week_start >  latest.wk - INTERVAL '28 days') AS deaths_4w
     FROM {{ ref('mart_idsr_disease_weekly') }} w
     CROSS JOIN latest
+    WHERE w.week_start <= latest.wk
     GROUP BY 1, 2
     HAVING SUM(w.new_cases) FILTER (
         WHERE w.week_start > latest.wk - INTERVAL '28 days') > 0
@@ -70,7 +73,8 @@ joined AS (
             WHEN st.mos < 1              THEN 'critical'
             WHEN st.mos < 3              THEN 'tight'
             ELSE 'ok'
-        END AS supply_status
+        END AS supply_status,
+        (SELECT wk FROM latest) AS anchor_week_start
     FROM sig
     LEFT JOIN {{ ref('disease_response_map') }} m USING (disease_code)
     LEFT JOIN {{ ref('commodity_reference') }} cr ON cr.commodity_id = m.commodity_id

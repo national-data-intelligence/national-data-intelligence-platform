@@ -22,6 +22,18 @@ Dry run: --dry-run DIR writes the dataValues it would push (and the marker) to
 DIR, reading the woredas from the entity-model build instead of DHIS2. Nothing
 is sent anywhere.
 
+Reporting completeness: NHDW_IDSR_COMPLETENESS=on (the default) models the
+weekly report itself, not only its cases. The expected reports are every
+woreda the IDSR_WEEKLY dataSet is assigned to times every week of the series
+(reporting_manifest). Each expected report is received or deliberately
+missing (a per-woreda compliance drawn from its own random stream, see
+REPORTING_SALT). A received report is a complete data set registration plus
+its values, with an explicit 0 for every case element of a disease the woreda
+reports on and had no case of that week (the IDSR case elements carry
+zeroIsSignificant so DHIS2 keeps the zero). A missing report has no
+registration and no values. NHDW_IDSR_COMPLETENESS=off reproduces the earlier
+generator, which wrote neither zeros nor registrations.
+
 Replaces the retired CSV-append path (generate_idsr_dhis2.py -> bundle
 seed CSVs), which only worked while seed-minio was the ingestion stand-in.
 
@@ -65,9 +77,40 @@ CLIMATE_CSV = REPO_ROOT / "bundle/seeds/sources/climate/weekly.csv"
 SCENARIO_DIR = ROOT.parent / "scenarios"
 
 # Marker version stamped into the DHIS2 dataStore (nhdw-synth/idsr). 1 was the
-# generator before it carried a marker; 2 adds the optional scenario.
-SYNTH_VERSION = 2
+# generator before it carried a marker; 2 adds the optional scenario; 3 adds
+# reporting completeness (NHDW_IDSR_COMPLETENESS=off still writes version 2).
+SYNTH_VERSION = 3
+LEGACY_SYNTH_VERSION = 2
 MARKER_NAMESPACE = "nhdw-synth"
+
+# Reporting completeness.
+# Expected reports come from the IDSR_WEEKLY dataSet assignment (the woredas
+# fetch_woredas picks, which seed_idsr assigns the dataSet to) x the weeks of
+# iso_weeks(). Whether each one arrived is drawn from a random stream of its
+# own, seeded per woreda from REPORTING_SALT, never from RNG: the case draws,
+# and so every value of a received report, stay exactly as before.
+# Rate: each woreda gets a weekly compliance between 93% and 99.5% (mean
+# 96.25%), so roughly 3 to 4% of expected reports are missing once the kept
+# weeks below are taken out. That stays well above the 80% completeness
+# target of the WHO AFRO IDSR guidelines and leaves a small, visible gap
+# rather than an outage.
+# Kept whole, so the demonstration story reads the same records whatever
+# the draw: the comparison region (PROTECTED_REGIONS) never misses a week; no
+# woreda-week inside any scenario's IDSR outbreak window is missing; and no
+# woreda of the scenario's region misses one of the scenario's last
+# STORY_REGION_WEEKS weeks (for bg-malaria-2026: W09 to W27). Why that far
+# back: the episode mart reads a missing report as 0 cases, and its
+# baseline for week t is weeks t-10 to t-3, so a gap as early as W11 lowers
+# the baseline of the first surge week (W22) and merges the seasonal rise
+# into the surge; W09 leaves margin for the baselines of W22 to W27. It also
+# covers the latest four complete weeks and the four they are compared with.
+# Scenarios are read from every file in SCENARIO_DIR, enabled or not, so the
+# manifest does not depend on NHDW_SCENARIO. The rest of the country is not
+# protected: its totals follow the missing reports.
+REPORTING_SALT = "idsr-reporting"
+WOREDA_COMPLIANCE = (0.93, 0.995)
+PROTECTED_REGIONS = ("GA",)
+STORY_REGION_WEEKS = 19
 
 N_WEEKS = 53
 DS_CODE = "IDSR_WEEKLY"
@@ -101,12 +144,20 @@ class Dhis2:
     def post(self, path, body, **params):
         return self._req("POST", path, body=body, params=params or None)
 
-    def post_datavalues(self, values):
+    def post_datavalues(self, values, strategy="CREATE_AND_UPDATE"):
         """POST dataValues tolerating 409 WARNING (DHIS2 imports the valid rows and
         reports per-row conflicts as WARNING — that is NOT a failure). Returns the
-        ImportSummary either way."""
-        url = f"{self.base}/api/dataValueSets?importStrategy=CREATE_AND_UPDATE&dryRun=false"
-        data = json.dumps({"dataValues": values}).encode()
+        ImportSummary either way. strategy DELETE removes the listed values."""
+        return self._import("dataValueSets", {"dataValues": values}, strategy)
+
+    def post_registrations(self, regs):
+        """POST completeDataSetRegistrations (same 409 WARNING tolerance)."""
+        return self._import("completeDataSetRegistrations",
+                            {"completeDataSetRegistrations": regs}, "CREATE_AND_UPDATE")
+
+    def _import(self, endpoint, payload, strategy):
+        url = f"{self.base}/api/{endpoint}?importStrategy={strategy}&dryRun=false"
+        data = json.dumps(payload).encode()
         req = urllib.request.Request(url, data=data, method="POST", headers=self.headers)
         try:
             with urllib.request.urlopen(req, timeout=600) as r:
@@ -115,7 +166,7 @@ class Dhis2:
             body = json.loads(e.read().decode(errors="ignore") or "{}")
             if e.code == 409 and body.get("status") == "WARNING":
                 return body
-            raise RuntimeError(f"dataValueSets -> {e.code}: {json.dumps(body)[:400]}") from e
+            raise RuntimeError(f"{endpoint} -> {e.code}: {json.dumps(body)[:400]}") from e
 
 
 def log(m):
@@ -181,6 +232,13 @@ N_WOREDAS = {"OR": 6, "AM": 6, "TI": 4, "SO": 4, "SI": 3, "SW": 3, "SE": 3, "CE"
 def region_weight(field, pop_w, malaria, belt, lowland):
     return {"malaria": malaria, "belt": belt, "lowland": lowland, "pop": pop_w / 35.0, "": 1.0}[field]
 
+def completeness_enabled():
+    v = os.environ.get("NHDW_IDSR_COMPLETENESS", "").strip().lower() or "on"
+    if v not in ("on", "off"):
+        raise SystemExit(f"NHDW_IDSR_COMPLETENESS={v!r}: use on or off")
+    return v == "on"
+
+
 def _binom(n, p, rng=None):
     rng = rng or RNG
     return sum(1 for _ in range(n) if rng.random() < p)
@@ -218,10 +276,79 @@ def scenario_rng(scenario):
     return random.Random(f"{scenario['name']}|idsr") if scenario else None
 
 
-def marker(scenario):
+def marker(scenario, manifest=None):
+    if manifest is None:
+        return {"generator": "seed_idsr_dhis2", "synth_version": LEGACY_SYNTH_VERSION,
+                "scenario": scenario["name"] if scenario else None,
+                "synthetic": True}
+    received = sum(1 for r in manifest if r[4])
     return {"generator": "seed_idsr_dhis2", "synth_version": SYNTH_VERSION,
             "scenario": scenario["name"] if scenario else None,
-            "synthetic": True}
+            "synthetic": True,
+            "reporting": {"expected": len(manifest), "received": received,
+                          "missing": len(manifest) - received,
+                          "woreda_compliance": list(WOREDA_COMPLIANCE),
+                          "protected_regions": list(PROTECTED_REGIONS),
+                          "story_region_weeks": STORY_REGION_WEEKS}}
+
+
+def _scenario_idsr_blocks():
+    for spec in sorted(SCENARIO_DIR.glob("*.json")):
+        o = (json.loads(spec.read_text()) or {}).get("idsr")
+        if o:
+            yield o
+
+
+def protected_woreda_weeks():
+    """{(woreda_code, iso_year, iso_week)} inside any scenario's IDSR outbreak
+    window, read from every scenario file whether or not it is enabled."""
+    out = set()
+    for o in _scenario_idsr_blocks():
+        for w in range(int(o["first_week"]), int(o["last_week"]) + 1):
+            out.add((o["woreda"], int(o.get("year", 2026)), w))
+    return out
+
+
+def protected_region_weeks():
+    """{(region, iso_year, iso_week)}: the last STORY_REGION_WEEKS weeks of any
+    scenario's IDSR window, for every woreda of the scenario's region (the
+    region is the second part of the woreda code, WOR-<region>-...)."""
+    out = set()
+    for o in _scenario_idsr_blocks():
+        region = o["woreda"].split("-")[1]
+        last = int(o["last_week"])
+        for w in range(last - STORY_REGION_WEEKS + 1, last + 1):
+            out.add((region, int(o.get("year", 2026)), w))
+    return out
+
+
+def reporting_manifest(woredas):
+    """Every expected weekly report, in a fixed order:
+    [(region, ou_uid, woreda_code, period, received)]."""
+    weeks = iso_weeks()
+    protected = protected_woreda_weeks()
+    region_weeks = protected_region_weeks()
+    out = []
+    for reg in sorted(woredas):
+        for ou_uid, code in woredas[reg]:
+            r = random.Random(f"{REPORTING_SALT}|{code}")
+            compliance = r.uniform(*WOREDA_COMPLIANCE)
+            for wk, mon in weeks:
+                y, w, _ = mon.isocalendar()
+                draw = r.random()           # drawn every week: one rule never shifts the next draw
+                received = (reg in PROTECTED_REGIONS or (code, y, w) in protected
+                            or (reg, y, w) in region_weeks or draw < compliance)
+                out.append((reg, ou_uid, code, wk, received))
+    return out
+
+
+def registrations(manifest):
+    """completeDataSetRegistrations for every received report. No completion
+    date is set: DHIS2 records the time it receives the registration, so no
+    submission time is invented."""
+    ds = uid(DS_CODE)
+    return [{"dataSet": ds, "period": wk, "organisationUnit": ou, "completed": True}
+            for _, ou, _, wk, received in manifest if received]
 
 
 def put_marker(api, key, payload):
@@ -295,9 +422,12 @@ def discover_defaults(api):
     return (cc[0]["id"] if cc else DEFAULT_CC), (coc[0]["id"] if coc else None)
 
 
-def build_values(woredas, de_id, scenario=None):
+def build_values(woredas, de_id, scenario=None, manifest=None):
     """Every IDSR dataValue, in push order. Baseline draws come from RNG exactly
-    as before; a scenario only ADDS cases/deaths drawn from its own stream."""
+    as before; a scenario only ADDS cases/deaths drawn from its own stream.
+    With a reporting manifest, a missing report contributes no value and a
+    received one writes an explicit 0 for a case element with no case; every
+    draw is still taken, so the other values do not move."""
     rain, base_rain = load_climate()
     weeks = iso_weeks()
     week_nums = {wk: int(wk.split("W")[1]) for wk, _ in weeks}
@@ -306,6 +436,7 @@ def build_values(woredas, de_id, scenario=None):
         ob[(dz, rg)].append((cw, mag))
     wob = woreda_outbreaks(scenario)
     srng = scenario_rng(scenario)
+    received = None if manifest is None else {(ou, wk): rec for _, ou, _, wk, rec in manifest}
 
     values = []
     for reg, (pop_w, malaria, belt, lowland) in REGION_ATTR.items():
@@ -343,7 +474,12 @@ def build_values(woredas, de_id, scenario=None):
                         extra = max(0, int(srng.gauss(extra_mean, max(1.0, extra_mean ** 0.5))))
                         cases += extra
                         deaths += _binom(extra, cfr, srng)
+                    if received is not None and not received[(ou_uid, wk)]:
+                        continue                # missing report: no values at all
                     if cases <= 0:
+                        if received is not None:
+                            values.append({"dataElement": de_id[(dz, "C")], "period": wk,
+                                           "orgUnit": ou_uid, "value": "0"})
                         continue
                     values.append({"dataElement": de_id[(dz, "C")], "period": wk,
                                    "orgUnit": ou_uid, "value": str(cases)})
@@ -358,16 +494,53 @@ def element_ids():
             for dz, *_ in DISEASES for metric in ("C", "D")}
 
 
+def build_elements(cc_id, completeness):
+    """The IDSR data element payloads. With completeness, the case elements
+    carry zeroIsSignificant so DHIS2 stores an explicit 0 instead of dropping
+    it; deaths are written only when there is a death, so they keep the
+    default."""
+    elements = []
+    for dz, label, *_ in DISEASES:
+        for metric, mname in (("C", "confirmed cases"), ("D", "deaths")):
+            code = f"IDSR-{dz}-{metric}"
+            e = {
+                "id": uid(code), "code": code, "name": f"IDSR {label} — {mname}",
+                "shortName": f"IDSR {dz} {metric}"[:50], "valueType": "NUMBER",
+                "aggregationType": "SUM", "domainType": "AGGREGATE",
+                "categoryCombo": {"id": cc_id},
+            }
+            if completeness and metric == "C":
+                e["zeroIsSignificant"] = True
+            elements.append(e)
+    return elements
+
+
+def write_reporting(out, manifest):
+    """Dry-run files for the expected reports and the registrations."""
+    with open(out / "idsr_reporting_manifest.csv", "w") as f:
+        f.write("region,orgUnit,woreda,period,status\n")
+        for reg, ou, code, wk, rec in manifest:
+            f.write(f"{reg},{ou},{code},{wk},{'received' if rec else 'missing'}\n")
+    with open(out / "idsr_registrations.csv", "w") as f:
+        f.write("dataSet,period,organisationUnit,completed\n")
+        for r in registrations(manifest):
+            f.write(f'{r["dataSet"]},{r["period"]},{r["organisationUnit"]},true\n')
+
+
 def dry_run(out_dir):
     """Write what seed_idsr() would push, without DHIS2."""
     scenario = load_scenario()
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
-    values = build_values(woredas_from_build(), element_ids(), scenario)
+    woredas = woredas_from_build()
+    manifest = reporting_manifest(woredas) if completeness_enabled() else None
+    values = build_values(woredas, element_ids(), scenario, manifest)
     with open(out / "idsr_datavalues.csv", "w") as f:
         f.write("dataElement,period,orgUnit,value\n")
         for v in values:
             f.write(f'{v["dataElement"]},{v["period"]},{v["orgUnit"]},{v["value"]}\n')
-    (out / "idsr_marker.json").write_text(json.dumps(marker(scenario), indent=2) + "\n")
+    (out / "idsr_marker.json").write_text(json.dumps(marker(scenario, manifest), indent=2) + "\n")
+    if manifest is not None:
+        write_reporting(out, manifest)
     log(f"dry run: {len(values)} dataValues, scenario={marker(scenario)['scenario']} -> {out}")
     return 0
 
@@ -390,17 +563,9 @@ def seed_idsr(base=None, user=None, password=None):
     log(f"woredas: {sum(len(v) for v in woredas.values())} across {len(woredas)} regions")
 
     # 1) data elements ------------------------------------------------------
-    de_id, elements = {}, []
-    for dz, label, *_ in DISEASES:
-        for metric, mname in (("C", "confirmed cases"), ("D", "deaths")):
-            code = f"IDSR-{dz}-{metric}"
-            eid = uid(code); de_id[(dz, metric)] = eid
-            elements.append({
-                "id": eid, "code": code, "name": f"IDSR {label} — {mname}",
-                "shortName": f"IDSR {dz} {metric}"[:50], "valueType": "NUMBER",
-                "aggregationType": "SUM", "domainType": "AGGREGATE",
-                "categoryCombo": {"id": cc_id},
-            })
+    completeness = completeness_enabled()
+    de_id = element_ids()
+    elements = build_elements(cc_id, completeness)
     api.post("/api/metadata", {"dataElements": elements},
              importStrategy="CREATE_AND_UPDATE")
     log(f"imported {len(elements)} IDSR data elements")
@@ -433,7 +598,8 @@ def seed_idsr(base=None, user=None, password=None):
     log("opened IDSR dataset periods (full-object PUT)")
 
     # 3) data values --------------------------------------------------------
-    values, total = build_values(woredas, de_id, scenario), 0
+    manifest = reporting_manifest(woredas) if completeness else None
+    values, total = build_values(woredas, de_id, scenario, manifest), 0
 
     BATCH = 5000
     imported = ignored = 0
@@ -447,8 +613,14 @@ def seed_idsr(base=None, user=None, password=None):
         log(f"  pushed {total}/{len(values)} (imported+updated={imported}, ignored={ignored})...")
     log(f"DONE. {len(elements)} elements, dataSet {DS_CODE}, "
         f"{imported} dataValues imported ({ignored} ignored).")
-    put_marker(api, "idsr", marker(scenario))
-    log(f"marker {MARKER_NAMESPACE}/idsr: {marker(scenario)}")
+    if manifest is not None:
+        regs = registrations(manifest)
+        for i in range(0, len(regs), BATCH):
+            summary = api.post_registrations(regs[i:i + BATCH])
+            log(f"  registrations {min(i + BATCH, len(regs))}/{len(regs)}: "
+                f"{summary.get('response', summary).get('importCount', {})}")
+    put_marker(api, "idsr", marker(scenario, manifest))
+    log(f"marker {MARKER_NAMESPACE}/idsr: {marker(scenario, manifest)}")
 
     # 4) annual population denominators — sibling seeder, chained here the same
     # way seed_ethiopia.py chains this file, so one DHIS2 seed entry point

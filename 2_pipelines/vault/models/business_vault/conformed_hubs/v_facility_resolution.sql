@@ -41,6 +41,21 @@
     rationale as lnk_same_as_commodity (34 live collisions without it).
 */
 {{ config(materialized='view', schema='nhdw_vault_business') }}
+{#-
+    FAC_ID_GRAMMAR: the facility id the entity model generates, exactly
+    (bundle/seeds/entity-model/build_sample.py:298 sampled facilities,
+    FAC-{region}-{tier}-{6 hex}; :321 synthetic fill, FAC-{region}-{tier}-S{6 hex};
+    tier ids from entity-model.yaml:57-66, where the pharmacy tier is "PH-" and
+    so gives the double dash, FAC-OR-PH--a07a47). The group is non-capturing
+    because SUBSTRING(x FROM pattern) returns the first capture group when one
+    exists; the negative lookahead stops a match running into a longer token.
+    Applied to the HCMIS and mBrana master legs (descriptions). The MFR legs
+    keep the earlier pattern until MFR is reseeded from the current entity-model
+    build: the MFR snapshot of 2026-06-25 carries synthetic slot ids (the S
+    form) that name different facilities from the same ids in DHIS2 and HCMIS,
+    so the grammar there would merge 17 different facilities.
+-#}
+{%- set fac_id = "FAC-[A-Z]{2}-(?:PH-?|PHC|HP|HC|MC|GH|SH|DS)-S?[a-f0-9]{6}(?![A-Za-z0-9])" -%}
 
 WITH hcmis AS (
     SELECT
@@ -52,7 +67,8 @@ WITH hcmis AS (
         -- '\b' here — in Postgres ARE '\b' is BACKSPACE, not a word
         -- boundary ('\y' is), so the old NULLIF(REGEXP_REPLACE ...\b...)
         -- silently matched nothing and every row fell back to norm_name.
-        SUBSTRING(sat.description FROM 'FAC-[A-Z]{2}-[A-Z]+-[a-f0-9]+') AS facility_id,
+        -- The pattern is the entity-model id grammar (FAC_ID_GRAMMAR above).
+        SUBSTRING(sat.description FROM '{{ fac_id }}') AS facility_id,
         LOWER(REGEXP_REPLACE(COALESCE(sat.name,''), '[^a-zA-Z0-9 ]', '', 'g')) AS norm_name,
         sat.load_ts
     FROM {{ ref('v_sat_hcmis_facility_current') }} sat
@@ -63,7 +79,7 @@ mbrana_master AS (
         'mBrana.dbo' AS source_system,
         sat.name AS source_name,
         NULL::text AS source_code,
-        SUBSTRING(sat.description FROM 'FAC-[A-Z]{2}-[A-Z]+-[a-f0-9]+') AS facility_id,
+        SUBSTRING(sat.description FROM '{{ fac_id }}') AS facility_id,
         LOWER(REGEXP_REPLACE(COALESCE(sat.name,''), '[^a-zA-Z0-9 ]', '', 'g')) AS norm_name,
         sat.load_ts
     FROM {{ ref('v_sat_mbrana_facility_current') }} sat

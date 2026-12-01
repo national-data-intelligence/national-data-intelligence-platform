@@ -7,9 +7,14 @@
 -- Program-demo/PHI state is ALWAYS seeded directly from files (never pipeline-
 -- derivable), so this numbered init seeds it deterministically in SQL.
 --
--- Shape: ~30 EMR facilities × 12 recent months × 6 observation types, patient-
--- level rows. Three facilities are deliberate VOLUME OUTLIERS (×3 / ×0.2) so
--- the z-score outlier widget has real signal. A handful of consent revocations
+-- Shape: ~30 EMR facilities × 12 months × 6 observation types, patient-level
+-- rows. The 12 months end with the reference period, June 2026: the last day
+-- of bundle/seeds/entity-model/_build/periods.json, which the source generators
+-- end on too (test-rebuild-guards.sh checks that the two dates agree). They
+-- used to end with the month the file was applied, so a run in September 2026
+-- wrote encounters to 28 September, after the data every other source has.
+-- Three facilities are deliberate VOLUME OUTLIERS (×3 / ×0.2) so the z-score
+-- outlier widget has real signal. A handful of consent revocations
 -- exercise the consent gate (those patients' rows must vanish downstream).
 -- Idempotent: TRUNCATE + INSERT. Deterministic: setseed(0.42).
 -- ─────────────────────────────────────────────────────────────────────
@@ -23,7 +28,7 @@ INSERT INTO nhdw_landing.demo_patient_phi (patient_id, encounter_date, observati
 SELECT DISTINCT ON (patient_id, encounter_date, observation)
     'PAT-' || lpad(((f.fi * 7919 + m.mi * 104729 + o.oi * 1299709 + s.n) % 900000 + 100000)::text, 6, '0')
         AS patient_id,
-    (date_trunc('month', now())::date - (m.mi || ' months')::interval
+    (date_trunc('month', DATE '2026-06-30')::date - (m.mi || ' months')::interval
         + ((abs(hashtext(f.fi::text || m.mi || o.oi || s.n)) % 28) || ' days')::interval)::date
         AS encounter_date,
     o.obs AS observation,

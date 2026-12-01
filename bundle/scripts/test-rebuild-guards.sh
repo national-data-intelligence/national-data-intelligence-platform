@@ -62,6 +62,46 @@ g_demo=$(awk '/^ *group:/{print $2; exit}' "$R/.github/workflows/demo-data-refre
 has bundle/scripts/demo-data-refresh.sh '^APPLY=0$' "demo-data-refresh.sh is a dry run unless --apply"
 has bundle/scripts/demo-data-refresh.sh "without the backup step" "a data-writing refresh refuses to run without backups"
 
+echo "── synthetic inputs end with the reference period (periods.json)"
+absent 0_external/sources/HCMISWDM/scripts/synthesize.py 'date\.today()' "HCMIS vaccine history is not dated from the run date"
+absent 0_external/sources/HCMISWDM/scripts/synthesize_analytics.py "row\['requested'\] + random" "HCMIS requested quantity carries the demand, not noise"
+ref_end=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["days"][-1]["day_id"])' \
+  "$R/bundle/seeds/entity-model/_build/periods.json" 2>/dev/null)
+[ -n "$ref_end" ] && grep -q "DATE '$ref_end'" "$R/3_storage/postgres/init/30_demo_patient_phi.sql" \
+  && ok "the demo EMR fixture ends with periods.json ($ref_end)" \
+  || no "the demo EMR fixture does not end with periods.json (${ref_end:-unreadable})"
+has bundle/scripts/demo-data-refresh.sh "no vaccine row after" "the refresh checks the vaccine dry run before loading it"
+
+echo "── the demo data refresh: DHIS2 and IDSR lane"
+RF="$R/bundle/scripts/demo-data-refresh.sh"
+code_lines(){ grep -v '^[[:space:]]*#' "$RF"; }   # comments may name what is forbidden
+for bad in 'seed-realistic\.sh' 'mfr-ingest' 'full-refresh' 'FULL_REFRESH' 'objstore' 'rm --recursive' 'nhdw-raw/'; do
+  code_lines | grep -q -- "$bad" && no "the refresh calls or names '$bad' outside a comment" \
+    || ok "the refresh never runs '$bad'"
+done
+line_of(){ code_lines | grep -n -- "$1" | head -1 | cut -d: -f1; }
+c=$(line_of 'seed_ethiopia.py --correction-delta ) 2>&1'); d=$(line_of 'seed_ethiopia.py --scenario-delta ) 2>&1')
+[ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] && ok "the correction delta is pushed before the scenario delta" \
+  || no "the correction delta is not pushed before the scenario delta"
+grep -q '^INGEST_JOBS=(dhis2-ingest-metadata dhis2-ingest-dvs ' "$RF" \
+  && ok "the refresh ingests DHIS2 metadata before the data values" \
+  || no "INGEST_JOBS does not start with dhis2-ingest-metadata dhis2-ingest-dvs"
+has bundle/scripts/demo-data-refresh.sh 'seed_ethiopia.py --org-unit-names )' "the refresh renames woredas with --org-unit-names (not --skip-values)"
+absent bundle/scripts/demo-data-refresh.sh 'seed_ethiopia.py --skip-values' "the refresh never re-imports all DHIS2 metadata"
+has bundle/scripts/demo-data-refresh.sh 'check_push correction ' "the refresh compares the correction push with its dry run"
+has bundle/scripts/demo-data-refresh.sh 'check_push scenario ' "the refresh compares the scenario push with its dry run"
+has bundle/scripts/demo-data-refresh.sh 'check_push orgunits ' "the refresh compares the org-unit rename with its dry run"
+has bundle/scripts/demo-data-refresh.sh 'ahead of this checkout' "the refresh refuses when a live synth version is ahead of the checkout"
+has bundle/scripts/demo-data-refresh.sh '^DEMO_LAST_DAY="2026-06-30"$' "the refresh refuses records after 30 June 2026"
+has bundle/scripts/demo-data-refresh.sh 'step_ingestor_image' "the refresh rebuilds the DHIS2 ingestor image when its code changed"
+order=$(sed -n 's/^ORDER=(\(.*\))$/\1/p' "$RF")
+desc=$(grep -A1 '^      steps:' "$R/.github/workflows/demo-data-refresh.yml" | sed -n "s/.*description: '\(.*\)'.*/\1/p")
+miss=""; for s in $order; do case "$desc" in *"$s"*) ;; *) miss="$miss $s" ;; esac; done
+[ -n "$order" ] && [ -z "$miss" ] && ok "the workflow's steps input names every refresh step" \
+  || no "the workflow's steps input does not name:$miss"
+grep -A4 '^      dry_run:' "$R/.github/workflows/demo-data-refresh.yml" | grep -q 'default: true' \
+  && ok "the workflow's dry_run input defaults to true" || no "the workflow's dry_run input does not default to true"
+
 echo
 echo "  $P passed, $F failed"
 [ "$F" -eq 0 ]

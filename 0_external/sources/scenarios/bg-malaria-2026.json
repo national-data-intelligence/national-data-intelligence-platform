@@ -4,7 +4,7 @@
   "synthetic": true,
   "enable_with": "NHDW_SCENARIO=bg-malaria-2026",
   "story": [
-    "Above-average belg rains in Benishangul-Gumuz (climate weeks 13 to 16) are followed by a malaria surge in undulu Woreda from the week of 2026-05-25 to the week of 2026-06-29.",
+    "Above-average belg rains in Benishangul-Gumuz (climate weeks 13 to 16) are followed by a malaria surge in Undulu Woreda from the week of 2026-05-25 to the week of 2026-06-29.",
     "Region-wide malaria demand on the Assosa hub (ASSA, the only hub serving BG) rises with the cases, and the June Malaria RDT resupply to ASSA arrives late (July), so RDT runs out in mid-June; Artemether-Lumefantrine falls to between 1 and 3 months of stock.",
     "HMIS malaria testing in BG follows the cases up and is cut in June by the share of days the hub had no RDT, taken from the HCMIS generator's own stock balance."
   ],
@@ -58,7 +58,9 @@
     ],
     "testing_follows": {
       "hub": "ASSA",
-      "commodity": "MAL-RDT"
+      "commodity": "MAL-RDT",
+      "facility_buffer_days": 0,
+      "facility_buffer_note": "Assumption, not data: Benishangul-Gumuz facilities hold no RDT stock of their own, so the DHIS2 generator cuts testing in every facility of the region by the share of the month the hub had none (HCMIS has no facility stock to check this against; only 0 is supported)."
     }
   },
   "derivation": [

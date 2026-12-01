@@ -40,12 +40,17 @@
                     the period's governed deadline; workflow reached a
                     submitted state → validity. completeness stays NULL (the
                     expected-report schedule is current-state only).
-      IDSR          mart_idsr_disease_weekly: the weekly notifiable-disease
-                    reports Ethiopia's IDSR sends through DHIS2 (IDSR-* data
-                    elements on weekly periods); reports_received carries the
-                    case volume. completeness/validity stay NULL because no
-                    expected-report contract is wired for this row yet, and
-                    no deadline row exists for it in reporting_deadlines.
+      IDSR          mart_idsr_reporting_woreda_week: weekly reports received
+                    (complete data set registrations) against the woredas
+                    assigned to the IDSR_WEEKLY dataSet give completeness;
+                    reports_received counts reports, the confirmed case count
+                    is in cases_reported. timeliness stays NULL (a registration
+                    carries the time DHIS2 received it, not a submission time;
+                    no deadline row exists for IDSR in reporting_deadlines).
+
+    cases_reported is the case volume, IDSR only (NULL for every other
+    source). It used to sit in reports_received for IDSR; it has its own
+    column so reports_received always counts reports.
 
     This row used to be labelled 'EWARS/Climate'. It never held climate data
     or EWARS output, only IDSR case counts, so it now says IDSR. Climate is a
@@ -70,7 +75,8 @@ WITH dhis2 AS (
         NULL::numeric                           AS timeliness_pct,
         NULL::numeric                           AS validity_pct,
         SUM(facilities_reporting)::bigint       AS reports_received,
-        SUM(facilities_expected)::bigint        AS reports_expected
+        SUM(facilities_expected)::bigint        AS reports_expected,
+        NULL::bigint                            AS cases_reported
     FROM {{ ref('mart_hmis_indicator_coverage') }}
     GROUP BY 1,2,3,4
 ),
@@ -93,7 +99,8 @@ hcmis AS (
         COUNT(*)::bigint                        AS reports_received,
         -- expected stays NULL: received counts stock EVENTS; the item
         -- catalogue is a different unit (it only bounds completeness_pct).
-        NULL::bigint                            AS reports_expected
+        NULL::bigint                            AS reports_expected,
+        NULL::bigint                            AS cases_reported
     FROM {{ source('nhdw_vault_raw', 'lnk_hcmis_stock_event') }} lnk
     JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_stock_event_current') }} sat USING (hk_hcmis_stock_event)
     JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_date_current') }} d USING (hk_hcmis_date)
@@ -115,7 +122,8 @@ mbrana AS (
         100.0 * COUNT(*) FILTER (WHERE sat.quantity ~ '^-?[0-9]+([.][0-9]+)?$' AND sat.quantity::numeric >= 0)::numeric
               / GREATEST(COUNT(*), 1)           AS validity_pct,
         COUNT(*)::bigint                        AS reports_received,
-        NULL::bigint                            AS reports_expected
+        NULL::bigint                            AS reports_expected,
+        NULL::bigint                            AS cases_reported
     FROM {{ source('nhdw_vault_raw', 'lnk_mbrana_stock_event') }} lnk
     JOIN {{ source('nhdw_vault_business', 'v_sat_mbrana_stock_event_current') }} sat USING (hk_mbrana_stock_event)
     WHERE sat.date::text ~ '^[0-9]{4}-[0-9]{2}'
@@ -137,7 +145,8 @@ ethioemr AS (
                   'finished','cancelled','entered-in-error','unknown'))::numeric
               / GREATEST(COUNT(*), 1)           AS validity_pct,
         COUNT(*)::bigint                        AS reports_received,
-        NULL::bigint                            AS reports_expected
+        NULL::bigint                            AS reports_expected,
+        NULL::bigint                            AS cases_reported
     FROM (
         SELECT sat.period_start, sat.service_provider_reference, sat.status
         FROM {{ source('nhdw_vault_raw', 'hub_ethioemr_encounter') }} h
@@ -161,7 +170,8 @@ mfr AS (
         100.0 * COUNT(*) FILTER (WHERE o.name IS NOT NULL AND o.name <> '')::numeric
               / GREATEST(COUNT(*), 1)           AS validity_pct,
         COUNT(*)::bigint                        AS reports_received,
-        NULL::bigint                            AS reports_expected
+        NULL::bigint                            AS reports_expected,
+        NULL::bigint                            AS cases_reported
     FROM (
         SELECT sat.identifier::text AS identifier, sat.name
         FROM {{ source('nhdw_vault_raw', 'hub_mfr_organization') }} h
@@ -171,21 +181,33 @@ mfr AS (
     GROUP BY 1,3
 ),
 idsr AS (
-    -- Weekly notifiable-disease surveillance (IDSR, reported through DHIS2).
-    -- We expose the case volume; completeness/validity stay NULL because no
-    -- expected-report contract is wired for this row yet.
+    -- Weekly notifiable-disease surveillance (IDSR, reported through DHIS2),
+    -- one row per expected or reporting woreda x ISO week
+    -- (mart_idsr_reporting_woreda_week). reports_received counts REPORTS: 1
+    -- when the woreda's weekly report came in (a complete data set
+    -- registration), 0 when it did not; reports_expected is 1 for a woreda
+    -- assigned to the IDSR_WEEKLY dataSet. completeness_pct is 100 or 0 per
+    -- woreda-week, so its average over a region-week is the region's
+    -- completeness. A woreda that sent values without being assigned counts
+    -- 0 of 0 (only assigned reports count). All three stay NULL while the
+    -- assignment or the registrations are not wired. cases_reported carries the confirmed case
+    -- count (used by the public small-cell rule), never reports_received.
     SELECT
         'IDSR'::text                            AS source,
         iso_week                                AS period_id,
         region_id                               AS region_id,
         woreda_uid                              AS woreda_uid,
-        NULL::numeric                           AS completeness_pct,
+        CASE WHEN is_expected AND is_received IS NOT NULL
+             THEN CASE WHEN is_received THEN 100.0 ELSE 0.0 END END AS completeness_pct,
         NULL::numeric                           AS timeliness_pct,
         NULL::numeric                           AS validity_pct,
-        SUM(new_cases)::bigint                   AS reports_received,
-        NULL::bigint                            AS reports_expected
-    FROM {{ ref('mart_idsr_disease_weekly') }}
-    GROUP BY 1,2,3,4
+        CASE WHEN is_expected IS NOT NULL AND is_received IS NOT NULL
+             THEN (CASE WHEN is_expected AND is_received THEN 1 ELSE 0 END)::bigint END AS reports_received,
+        CASE WHEN is_expected IS NOT NULL AND is_received IS NOT NULL
+             THEN (CASE WHEN is_expected THEN 1 ELSE 0 END)::bigint END AS reports_expected,
+        cases_reported::bigint                  AS cases_reported
+    FROM {{ ref('mart_idsr_reporting_woreda_week') }}
+    WHERE is_expected OR case_values_reported > 0 OR cases_reported > 0
 ),
 elmis AS (
     -- The ONE source with MEASURED timeliness. Every other source here lands
@@ -215,7 +237,8 @@ elmis AS (
               / GREATEST(SUM(requisitions), 1)  AS timeliness_pct,
         NULL::numeric                           AS validity_pct,
         SUM(requisitions)::bigint               AS reports_received,
-        NULL::bigint                            AS reports_expected
+        NULL::bigint                            AS reports_expected,
+        NULL::bigint                            AS cases_reported
     FROM {{ ref('mart_elmis_hist_timeliness') }}
     GROUP BY 1,2
 ),

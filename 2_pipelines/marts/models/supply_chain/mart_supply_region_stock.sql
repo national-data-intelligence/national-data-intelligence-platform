@@ -16,8 +16,17 @@
     mos = Σ(w·soh) / Σ(w·amc) per region. A region served by several hubs
     blends them; all 14 regions are covered.
 
+    Supply modes: HCMIS reports one stock row per hub x item x supply mode
+    (Central / Hub / Facility) x month end, and each mode row is its own stock
+    account with its own consumption. A hub's stock and consumption are the
+    SUM over its modes, as in mart_supply_stockout_events and
+    mart_supply_stockout_forecast. (An earlier version averaged the modes, so
+    soh_eom_avg and amc were a third of the hub totals; mos, a ratio of the
+    two, is the same either way.) If a month holds more than one stock
+    date, the month's latest date is used (end-of-month stock).
+
     Backs rm-stock-heatmap and the readiness leg of dz-region-map.
-    Additive to the national mart_resource_allocation — that stays as-is.
+    The national counterpart is mart_resource_allocation (same mode rule).
 */
 WITH item AS (
     SELECT h.hk_hcmis_item, sat.full_item_name AS commodity_name
@@ -37,6 +46,7 @@ facts AS (
     SELECT
         item.commodity_name,
         env.hub_id,
+        d_sat.full_date::date                     AS full_date,
         TO_CHAR(d_sat.full_date::date, 'YYYY-MM') AS month_id,
         sat.amc12::numeric AS amc12,
         sat.soh::numeric   AS soh
@@ -48,13 +58,20 @@ facts AS (
     JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_date_current') }} d_sat
         USING (hk_hcmis_date)
 ),
-hub_month AS (
-    -- One row per hub × commodity × month (averaged across modes/days first,
-    -- so a hub's weight applies once, not once per mode row).
-    SELECT hub_id, commodity_name, month_id,
-           AVG(soh)   AS soh_hub,
-           AVG(amc12) AS amc_hub
+month_end AS (
+    SELECT hub_id, commodity_name, month_id, MAX(full_date) AS full_date
     FROM facts
+    GROUP BY 1, 2, 3
+),
+hub_month AS (
+    -- One row per hub x commodity x month: the SUM over the supply modes at
+    -- the month's latest stock date, so a hub's weight applies once to its
+    -- whole stock.
+    SELECT f.hub_id, f.commodity_name, f.month_id,
+           SUM(f.soh)   AS soh_hub,
+           SUM(f.amc12) AS amc_hub
+    FROM facts f
+    JOIN month_end me USING (hub_id, commodity_name, month_id, full_date)
     GROUP BY 1, 2, 3
 )
 SELECT

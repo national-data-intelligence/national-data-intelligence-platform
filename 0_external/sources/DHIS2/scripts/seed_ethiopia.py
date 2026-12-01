@@ -28,11 +28,40 @@ IDSR values twice in memory, without and with the scenario, and pushes ONLY the
 values that differ plus the two dataStore markers. No metadata, no deletes;
 every pushed value is printed (org unit, period, data element, old -> new).
 With --dry-run DIR it writes that list to DIR/scenario_delta.csv instead.
+
+Percentage model: NHDW_PCT_MODEL=bounded (the default) draws percentage data
+elements on a bounded (logit) scale around their configured value, with no
+call-volume factor; NHDW_PCT_MODEL=legacy reproduces the earlier generator
+(value x volume bias, then a cap at 100). See PCT_MIDPOINT below.
+
+Correction delta: --correction-delta builds the HMIS and IDSR output twice in
+memory, as the earlier generator wrote it (legacy percentages, IDSR without
+reporting completeness) and as this one writes it, both with NHDW_SCENARIO as
+set, and pushes only the difference: the changed percentage values, the IDSR
+metadata change (zeroIsSignificant on the IDSR case elements), the explicit
+IDSR zeros, the deletes for deliberately missing IDSR reports, the IDSR
+complete data set registrations and the two dataStore markers. Before any
+write it reads the two markers: it refuses when they name another scenario
+and pushes nothing when they show the corrections already applied (--force
+pushes again). With --dry-run DIR it writes the lists to DIR instead and
+contacts nothing.
+
+Org-unit names: --org-unit-names renames the org units whose name or short
+name in DHIS2 differs from the entity-model build (for example a woreda display
+name corrected in build_sample.py) and changes nothing else. A full metadata
+run (--skip-values) would also re-import every data element, the HMIS data set
+and every org unit, and it would move each facility's opening date to the run
+date. This mode reads each changed unit with all its owned fields, replaces
+only name and shortName, and imports it with importStrategy=UPDATE (never
+create) and atomicMode=ALL. It refuses when a built unit is missing in DHIS2 or
+sits under another parent (that is a full seed's job). With --dry-run DIR it
+still reads DHIS2 (GET only) and writes DIR/org_unit_names.csv; nothing pushed.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import csv
 import hashlib
 import json
 import math
@@ -112,9 +141,18 @@ DEFAULT_PASS = os.environ.get("DHIS2_ADMIN_PASSWORD", "district")
 
 SCENARIO_DIR = ROOT.parent / "scenarios"
 # Marker version stamped into the DHIS2 dataStore (nhdw-synth/hmis). 1 was the
-# seeder before it carried a marker; 2 adds the optional scenario.
-SYNTH_VERSION = 2
+# seeder before it carried a marker; 2 adds the optional scenario; 3 is the
+# bounded percentage model (NHDW_PCT_MODEL=legacy still writes version 2).
+SYNTH_VERSION = 3
+LEGACY_SYNTH_VERSION = 2
 MARKER_NAMESPACE = "nhdw-synth"
+
+# Percentage model for the pct_of / coverage data elements: "bounded" (the
+# default) or "legacy" (the earlier bias-then-cap draw). See PCT_MIDPOINT.
+PCT_MODELS = ("bounded", "legacy")
+PCT_MODEL = (os.environ.get("NHDW_PCT_MODEL", "").strip().lower() or "bounded")
+if PCT_MODEL not in PCT_MODELS:
+    raise SystemExit(f"NHDW_PCT_MODEL={PCT_MODEL!r}: use one of {', '.join(PCT_MODELS)}")
 
 DATASET_CODE = "HMIS_MONTHLY"
 DATASET_NAME = "HMIS Monthly"
@@ -343,6 +381,18 @@ def log(msg: str) -> None:
     print(f"[seed_ethiopia] {msg}", flush=True)
 
 
+def import_count(summary) -> dict:
+    """The importCount of a dataValueSets or registrations ImportSummary (2.40
+    wraps it in a WebMessage `response`), plus the number of conflicts. Logged
+    per batch, so a caller can compare what DHIS2 accepted with what a dry run
+    said would be sent. DHIS2 2.40 counts a value it already holds unchanged as
+    ignored with no conflict; a rejected value is ignored with a conflict."""
+    summary = (summary or {}).get("response", summary or {})
+    out = dict(summary.get("importCount", {}))
+    out["conflicts"] = len(summary.get("conflicts") or [])
+    return out
+
+
 def upsert(api: Dhis2, resource: str, uid: str, payload: dict) -> str:
     """Create-or-update a metadata object by UID. Returns 'created' or 'kept'."""
     payload = {**payload, "id": uid}
@@ -533,12 +583,17 @@ def scenario_factors(scenario, fac: dict, month_id: str) -> dict:
     return out
 
 
-def marker(scenario) -> dict:
-    m = {"generator": "seed_ethiopia", "synth_version": SYNTH_VERSION,
+def marker(scenario, pct_model: str | None = None) -> dict:
+    pct_model = pct_model or PCT_MODEL
+    legacy = pct_model == "legacy"
+    m = {"generator": "seed_ethiopia",
+         "synth_version": LEGACY_SYNTH_VERSION if legacy else SYNTH_VERSION,
          "scenario": scenario["name"] if scenario else None,
          "synthetic": True}
     if scenario and scenario.get("_testing_share"):
         m["testing_available_share"] = scenario["_testing_share"]
+    if not legacy:
+        m["pct_model"] = pct_model
     return m
 
 
@@ -553,9 +608,77 @@ def put_marker(api: "Dhis2", key: str, payload: dict) -> None:
         api._req("POST", path, body=payload)
 
 
+# --- Percentage data elements ---------------------------------------------
+# Configured national values, anchored to real Ethiopia public figures (EDHS
+# 2019 / WHO-UNICEF / WHO GTB) so the synthetic rates resemble reality:
+# SBA-COV about 50% and FP-MCPR about 41% are the EDHS 2019 national values;
+# ANC4 about 43% (EDHS 2019); under-5 stunting about 37% (EDHS 2019).
+PCT_MIDPOINT = {
+    "HIV-VL-SUPP": 86, "TB-TX-SUCC": 84, "HTN-CTRL": 38,
+    "PENTA3-COV": 78, "ANC4-COV": 64, "NUT-SAM-CURE": 78,
+    "NUT-STUNT": 33, "PHEM-TIMELY": 81, "PHEM-COMPL": 88,
+    "SBA-COV": 52, "FP-MCPR": 41,
+    "MAL-ITN-COV": 65, "MAL-IRS-COV": 22,
+}
+PCT_DEFAULT_MIDPOINT = 70
+# Spread of one value around its configured midpoint, in percentage points
+# (the slope of the logit curve at the midpoint turns this into the logit
+# scale). 8 is the spread the earlier model drew before its volume factor.
+PCT_SPREAD_POINTS = 8.0
+# Why bounded: a percentage is a rate, not a volume. The earlier model
+# multiplied it by REGION_BIAS x TIER_BIAS, a call-volume multiplier (hospital
+# tiers 2.5 to 6.0, and these elements are reported by hospitals only), then
+# capped at 100. Values piled at exactly 100 (70.7% of HIV-VL-SUPP values,
+# 66.4% TB-TX-SUCC, 48.5% PENTA3-COV), national means sat far above the
+# configured values and regions ranked by call volume. The bounded model:
+#   value = 100 x expit(c + s x z)
+# z is the same single standard-normal draw the earlier model took (so the
+# random stream, and therefore every count, is unchanged); s gives
+# PCT_SPREAD_POINTS of spread at the midpoint; c is solved so the expected
+# value equals the configured midpoint. Values approach 0 and 100 but do not
+# pile up there. There is no region or tier factor: the generator has no
+# source for regional differences in these rates.
+_Z_GRID = [-6.0 + 12.0 * i / 1200 for i in range(1201)]
+_Z_WEIGHT = [math.exp(-z * z / 2.0) for z in _Z_GRID]
+_PCT_PARAMS: dict[float, tuple[float, float]] = {}
+
+
+def _expit(x: float) -> float:
+    if x >= 0:
+        return 1.0 / (1.0 + math.exp(-x))
+    e = math.exp(x)
+    return e / (1.0 + e)
+
+
+def pct_params(midpoint: float) -> tuple[float, float]:
+    """(c, s) of the bounded model for one configured midpoint (cached)."""
+    if midpoint not in _PCT_PARAMS:
+        m = min(0.99, max(0.01, midpoint / 100.0))
+        s = (PCT_SPREAD_POINTS / 100.0) / (m * (1.0 - m))
+        wsum = sum(_Z_WEIGHT)
+
+        def mean(c: float) -> float:
+            return sum(w * _expit(c + s * z) for z, w in zip(_Z_GRID, _Z_WEIGHT)) / wsum
+
+        lo, hi = -30.0, 30.0
+        for _ in range(60):              # bisection: mean() rises with c
+            mid = (lo + hi) / 2.0
+            if mean(mid) < m:
+                lo = mid
+            else:
+                hi = mid
+        _PCT_PARAMS[midpoint] = ((lo + hi) / 2.0, s)
+    return _PCT_PARAMS[midpoint]
+
+
+def bounded_pct(midpoint: float, z: float) -> float:
+    c, s = pct_params(midpoint)
+    return 100.0 * _expit(c + s * z)
+
+
 # --- Data values ----------------------------------------------------------
 def synth_value(rng: random.Random, ind: dict, fac: dict, month_idx: int,
-                gregorian_month: int) -> float:
+                gregorian_month: int, pct_model: str | None = None) -> float:
     """Produce one plausible monthly value for (indicator, facility, month)."""
     base = BASE_MEAN.get(ind["id"], 10)
     bias = REGION_BIAS.get(fac["region_id"], 1.0) * TIER_BIAS.get(fac["tier_id"], 1.0)
@@ -567,19 +690,14 @@ def synth_value(rng: random.Random, ind: dict, fac: dict, month_idx: int,
 
     calc = ind["calc"]
     if calc in ("pct_of", "coverage"):
-        # Percentages: cluster around a programme-dependent midpoint.
-        # Midpoints anchored to real Ethiopia public figures (EDHS 2019 /
-        # WHO-UNICEF / WHO GTB) so the synthetic coverage resembles reality:
-        #   SBA-COV ≈ 50% and FP-MCPR ≈ 41% are the EDHS 2019 national values;
-        #   ANC4 ≈ 43% (EDHS 2019); U5 stunting ≈ 37% (EDHS 2019).
-        midpoint = {
-            "HIV-VL-SUPP": 86, "TB-TX-SUCC": 84, "HTN-CTRL": 38,
-            "PENTA3-COV": 78, "ANC4-COV": 64, "NUT-SAM-CURE": 78,
-            "NUT-STUNT": 33, "PHEM-TIMELY": 81, "PHEM-COMPL": 88,
-            "SBA-COV": 52, "FP-MCPR": 41,
-            "MAL-ITN-COV": 65, "MAL-IRS-COV": 22,
-        }.get(ind["id"], 70)
-        v = max(0.0, min(100.0, rng.gauss(midpoint, 8) * (0.9 + 0.1 * bias)))
+        # Percentages: cluster around the configured value (PCT_MIDPOINT).
+        # Both models take exactly one gauss() draw, so the random stream
+        # is the same whichever model runs.
+        midpoint = PCT_MIDPOINT.get(ind["id"], PCT_DEFAULT_MIDPOINT)
+        if (pct_model or PCT_MODEL) == "legacy":
+            v = max(0.0, min(100.0, rng.gauss(midpoint, 8) * (0.9 + 0.1 * bias)))
+        else:
+            v = bounded_pct(midpoint, rng.gauss(0.0, 1.0))
         return round(v, 1)
     if calc.startswith("rate_per_"):
         return round(max(0.0, mean * noise * 0.1), 2)
@@ -588,7 +706,7 @@ def synth_value(rng: random.Random, ind: dict, fac: dict, month_idx: int,
 
 
 def gen_data_values(rng, indicators, facilities, months, fac_uid, ind_uid,
-                    cap: int, scenario=None):
+                    cap: int, scenario=None, pct_model: str | None = None):
     """Yield {dataElement,period,orgUnit,value} dicts up to `cap`.
 
     Facility-month SUBMISSION model (see the Reporting model block above):
@@ -674,19 +792,19 @@ def gen_data_values(rng, indicators, facilities, months, fac_uid, ind_uid,
                     parent = FUNNEL_CHAIN[iid][0]
                     base = int(vals.get(parent, -1))
                     if base < 0:  # parent outside the tier profile → safety draw
-                        base = int(synth_value(rng, ind_by_id.get(parent, ind), f, m_idx, gm)) \
+                        base = int(synth_value(rng, ind_by_id.get(parent, ind), f, m_idx, gm, pct_model)) \
                             if parent in ind_by_id else 0
                     v: float = float(_binom(rng, base, prof["rates"][iid]))
                 elif iid in STOCK_OF_FLOW:
                     parent = STOCK_OF_FLOW[iid][0]
                     inflow = vals.get(parent)
                     if inflow is None:
-                        inflow = float(synth_value(rng, ind_by_id.get(parent, ind), f, m_idx, gm)) \
+                        inflow = float(synth_value(rng, ind_by_id.get(parent, ind), f, m_idx, gm, pct_model)) \
                             if parent in ind_by_id else 0.0
                     v = float(max(0, int(round(
                         inflow * prof["stock_ratio"][iid] * rng.gauss(1.0, 0.08)))))
                 else:
-                    v = synth_value(rng, ind, f, m_idx, gm)
+                    v = synth_value(rng, ind, f, m_idx, gm, pct_model)
                 vals[iid] = v
             # Scenario: rescale AFTER the whole facility-month is drawn, so no
             # draw (funnel binomials included) sees a changed value. Equal
@@ -790,8 +908,12 @@ def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
     else:
         idsr_api = idsr_off_mod.Dhis2(args.base, args.user, args.password)
         wor = idsr_off_mod.fetch_woredas(idsr_api)          # read-only GET
-    idsr_delta = _diff(idsr_off_mod.build_values(wor, idsr_off_mod.element_ids(), None),
-                       idsr_on_mod.build_values(wor, idsr_on_mod.element_ids(), scenario),
+    # With reporting completeness on, both runs use the same expected-report
+    # manifest (it does not depend on the scenario), so missing reports drop
+    # out of both and the delta stays the scenario's own values.
+    manifest = idsr_on_mod.reporting_manifest(wor) if idsr_on_mod.completeness_enabled() else None
+    idsr_delta = _diff(idsr_off_mod.build_values(wor, idsr_off_mod.element_ids(), None, manifest),
+                       idsr_on_mod.build_values(wor, idsr_on_mod.element_ids(), scenario, manifest),
                        "IDSR")
     # Readable names for the list.
     ou_name = {fac_uid[f["facility_id"]]: f["facility_id"] for f in facilities}
@@ -809,7 +931,7 @@ def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
             f"{de_name.get(v['dataElement'], v['dataElement'])}: "
             f"{'(none)' if old is None else old} -> {v['value']}")
     hmis_mark = marker(scenario)
-    idsr_mark = idsr_on_mod.marker(scenario)
+    idsr_mark = idsr_on_mod.marker(scenario, manifest)
     if args.dry_run:
         out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
         (out / "scenario_delta.csv").write_text("\n".join(lines) + "\n")
@@ -820,20 +942,229 @@ def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
     # Live: the same calls, auth and import strategy the full seed uses.
     api = Dhis2(args.base, args.user, args.password)
     api.ping()
+    require_corrections_applied(api, manifest is not None)
     BATCH = 5000
     hv = [v for v, _ in hmis_delta]
     for batch in chunks(hv, BATCH):
-        api.post("/api/dataValueSets", {"dataValues": batch},
-                 importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        summary = api.post("/api/dataValueSets", {"dataValues": batch},
+                           importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        log(f"pushed {len(batch)} HMIS dataValues: {import_count(summary)}")
     log(f"pushed {len(hv)} HMIS dataValues")
     iv = [v for v, _ in idsr_delta]
     for batch in chunks(iv, BATCH):
         summary = idsr_api.post_datavalues(batch)
-        ic = summary.get("response", summary).get("importCount", {})
-        log(f"pushed {len(batch)} IDSR dataValues: {ic}")
+        log(f"pushed {len(batch)} IDSR dataValues: {import_count(summary)}")
     put_marker(api, "hmis", hmis_mark)
     idsr_on_mod.put_marker(idsr_api, "idsr", idsr_mark)
     log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
+    return 0
+
+
+# --- Correction delta -----------------------------------------------------
+def get_marker(api: "Dhis2", key: str) -> dict:
+    """One dataStore marker ({} when absent). Read-only."""
+    try:
+        return api._req("GET", f"/api/dataStore/{MARKER_NAMESPACE}/{key}") or {}
+    except RuntimeError as e:
+        if "-> 404" in str(e):
+            return {}
+        raise
+
+
+def require_corrections_applied(api: "Dhis2", completeness: bool) -> None:
+    """Refuse a scenario delta on a DHIS2 that still holds the earlier
+    generator's percentages or IDSR reports: the delta would write markers
+    claiming corrections that were never pushed. Read-only."""
+    need = []
+    if PCT_MODEL != "legacy" and get_marker(api, "hmis").get("pct_model") != PCT_MODEL:
+        need.append(f"HMIS percentages ({PCT_MODEL})")
+    if completeness and "reporting" not in get_marker(api, "idsr"):
+        need.append("IDSR reporting completeness")
+    if need:
+        raise SystemExit(
+            "DHIS2 still holds the earlier generator's output for: " + ", ".join(need)
+            + ". Run --correction-delta first, or set NHDW_PCT_MODEL=legacy and "
+              "NHDW_IDSR_COMPLETENESS=off to keep the earlier output.")
+
+
+def correction_delta(args, seed, scenario, regions, zones, woredas, facilities,
+                     indicators, months) -> int:
+    """Push only what this generator changes against the earlier one, with
+    NHDW_SCENARIO as set in both runs (the live data carries the scenario).
+    Earlier = legacy percentages and IDSR without reporting completeness."""
+    idsr_prev_mod, idsr_new_mod = _load_idsr(), _load_idsr()
+    completeness = idsr_new_mod.completeness_enabled()
+    if PCT_MODEL == "legacy" and not completeness:
+        raise SystemExit("--correction-delta: NHDW_PCT_MODEL=legacy and NHDW_IDSR_COMPLETENESS=off "
+                         "is the earlier generator itself; nothing to correct")
+    # HMIS: the same seed twice; only the percentage model differs.
+    _, _, fac_uid = build_orgunits(regions, zones, woredas, facilities)
+    ind_uid = {i["id"]: make_uid("de", i["id"]) for i in indicators}
+    hmis_prev = list(gen_data_values(random.Random(seed), indicators, facilities, months,
+                                     fac_uid, ind_uid, args.cap, scenario, "legacy"))
+    hmis_new = list(gen_data_values(random.Random(seed), indicators, facilities, months,
+                                    fac_uid, ind_uid, args.cap, scenario, PCT_MODEL))
+    hmis_delta = _diff(hmis_prev, hmis_new, "HMIS")
+    pct_uids = {ind_uid[i["id"]] for i in indicators if i["calc"] in ("pct_of", "coverage")}
+    stray = [v for v, _ in hmis_delta if v["dataElement"] not in pct_uids]
+    if stray:
+        raise SystemExit(f"HMIS: {len(stray)} non-percentage value(s) changed; refusing")
+    # IDSR: fresh module copies so each RNG starts from its seed.
+    idsr_api = None
+    if args.dry_run:
+        wor = idsr_prev_mod.woredas_from_build()
+    else:
+        idsr_api = idsr_prev_mod.Dhis2(args.base, args.user, args.password)
+        wor = idsr_prev_mod.fetch_woredas(idsr_api)          # read-only GET
+    de_ids = idsr_new_mod.element_ids()
+    manifest = idsr_new_mod.reporting_manifest(wor) if completeness else None
+    idsr_prev = idsr_prev_mod.build_values(wor, de_ids, scenario)
+    idsr_new = idsr_new_mod.build_values(wor, de_ids, scenario, manifest)
+    key = lambda v: (v["dataElement"], v["period"], v["orgUnit"])
+    prev_by_key = {key(v): v["value"] for v in idsr_prev}
+    new_keys = {key(v) for v in idsr_new}
+    idsr_upserts = [(v, prev_by_key.get(key(v))) for v in idsr_new
+                    if prev_by_key.get(key(v)) != v["value"]]
+    idsr_deletes = [v for v in idsr_prev if key(v) not in new_keys]
+    changed = [v for v, old in idsr_upserts if old is not None]
+    if changed:
+        raise SystemExit(f"IDSR: {len(changed)} existing value(s) would change; refusing")
+    regs = idsr_new_mod.registrations(manifest) if manifest is not None else []
+    hmis_mark = marker(scenario)
+    idsr_mark = idsr_new_mod.marker(scenario, manifest)
+
+    # The list, with readable names.
+    ou_name = {fac_uid[f["facility_id"]]: f["facility_id"] for f in facilities}
+    ou_name.update({u: c for lst in wor.values() for u, c in lst})
+    de_name = {u: i for i, u in ind_uid.items()}
+    de_name.update({u: f"IDSR-{dz}-{m}" for (dz, m), u in de_ids.items()})
+    rows = ([("HMIS", "upsert", v, old) for v, old in hmis_delta]
+            + [("IDSR", "upsert", v, old) for v, old in idsr_upserts]
+            + [("IDSR", "delete", v, v["value"]) for v in idsr_deletes])
+    lines = ["source,action,orgUnit,orgUnitCode,period,dataElement,dataElementCode,old,new"]
+    for src, action, v, old in rows:
+        lines.append(f'{src},{action},{v["orgUnit"]},{ou_name.get(v["orgUnit"], "")},{v["period"]},'
+                     f'{v["dataElement"]},{de_name.get(v["dataElement"], "")},'
+                     f'{"" if old is None else old},{"" if action == "delete" else v["value"]}')
+    per_de: dict[str, int] = {}
+    for v, _ in hmis_delta:
+        per_de[de_name[v["dataElement"]]] = per_de.get(de_name[v["dataElement"]], 0) + 1
+    log(f"correction delta (pct_model={PCT_MODEL}, idsr_completeness={'on' if completeness else 'off'}, "
+        f"scenario={scenario['name'] if scenario else None}): {len(hmis_delta)} HMIS values, "
+        f"{len(idsr_upserts)} IDSR values (explicit zeros), {len(idsr_deletes)} IDSR deletes "
+        f"(missing reports), {len(regs)} IDSR registrations")
+    for d in sorted(per_de):
+        log(f"  HMIS {d}: {per_de[d]}")
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        (out / "correction_delta.csv").write_text("\n".join(lines) + "\n")
+        (out / "hmis_marker.json").write_text(json.dumps(hmis_mark, indent=2) + "\n")
+        (out / "idsr_marker.json").write_text(json.dumps(idsr_mark, indent=2) + "\n")
+        if manifest is not None:
+            idsr_new_mod.write_reporting(out, manifest)
+        log(f"dry run: delta written to {out / 'correction_delta.csv'} (nothing pushed)")
+        return 0
+    # Live, in dependency order: zeroIsSignificant before the zeros it lets
+    # DHIS2 keep; values before the registrations that mark their reports.
+    api = Dhis2(args.base, args.user, args.password)
+    api.ping()
+    # Both runs carry NHDW_SCENARIO; it must be the scenario DHIS2 holds, or
+    # an explicit zero could overwrite a scenario case count. Read-only.
+    want = scenario["name"] if scenario else None
+    held = {k: get_marker(api, k) for k in ("hmis", "idsr")}
+    for k, m in held.items():
+        if m.get("scenario") != want:
+            raise SystemExit(f"DHIS2 marker {MARKER_NAMESPACE}/{k} has scenario {m.get('scenario')!r}, "
+                             f"this run {want!r}: set NHDW_SCENARIO to match; nothing pushed")
+    # Already applied (both markers say so): nothing to push unless --force.
+    # A run that failed part-way writes no marker, so it is simply repeated.
+    hmis_done = PCT_MODEL == "legacy" or held["hmis"].get("pct_model") == PCT_MODEL
+    idsr_done = not completeness or "reporting" in held["idsr"]
+    if hmis_done and idsr_done and not args.force:
+        log("DHIS2 markers show these corrections are already applied; nothing pushed "
+            "(--force pushes them again)")
+        return 0
+    BATCH = 5000
+    hv = [v for v, _ in hmis_delta]
+    for batch in chunks(hv, BATCH):
+        summary = api.post("/api/dataValueSets", {"dataValues": batch},
+                           importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        log(f"pushed {len(batch)} HMIS dataValues: {import_count(summary)}")
+    log(f"pushed {len(hv)} HMIS dataValues")
+    if completeness:
+        cc_id, _ = idsr_new_mod.discover_defaults(idsr_api)          # read-only GET
+        idsr_api.post("/api/metadata", {"dataElements": idsr_new_mod.build_elements(cc_id, True)},
+                      importStrategy="CREATE_AND_UPDATE")
+        log("IDSR case elements: zeroIsSignificant=true")
+    for label, vals, strategy in (("IDSR values", [v for v, _ in idsr_upserts], "CREATE_AND_UPDATE"),
+                                  ("IDSR deletes", idsr_deletes, "DELETE")):
+        for batch in chunks(vals, BATCH):
+            summary = idsr_api.post_datavalues(batch, strategy)
+            log(f"pushed {len(batch)} {label}: {import_count(summary)}")
+    for batch in chunks(regs, BATCH):
+        summary = idsr_api.post_registrations(batch)
+        log(f"pushed {len(batch)} IDSR registrations: {import_count(summary)}")
+    put_marker(api, "hmis", hmis_mark)
+    idsr_new_mod.put_marker(idsr_api, "idsr", idsr_mark)
+    log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
+    return 0
+
+
+# --- Org-unit names ------------------------------------------------------
+def org_unit_names(args, regions, zones, woredas, facilities) -> int:
+    """Rename the org units whose name or short name in DHIS2 differs from the
+    build; nothing else changes (see the module docstring)."""
+    units, _, _ = build_orgunits(regions, zones, woredas, facilities)
+    api = Dhis2(args.base, args.user, args.password)
+    api.ping()
+    live = {o["id"]: o for o in api.get(
+        "/api/organisationUnits", fields="id,code,name,shortName,level,parent[id]",
+        paging="false").get("organisationUnits", [])}            # read-only GET
+    missing = [u["code"] for u in units if u["id"] not in live]
+    moved = [u["code"] for u in units if u["id"] in live
+             and (live[u["id"]].get("parent") or {}).get("id") != (u.get("parent") or {}).get("id")]
+    if missing or moved:
+        raise SystemExit(f"org-unit names: {len(missing)} unit(s) missing in DHIS2 {missing[:5]}, "
+                         f"{len(moved)} under another parent {moved[:5]}; that needs a full seed, "
+                         "not a rename; nothing pushed")
+    changes = [(u, live[u["id"]]) for u in units
+               if live[u["id"]].get("name") != u["name"]
+               or live[u["id"]].get("shortName") != u["shortName"]]
+    log(f"org-unit names: {len(changes)} of {len(units)} org units differ from the build")
+    for u, o in changes:
+        log(f"  {u['code']} (level {o.get('level')}): {o.get('name')!r} -> {u['name']!r}")
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        with open(out / "org_unit_names.csv", "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["orgUnit", "code", "level", "old_name", "new_name",
+                        "old_short_name", "new_short_name"])
+            for u, o in changes:
+                w.writerow([u["id"], u["code"], o.get("level"), o.get("name"), u["name"],
+                            o.get("shortName"), u["shortName"]])
+        log(f"dry run: list written to {out / 'org_unit_names.csv'} (nothing pushed)")
+        return 0
+    if not changes:
+        log("org-unit names already match the build; nothing pushed")
+        return 0
+    ids = [u["id"] for u, _ in changes]
+    full = {o["id"]: o for o in api.get(
+        "/api/organisationUnits", filter=f"id:in:[{','.join(ids)}]",
+        fields=":owner", paging="false").get("organisationUnits", [])}   # read-only GET
+    if set(full) != set(ids):
+        raise SystemExit(f"org-unit names: read back {len(full)} of {len(ids)} units; nothing pushed")
+    payload = []
+    for u, _ in changes:
+        o = dict(full[u["id"]])
+        o["name"], o["shortName"] = u["name"], u["shortName"]
+        payload.append(o)
+    report = api.post("/api/metadata", {"organisationUnits": payload},
+                      importStrategy="UPDATE", atomicMode="ALL", flushMode="OBJECT")
+    report = report.get("response", report) if isinstance(report, dict) else {}
+    log(f"pushed {len(payload)} org units: {report.get('stats', {})}")
+    if report.get("status") not in (None, "OK"):
+        raise SystemExit(f"org-unit names: DHIS2 import status {report.get('status')}")
+    log("org-unit names DONE.")
     return 0
 
 
@@ -851,7 +1182,17 @@ def main() -> int:
                     help="write the HMIS and IDSR dataValues and markers to DIR; contact nothing")
     ap.add_argument("--scenario-delta", action="store_true",
                     help="push only the HMIS + IDSR values the scenario changes, plus the markers")
+    ap.add_argument("--correction-delta", action="store_true",
+                    help="push only what this generator changes against the earlier one "
+                         "(percentages, IDSR zeros, missing reports, registrations), plus the markers")
+    ap.add_argument("--force", action="store_true",
+                    help="with --correction-delta: push even when the markers show it was applied")
+    ap.add_argument("--org-unit-names", action="store_true",
+                    help="rename only the org units whose name differs from the build; "
+                         "nothing else changes (with --dry-run DIR: read DHIS2, write the list)")
     args = ap.parse_args()
+    if sum(map(bool, (args.scenario_delta, args.correction_delta, args.org_unit_names))) > 1:
+        ap.error("--scenario-delta, --correction-delta and --org-unit-names are separate runs")
     scenario = load_scenario()
 
     seed = load_random_seed()
@@ -878,9 +1219,14 @@ def main() -> int:
         log(f"scenario {scenario['name']} enabled; testing share from the HCMIS "
             f"balance: {scenario['_testing_share']}")
 
+    if args.org_unit_names:
+        return org_unit_names(args, regions, zones, woredas, facilities)
     if args.scenario_delta:
         return scenario_delta(args, seed, scenario, regions, zones, woredas,
                               facilities, indicators, months)
+    if args.correction_delta:
+        return correction_delta(args, seed, scenario, regions, zones, woredas,
+                                facilities, indicators, months)
     if args.dry_run:
         return dry_run(args.dry_run, rng, scenario, regions, zones, woredas,
                        facilities, indicators, months, args.cap)

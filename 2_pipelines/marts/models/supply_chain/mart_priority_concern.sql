@@ -24,6 +24,16 @@
 
     Stock is the region's catchment-blended months of stock in the latest
     month (mart_supply_region_stock); it is region context, not woreda stock.
+    It is a monthly observation (stock_month), not a weekly one.
+
+    Weeks: every case count here is anchored on the last complete week of the
+    reference period (mart_idsr_reference_week): cases_4w is the anchor week
+    and the 3 weeks before it, cases_prior_4w the 4 weeks before those, and
+    the hotspot woreda is ranked over the same 4 weeks. as_of_week is that
+    anchor week. The partial week after the anchor (for a 30 June end, the
+    week of 29 June) never enters the rule; its count is carried separately
+    as cases_partial_week, labelled with partial_week_start and
+    partial_week_days_in_period.
 */
 WITH concern AS (
     SELECT
@@ -52,7 +62,19 @@ worst AS (
     ORDER BY o.region_id, o.disease_code, o.mos, o.commodity_name
 ),
 latest AS (
-    SELECT MAX(week_start) AS wk FROM {{ ref('mart_idsr_disease_weekly') }}
+    SELECT anchor_week_start AS wk, anchor_week_end, reference_period_end,
+           partial_week_start, partial_week_days_in_period
+    FROM {{ ref('mart_idsr_reference_week') }}
+),
+weeks_single AS (
+    -- region x disease cases in the anchor week and in the partial week
+    SELECT w.region_id, w.disease_code,
+           SUM(w.new_cases) FILTER (WHERE w.week_start = l.wk)                 AS cases_anchor_week,
+           SUM(w.new_cases) FILTER (WHERE w.week_start = l.partial_week_start) AS cases_partial_week
+    FROM {{ ref('mart_idsr_disease_weekly') }} w
+    CROSS JOIN latest l
+    WHERE w.week_start = l.wk OR w.week_start = l.partial_week_start
+    GROUP BY 1, 2
 ),
 woreda AS (
     -- the woreda with the most cases in the last 4 weeks for the concern
@@ -65,6 +87,7 @@ woreda AS (
     FROM {{ ref('mart_idsr_disease_weekly') }} w
     CROSS JOIN latest
     WHERE w.week_start > latest.wk - INTERVAL '28 days'
+      AND w.week_start <= latest.wk
     GROUP BY w.region_id, w.disease_code, w.woreda_uid, w.woreda_name
     ORDER BY w.region_id, w.disease_code, SUM(w.new_cases) DESC, w.woreda_name
 ),
@@ -89,10 +112,19 @@ banded AS (
         h.hotspot_cases_4w,
         h.programme_id,
         (SELECT wk FROM latest)                               AS as_of_week,
-        (SELECT m FROM stock_month)                           AS stock_month
+        (SELECT m FROM stock_month)                           AS stock_month,
+        (SELECT reference_period_end FROM latest)             AS reference_period_end,
+        (SELECT wk FROM latest)                               AS anchor_week_start,
+        (SELECT anchor_week_end FROM latest)                  AS anchor_week_end,
+        COALESCE(ws.cases_anchor_week, 0)                     AS cases_anchor_week,
+        (SELECT partial_week_start FROM latest)               AS partial_week_start,
+        (SELECT partial_week_days_in_period FROM latest)      AS partial_week_days_in_period,
+        CASE WHEN (SELECT partial_week_start FROM latest) IS NOT NULL
+             THEN COALESCE(ws.cases_partial_week, 0) END      AS cases_partial_week
     FROM concern c
     LEFT JOIN worst  w USING (region_id, disease_code)
     LEFT JOIN woreda h USING (region_id, disease_code)
+    LEFT JOIN weeks_single ws USING (region_id, disease_code)
 ),
 ruled AS (
     SELECT

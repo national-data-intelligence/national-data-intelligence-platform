@@ -29,8 +29,17 @@ Configuration via `.env` (or env vars):
   SYNTH_FACILITY_COUNT  how many facilities to load — "all" (default) loads
                         every facility in facilities.json (~893). Numeric
                         values are clamped to the population size.
-  SYNTH_YEARS_HISTORY   years of history (back from today). Default 3.
+  SYNTH_YEARS_HISTORY   years of history, back from the end of periods.json.
+                        Default 3.
+  SYNTH_AS_OF           first day after the history (YYYY-MM-DD); default the
+                        day after the last periods.json month (2026-07-01).
   SYNTH_RANDOM_SEED     reproducibility seed. Default = entity_model.random_seed.
+
+The history ends with the last month of periods.json, the same reference period
+as synthesize_analytics.py, not at the wall clock: no row is dated after it, and
+a rerun in a later month writes the same rows.
+
+Dry run: --dry-run DIR writes the SQL to DIR; no docker, no database.
 """
 
 from __future__ import annotations
@@ -113,7 +122,7 @@ DEFAULT_SEED = "20260624"
 FACILITY_COUNT_RAW = os.environ.get("SYNTH_FACILITY_COUNT", "all").strip()
 YEARS_HISTORY = int(os.environ.get("SYNTH_YEARS_HISTORY", "3"))
 SEED = os.environ.get("SYNTH_RANDOM_SEED", DEFAULT_SEED).strip() or DEFAULT_SEED
-SA_PASSWORD = os.environ["HCMISWDM_SA_PASSWORD"]
+SA_PASSWORD = os.environ.get("HCMISWDM_SA_PASSWORD", "")  # required only to load
 CONTAINER = "hcmiswdm-sqlserver"
 DB = os.environ.get("HCMISWDM_DATABASE", "HCMISWDM")
 
@@ -132,6 +141,19 @@ EPSS_HUBS = _load("epss_hubs.json")            # 19 hubs (id, name, region_id)
 REGIONS = _load("regions.json")                # 14 regions (id, …, epss_hub)
 ALL_COMMODITIES = _load("commodities.json")    # 35 commodities
 FACILITIES = _load("facilities.json")          # 893 facilities
+PERIODS = _load("periods.json")                # the reference period
+
+
+def _history_end() -> date:
+    """First day after the synthetic history: the month after the last
+    periods.json month (2026-06 -> 2026-07-01), or SYNTH_AS_OF. Same rule as
+    synthesize_analytics.py."""
+    pinned = os.environ.get("SYNTH_AS_OF", "").strip()
+    if pinned:
+        return date.fromisoformat(pinned)
+    last = max(m["month_id"] for m in PERIODS.get("months", []))
+    y, mo = (int(x) for x in last.split("-"))
+    return date(y + 1, 1, 1) if mo == 12 else date(y, mo + 1, 1)
 
 # Vaccines = commodities filtered to programme == EPI.
 #
@@ -277,7 +299,7 @@ def gen_daily_records() -> list[str]:
     """
     out = ["-- Vaccine.DailyRecord (weekly grain × 2 unit grains)\n",
            "SET IDENTITY_INSERT [Vaccine].[DailyRecord] ON;\n"]
-    end = date.today()
+    end = _history_end()
     start = date(end.year - YEARS_HISTORY, end.month, 1)
     cur = start
     rid = 1
@@ -285,7 +307,12 @@ def gen_daily_records() -> list[str]:
     n_items = len(VACCINES)
     # Two grains: Dose (1, qty=1) and Vial (2, qty=10).
     UNIT_GRAINS = ((1, 1), (2, 10))
-    while cur <= end:
+    # Only weeks that start inside the history are written. The draws run one
+    # week further: the last wall-clock run (10 July 2026) drew the week of
+    # 4 July, and keeping those draws keeps the values of every table written
+    # after this one (movements, purchase orders).
+    while cur < end + timedelta(days=7):
+        write = cur < end
         for env_id in range(1, n_envs + 1):
             # Central warehouse (EnvironmentID 1 = CENT) holds bigger volumes.
             scale = 5 if env_id == 1 else 1
@@ -295,6 +322,8 @@ def gen_daily_records() -> list[str]:
                 issued_doses = random.randint(0, int(received_doses * 0.9)) if received_doses > 0 else 0
                 expired_doses = random.randint(0, 200) * scale
                 soh_doses = max(0, received_doses - issued_doses - expired_doses + random.randint(0, 30_000))
+                if not write:
+                    continue
                 for unit_id, qty_per in UNIT_GRAINS:
                     # Convert doses → grain by integer-dividing by qty_per.
                     received = received_doses // qty_per
@@ -317,8 +346,11 @@ def gen_daily_records() -> list[str]:
 def gen_movements() -> list[str]:
     """Receipts, Issues, Expired transactions — sparser than DailyRecord."""
     out = []
-    end = date.today()
+    end = _history_end()
     start = date(end.year - YEARS_HISTORY, end.month, 1)
+    # A row whose date falls after the history is not written; its random
+    # draws are still taken and its id is skipped, so the rows after it keep
+    # their values and ids.
     n_envs = len(EPSS_HUBS)
     n_items = len(VACCINES)
 
@@ -326,7 +358,7 @@ def gen_movements() -> list[str]:
     out.append("SET IDENTITY_INSERT [Vaccine].[Received] ON;\n")
     rid = 1
     cur = start
-    while cur <= end:
+    while cur < end:
         # ~3 receipts per environment per month
         for env_id in range(1, n_envs + 1):
             for _ in range(random.randint(1, 4)):
@@ -334,6 +366,9 @@ def gen_movements() -> list[str]:
                 qty = random.randint(500, 100_000)
                 amt = qty * random.uniform(0.1, 5.0)
                 d = cur + timedelta(days=random.randint(0, 27))
+                if d >= end:
+                    rid += 1
+                    continue
                 out.append(
                     f"INSERT INTO [Vaccine].[Received]"
                     f" (ReceivedID, Date, ItemID, UnitID, EnvironmentID, Quantity, Amount)"
@@ -347,13 +382,16 @@ def gen_movements() -> list[str]:
     out.append("SET IDENTITY_INSERT [Vaccine].[Issued] ON;\n")
     iid = 1
     cur = start
-    while cur <= end:
+    while cur < end:
         for env_id in range(1, n_envs + 1):
             for _ in range(random.randint(2, 6)):
                 item = random.randint(1, n_items)
                 qty = random.randint(100, 50_000)
                 amt = qty * random.uniform(0.1, 5.0)
                 d = cur + timedelta(days=random.randint(0, 27))
+                if d >= end:
+                    iid += 1
+                    continue
                 out.append(
                     f"INSERT INTO [Vaccine].[Issued]"
                     f" (IssuedID, Date, ItemID, UnitID, EnvironmentID, Quantity, Amount)"
@@ -367,13 +405,16 @@ def gen_movements() -> list[str]:
     out.append("SET IDENTITY_INSERT [Vaccine].[Expired] ON;\n")
     eid = 1
     cur = start
-    while cur <= end:
+    while cur < end:
         for env_id in range(1, n_envs + 1):
             if random.random() < 0.3:  # expirations are sparser
                 item = random.randint(1, n_items)
                 qty = random.randint(10, 1_000)
                 d = cur + timedelta(days=random.randint(0, 27))
                 expiry = d - timedelta(days=random.randint(0, 60))
+                if d >= end:
+                    eid += 1
+                    continue
                 out.append(
                     f"INSERT INTO [Vaccine].[Expired]"
                     f" (ExpiredID, Date, ExpiryDate, ItemID, UnitID, EnvironmentID, Quantity)"
@@ -400,7 +441,8 @@ def gen_purchase_orders() -> list[str]:
     orders, per hub × vaccine). This operational table is NOT in the base .bak
     schema, so CREATE it (idempotent) before loading. ETA is derived downstream
     as ExpectedDeliveryDate − CURRENT_DATE so the widget stays live regardless
-    of when the .bak was packed.
+    of when the .bak was packed. Orders are placed and their status read as of
+    the last day of the history (30 June 2026), not the run date.
 
     FK reconciliation: ItemID (1..EPI) and EnvironmentID (1..hub) share the
     canonical Dim.Item / Dim.Environment / Vaccine.* id spaces, so the vault
@@ -425,7 +467,7 @@ def gen_purchase_orders() -> list[str]:
         ");\n",
         "DELETE FROM [Vaccine].[PurchaseOrder];\n",
     ]
-    today = date.today()
+    today = _history_end() - timedelta(days=1)
     n_envs = len(EPSS_HUBS)
     n_items = len(VACCINES)
     poid = 1
@@ -461,13 +503,18 @@ def gen_purchase_orders() -> list[str]:
 
 # ─── Execution ───────────────────────────────────────────────────────────────
 def main() -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="HCMIS WDM vaccine synthesis")
+    ap.add_argument("--dry-run", metavar="DIR",
+                    help="write the SQL to DIR; no docker, no database")
+    args = ap.parse_args()
     sql_file = Path("/tmp/hcmiswdm_seed.sql")
 
     print(f"==> Loading shared entity model from {SHARED_BUILD}")
     print(f"    hubs={len(EPSS_HUBS)}  facilities={len(FACILITIES)}  "
           f"vaccines(EPI)={len(VACCINES)}  seed={SEED}")
     print(f"    facility_count={_resolve_facility_count()}  "
-          f"years_history={YEARS_HISTORY}")
+          f"years_history={YEARS_HISTORY}  history_end={_history_end()}")
 
     print("==> Generating SQL...")
     lines: list[str] = [
@@ -493,6 +540,14 @@ def main() -> int:
     lines.extend(gen_purchase_orders())
 
     lines.append("COMMIT;\n")
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        sql_file = out / "hcmiswdm_seed.sql"
+        sql_file.write_text("\n".join(lines), encoding="utf-8")
+        print(f"==> dry run: wrote {sql_file} (nothing loaded)")
+        return 0
+    if not SA_PASSWORD:
+        raise SystemExit("HCMISWDM_SA_PASSWORD is not set (normally read from ../.env)")
     sql_file.write_text("\n".join(lines), encoding="utf-8")
     print(f"==> Wrote {sql_file.stat().st_size / 1024 / 1024:.1f} MB SQL to {sql_file}")
 

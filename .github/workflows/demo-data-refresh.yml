@@ -21,7 +21,7 @@ on:
         required: true
         default: bg-malaria-2026
       steps:
-        description: 'Comma list of preflight,backup,climate,generators,ingest,dbt,verify,ml or "all" (all = everything except ml)'
+        description: 'Comma list of preflight,ingestor-image,backup,climate,generators,ingest,dbt,verify,ml or "all" (all = everything except ml)'
         type: string
         required: true
         default: all
