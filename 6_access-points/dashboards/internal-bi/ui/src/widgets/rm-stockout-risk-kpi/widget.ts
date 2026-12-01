@@ -110,20 +110,8 @@ const def: WidgetDef = {
       k.querySelectorAll<HTMLElement>('[title],[data-tip-text]').forEach(x => { x.removeAttribute('title'); x.removeAttribute('data-tip-text'); });
       if (full) k.dataset.tipText = full;
     });
-    // Soonest to run out: the name takes the same size as the numbers beside
-    // it, on one line; a long name ends in an ellipsis and is in full on hover.
-    const si = keys.indexOf('soonest');
-    const sv = si >= 0 ? tiles[si]?.querySelector<HTMLElement>('.kpi-val') : null;
-    const ref = tiles.find((_, i) => i !== si && /^[0-9.,\s]+$/.test(cells[i].value))?.querySelector<HTMLElement>('.kpi-val');
-    if (sv) {
-      Object.assign(sv.style, {
-        display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-        fontSize: ref?.style.fontSize || '2.15rem', fontWeight: ref?.style.fontWeight || '800',
-        letterSpacing: ref?.style.letterSpacing || '-.02em', lineHeight: ref?.style.lineHeight || '40px',
-      });
-      sv.style.removeProperty('-webkit-line-clamp');
-      sv.style.removeProperty('-webkit-box-orient');
-    }
+    // Soonest to run out keeps the strip's text-value style (as on the live
+    // page); the full name, hub and days of cover are in its hover text.
     return cleanup;
   },
 };

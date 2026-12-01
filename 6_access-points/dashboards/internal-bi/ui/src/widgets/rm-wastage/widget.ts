@@ -4,7 +4,10 @@
  * selected period, national (the mart has no region); the treemap shows the 14
  * highest. Bands: High (10% or more), Moderate (3 to 10%), Low (under 3%),
  * counted over ALL commodities with receipts (n_total and the band counts come
- * from the gateway, before its 14-row cap).
+ * from the gateway, before its 14-row cap). Each tile is coloured by its own
+ * rate on a green to amber to red ramp (the status colours), stretched over the
+ * rates shown, so close rates still read as different tiles; the band is in the
+ * tile's hover text.
  *
  * DATA CONTRACT: commodity · wastage_score:num(%) · use_band · n_total · n_high ·
  *   n_moderate · n_low · first_month · last_month ('YYYY-MM').
@@ -23,9 +26,7 @@ const def: WidgetDef = {
     const rows = (await ctx.fetchData())?.filter(r => numOrNull(r.wastage_score) != null);
     if (!rows || !rows.length) { ctx.empty('No wastage data for the selected filters.'); return; }
     const t = ctx.theme;
-    // Each tile takes its band's status colour (High red, Moderate amber, Low
-    // green), the same colours as the band counts beside the chart; the band's
-    // meaning is in the hover text. The band comes from the gateway (use_band),
+    // The band (hover text and band counts) comes from the gateway (use_band),
     // else from the same cut-offs.
     const bandOf = (r: any): 'High' | 'Moderate' | 'Low' => {
       const b = String(r.use_band ?? '');
@@ -60,6 +61,19 @@ const def: WidgetDef = {
         </div>
       </div>`;
 
+    // Tile colour: the tile's rate placed between the lowest and highest rate
+    // shown, on good (low) to watch to alert (high).
+    const hex = (c: string) => { const m = /^#?([0-9a-f]{6})$/i.exec(c.trim()); const n = m ? parseInt(m[1], 16) : 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const stops = [t.status.good, t.status.watch, t.status.alert].map(hex);
+    const scores = rows.map(r => Number(r.wastage_score ?? 0));
+    const min = Math.min(...scores), span = (Math.max(...scores) - min) || 1;
+    const colorFor = (v: number) => {
+      const x = Math.max(0, Math.min(1, (v - min) / span)) * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+      const c = stops[i].map((a, k) => Math.round(a + (stops[i + 1][k] - a) * f));
+      return `rgb(${c[0]},${c[1]},${c[2]})`;
+    };
+
     const chart = echarts.init(ctx.el.querySelector('.rm-wt-tree') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
@@ -69,7 +83,7 @@ const def: WidgetDef = {
         width: '100%', height: '100%', top: 0, left: 0, right: 0, bottom: 0,
         itemStyle: { borderColor: t.paper, borderWidth: 1, gapWidth: 1 },
         label: { show: true, formatter: '{b}\n{c}%', fontSize: 13, color: '#fff', fontWeight: 600, overflow: 'truncate' },
-        data: rows.map(r => { const b = BAND[bandOf(r)]; return { name: String(r.commodity ?? '-'), value: Number(r.wastage_score ?? 0), tip: b.tip, itemStyle: { color: b.col } }; }),
+        data: rows.map(r => { const b = BAND[bandOf(r)]; return { name: String(r.commodity ?? '-'), value: Number(r.wastage_score ?? 0), tip: b.tip, itemStyle: { color: colorFor(Number(r.wastage_score ?? 0)) } }; }),
       }],
     });
     const onResize = () => chart.resize();

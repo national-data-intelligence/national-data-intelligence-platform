@@ -4,9 +4,10 @@
  * birth, skilled birth to PNC1) in points of ANC1, over the period window. The three gaps add up
  * to 100 minus PNC1 as % of ANC1. Separate counts, not a followed cohort. A negative gap means the
  * later service recorded more than the earlier one; when one occurs a one-line note says so.
- * Horizontal stacked bars with a compact legend at the side (owner request for this card). The
- * bars grow in once, the first time the chart scrolls into view (600 ms, ease-out); later
- * renders and reduced-motion users get the bars without the animation.
+ * Horizontal stacked bars with a compact legend under the chart, so the bars take the full
+ * width (owner request for this card). The bars grow in once, the first time the chart scrolls
+ * into view (600 ms, ease-out); later renders and reduced-motion users get the bars without
+ * the animation.
  * DATA CONTRACT: region · anc1_anc4_gap_pts · anc4_sba_gap_pts · sba_pnc1_gap_pts ·
  *   total_gap_pts (num|null). reactsTo: geography · period.
  */
@@ -32,7 +33,8 @@ function onFirstView(host: HTMLElement, draw: (animate: boolean) => void): () =>
   return () => io.disconnect();
 }
 
-const LEGEND_W = 104;   // side legend column, text wraps inside it
+/** Room under the bars for the legend: one row when the card is wide, two when it wraps. */
+const legendRoom = (w: number) => (w > 0 && w < 600 ? 2 : 1) * 20 + 10;
 
 const def: WidgetDef = {
   id: 'sv-dropoff-region',
@@ -54,14 +56,15 @@ const def: WidgetDef = {
     ];
     const host = ctx.el.querySelector('.sv-do-mount') as HTMLElement;
     const chart = echarts.init(host);
-    const stopView = onFirstView(host, animate => chart.setOption({
+    let drawn = false;
+    const stopView = onFirstView(host, animate => { drawn = true; chart.setOption({
       animation: animate, animationDuration: 600, animationEasing: 'cubicOut',
       textStyle: { fontFamily: t.fontSans },
       legend: {
-        orient: 'vertical', right: 0, top: 'middle', icon: 'roundRect', itemWidth: 10, itemHeight: 10, itemGap: 10,
-        textStyle: { fontSize: 13, lineHeight: 16, color: t.ink[1], width: LEGEND_W - 16, overflow: 'break' },
+        orient: 'horizontal', left: 'center', bottom: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, itemGap: 14,
+        textStyle: { fontSize: 13, color: t.ink[1] },
       },
-      grid: { left: 8, right: LEGEND_W + 12, top: 8, bottom: 24, containLabel: true },
+      grid: { left: 8, right: 16, top: 8, bottom: legendRoom(host.clientWidth), containLabel: true },
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       xAxis: { type: 'value', axisLabel: { fontSize: 13, color: t.ink[3] }, splitLine: { show: false } },
       yAxis: { type: 'category', data: cats, axisLabel: { fontSize: 13, color: t.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
@@ -69,11 +72,16 @@ const def: WidgetDef = {
         name: s.name, type: 'bar', stack: 'total', barWidth: 14, itemStyle: { color: s.color },
         data: rows.map(r => numOrNull(r[s.key])),
       })),
-    }));
-    const onResize = () => chart.resize();
+    }); });
+    const fit = () => {
+      if (chart.isDisposed()) return;
+      if (drawn) chart.setOption({ grid: { bottom: legendRoom(host.clientWidth) } });
+      chart.resize();
+    };
+    const onResize = () => fit();
     window.addEventListener('resize', onResize);
     let ro: ResizeObserver | undefined;
-    try { ro = new ResizeObserver(() => chart.resize()); ro.observe(host); } catch { /* window resize covers it */ }
+    try { ro = new ResizeObserver(() => fit()); ro.observe(host); } catch { /* window resize covers it */ }
     return () => { stopView(); window.removeEventListener('resize', onResize); ro?.disconnect(); chart.dispose(); };
   },
 };

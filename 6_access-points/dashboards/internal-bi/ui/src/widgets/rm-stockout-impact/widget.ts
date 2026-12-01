@@ -6,8 +6,8 @@
  *   missed = delivered in the stockout month / days with stock x days without stock
  * made only where the days were derived from requested and issued quantities.
  * The live table layout: commodity, region, days out, estimated missed
- * services. Collapsed by default to the header and the first row (the most
- * services missed); the button at the end of the header row shows the rest.
+ * services. The first 5 rows show (the most services missed first); a pager
+ * under the table, as on the other paginated tables, steps through the rest.
  * The inputs behind an estimate, or the reason a row has none, are in the
  * cell's hover text. The commodity cell of a row with an estimate opens
  * the Service page with its region, programme and, when the estimated month is
@@ -33,11 +33,12 @@ const def: WidgetDef = {
     const t = ctx.theme;
     const to = rows[0]?.window_end ? fmtMonth(rows[0].window_end) : '';
     const known = new Set(PROGRAMMES.map(p => p.code));
-    // Collapsed by default: the header and the first row show; a button in the
-    // header row opens the rest (keyboard and touch, no added text).
-    const more = rows.length > 1;
+    // Five rows a page; the pager matches the shared paginated table.
+    const PAGE = 5;
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+    let page = 0;
     const FORMULA = 'Tests or services delivered in the stockout month / days with stock x days without stock';
-    const body = rows.map((r, i) => {
+    const rowHtml = (r: any, i: number) => {
       const measured = r.estimate_basis === 'derived_from_demand';
       const days = numOrNull(r.days_out_12m);
       const missed = numOrNull(r.estimated_missed_services);
@@ -52,34 +53,34 @@ const def: WidgetDef = {
       const commodityCell = linkable
         ? `<td class="rm-imp-svc" data-i="${i}" data-tip-text="Open ${r.programme === 'MALARIA' ? 'malaria testing' : 'this programme'} on the Service page" style="font-weight:600;color:${t.navy['700']};cursor:pointer">${escHtml(r.commodity ?? '')}</td>`
         : `<td style="font-weight:600;color:${t.ink[0]}">${escHtml(r.commodity ?? '')}</td>`;
-      return `<tr class="rm-imp-row"${i > 0 ? ' hidden' : ''}>
+      return `<tr>
         ${commodityCell}
         <td style="color:${t.ink[2]}">${escHtml(regionName(String(r.region ?? '')))}</td>
         <td class="num" style="font-variant-numeric:tabular-nums"${daysTip ? ` data-tip-text="${escHtml(daysTip)}"` : ''}>${days == null ? naHtml() : fmtNum(days)}</td>
-        <td class="num" style="font-variant-numeric:tabular-nums" data-tip-text="${escHtml(missedTip)}">${missed == null ? naHtml() : fmtCount(missed)}</td>${more ? '<td></td>' : ''}
+        <td class="num" style="font-variant-numeric:tabular-nums" data-tip-text="${escHtml(missedTip)}">${missed == null ? naHtml() : fmtCount(missed)}</td>
       </tr>`;
-    }).join('');
+    };
     const head: [string, string][] = [
       ['Commodity', ''], ['Region', ''],
       [to ? `Days out, last 12 months to ${to}` : 'Days out, last 12 months', 'Days a hub serving the region had the commodity out of stock, inside the window'],
       ['Est. missed services', FORMULA],
     ];
-    const toggle = more
-      ? `<th style="width:2.75rem;text-align:right;padding-top:0;padding-bottom:0"><button type="button" class="rm-imp-toggle" aria-expanded="false" aria-label="Show all ${rows.length} rows" data-tip-text="Show all ${rows.length} rows" style="display:inline-grid;place-items:center;width:2rem;height:2rem;border:1px solid ${t.line};border-radius:8px;background:transparent;color:${t.ink[2]};cursor:pointer;padding:0;touch-action:manipulation"><svg class="ico ico-sm" aria-hidden="true" style="transform:rotate(90deg);transition:transform .2s ease"><use href="#i-chevron-right"/></svg></button></th>`
-      : '';
-    ctx.el.innerHTML = `
-      <div class="scrollable"><table class="dash"><thead><tr>${head.map(([h, tip]) => `<th${tip ? ` data-tip-text="${escHtml(tip)}"` : ''}>${h}</th>`).join('')}${toggle}</tr></thead><tbody>${body}</tbody></table></div>`;
-    const btn = ctx.el.querySelector<HTMLButtonElement>('.rm-imp-toggle');
-    if (btn) btn.onclick = () => {
-      const open = btn.getAttribute('aria-expanded') !== 'true';
-      btn.setAttribute('aria-expanded', String(open));
-      const label = open ? 'Show the first row only' : `Show all ${rows.length} rows`;
-      btn.setAttribute('aria-label', label);
-      btn.title = label;
-      const ico = btn.querySelector<SVGElement>('svg');
-      if (ico) ico.style.transform = open ? 'rotate(-90deg)' : 'rotate(90deg)';
-      ctx.el.querySelectorAll<HTMLElement>('.rm-imp-row').forEach((tr, i) => { if (i > 0) tr.hidden = !open; });
+    const thead = `<thead><tr>${head.map(([h, tip]) => `<th${tip ? ` data-tip-text="${escHtml(tip)}"` : ''}>${h}</th>`).join('')}</tr></thead>`;
+    const draw = () => {
+      const start = page * PAGE;
+      const body = rows.slice(start, start + PAGE).map((r, k) => rowHtml(r, start + k)).join('');
+      const pager = pages > 1 ? `<div class="pager"><span class="pg-info">${rows.length} rows</span><span class="pg-spacer"></span>
+        <button type="button" class="pg-btn prev" aria-label="Previous page"${page === 0 ? ' disabled' : ''}><svg class="ico ico-sm" style="transform:rotate(180deg)"><use href="#i-chevron-right"/></svg></button>
+        <span style="padding:0 .4rem">${page + 1} / ${pages}</span>
+        <button type="button" class="pg-btn next" aria-label="Next page"${page >= pages - 1 ? ' disabled' : ''}><svg class="ico ico-sm"><use href="#i-chevron-right"/></svg></button></div>` : '';
+      ctx.el.innerHTML = `
+      <div class="scrollable"><table class="dash">${thead}<tbody>${body}</tbody></table></div>${pager}`;
+      const prev = ctx.el.querySelector<HTMLButtonElement>('.pg-btn.prev');
+      const next = ctx.el.querySelector<HTMLButtonElement>('.pg-btn.next');
+      if (prev) prev.onclick = () => { if (page > 0) { page--; draw(); } };
+      if (next) next.onclick = () => { if (page < pages - 1) { page++; draw(); } };
     };
+    draw();
     ctx.el.addEventListener('click', e => {
       const a = (e.target as HTMLElement).closest<HTMLElement>('.rm-imp-svc');
       if (!a) return;

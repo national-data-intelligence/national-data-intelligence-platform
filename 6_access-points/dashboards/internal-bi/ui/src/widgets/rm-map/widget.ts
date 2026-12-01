@@ -46,12 +46,9 @@ const def: WidgetDef = {
 
     ctx.el.innerHTML = `
       <div class="local-controls" style="display:none"><span class="lc-label">View</span><div class="seg"></div></div>
-      <div class="rm-map-mount" style="min-height:340px"></div>
-      <div class="region-info"><span class="ri-name"></span><span class="ri-stats">Click a region to inspect.</span></div>`;
+      <div class="rm-map-mount" style="min-height:340px"></div>`;
     const mount = ctx.el.querySelector('.rm-map-mount') as HTMLElement;
     const controls = ctx.el.querySelector('.local-controls') as HTMLElement;
-    const infoName = ctx.el.querySelector('.ri-name') as HTMLElement;
-    const infoStats = ctx.el.querySelector('.ri-stats') as HTMLElement;
     const describe = (r: any, sep: string) => {
       const parts: string[] = [];
       const share = numOrNull(r.share_under_3m);
@@ -66,11 +63,8 @@ const def: WidgetDef = {
       }
       return parts.length ? parts.join(sep) : 'No supply data for this region.';
     };
-    const updateInfo = (region: string) => {
-      infoName.textContent = region;
-      const r = rowsByRegion[region];
-      infoStats.innerHTML = r ? describe(r, '<span class="sep"></span>') : 'No supply data for this region.';
-    };
+    // No line under the map: a region's share and counts are in its hover text.
+    const onSelect = () => { /* selection only highlights the region */ };
     const paintButtons = () => {
       controls.style.display = opts.length > 1 ? '' : 'none';
       const seg = controls.querySelector('.seg') as HTMLElement;
@@ -108,7 +102,7 @@ const def: WidgetDef = {
           const r = rowsByRegion[name];
           return r ? `<b>${name}</b><br/>${describe(r, '<br/>')}` : `<b>${name}</b><br/>No data`;
         };
-        chartCleanup = choropleth(mount, { valuesByRegion, fmt: (v: number) => `${v.toFixed(1)}%`, onSelect: updateInfo, ramp, tooltip, showScale: false, focusRegion: focusName || undefined, selected: focusName || undefined }, ctx.theme, geo);
+        chartCleanup = choropleth(mount, { valuesByRegion, fmt: (v: number) => `${v.toFixed(1)}%`, onSelect, ramp, tooltip, showScale: false, focusRegion: focusName || undefined, selected: focusName || undefined }, ctx.theme, geo);
       } catch {
         // Never leave the "Loading…" placeholder stuck if the map/geo render throws.
         mount.innerHTML = '<div class="widget-empty">Could not load the map. Please try again.</div>';
