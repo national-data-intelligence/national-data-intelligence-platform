@@ -743,7 +743,7 @@ export function dualAxisBarLine(
     legend: { top: 0, textStyle: { fontSize: 11, color: theme.ink[1] } },
     grid: { left: 48, right: 52, top: 32, bottom: 34 },
     tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0 } },
+    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true } },
     yAxis: [
       { type: 'value', name: 'cases', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
       { type: 'value', name: 'rain / temp / hum', position: 'right', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
