@@ -19,7 +19,7 @@ import { numOrNull, fmtDate, fmtMonth, fmtNum } from '../_shared/format';
 
 // Longest disruption gets the strongest colour.
 const DISRUPTION_TONE: Record<string, string> = { Critical: 'alert', High: 'watch', Moderate: 'neutral' };
-const STATUS_TONE: Record<string, string> = { active: 'alert', resolved: 'neutral' };
+const STATUS_TONE: Record<string, string> = { Active: 'alert', Resolved: 'neutral' };
 type Status = 'active' | 'resolved';
 
 const def: WidgetDef = {
@@ -38,7 +38,7 @@ const def: WidgetDef = {
         : derived ? `${fmtNum(days)}${active && r.as_of_date ? ` to ${fmtDate(r.as_of_date)}` : ''}`
           : `Up to ${Math.round(days)}`;
       const link = active && r.programme_id && known.has(String(r.programme_id))
-        ? `<a href="#" class="rm-ev-svc" data-i="${i}" style="color:${t.navy['700']};font-weight:600;text-decoration:none">Service effect</a>`
+        ? `<a href="#" class="rm-ev-svc" data-i="${i}" style="color:${t.navy['700']};text-decoration:underline dotted;text-underline-offset:2px">${r.programme_id === 'MALARIA' ? 'Malaria testing' : 'Service page'}</a>`
         : null;
       return {
         when: derived && r.stockout_start_date ? fmtDate(r.stockout_start_date) : fmtMonth(r.episode_start_month),
@@ -50,6 +50,7 @@ const def: WidgetDef = {
         basis_detail: r.duration_note ?? null,
         disruption: r.disruption ?? null,
         status: String(r.status ?? ''),
+        status_label: active ? 'Active' : 'Resolved',
         service: link,
       };
     });
@@ -82,7 +83,7 @@ const def: WidgetDef = {
         { id: 'days', label: 'Days without stock' },
         { id: 'basis', label: 'Basis', details: 'basis_detail' },
         { id: 'disruption', label: 'Severity by duration', format: 'pill' as const, tone: DISRUPTION_TONE },
-        { id: 'status', label: 'Status', format: 'pill' as const, tone: STATUS_TONE },
+        { id: 'status_label', label: 'Status', format: 'pill' as const, tone: STATUS_TONE },
         ...(list.some(r => r.service) ? [{ id: 'service', label: 'Service' }] : []),
       ];
       cleanup = paginatedTable(mount, list, cols, t, { search: true, sort: true, pageSize: 8 });

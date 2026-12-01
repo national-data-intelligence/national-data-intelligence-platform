@@ -34,7 +34,7 @@ const def: WidgetDef = {
     ctx.el.innerHTML = `
       <div class="sv-ag-ring" style="height:252px"></div>
       <div class="sv-ag-legend" style="display:flex;flex-wrap:wrap;justify-content:center;gap:.4rem 1.2rem;margin-top:.4rem"></div>
-      <div style="text-align:center;margin-top:.45rem;font-size:.72rem;color:${t.ink[3]}">Centre: mean agreement of the ${rowsText}. Slices: share of those rows in each band.</div>`;
+      <div style="text-align:center;margin-top:.45rem;font-size:.72rem;color:${t.ink[3]}">Centre: mean of ${rowsText}. Slices: share of rows per band.</div>`;
     const legend = ctx.el.querySelector('.sv-ag-legend') as HTMLElement;
     legend.innerHTML = segs.map(s => `<span style="display:inline-flex;align-items:center;gap:.4rem;font-size:.78rem;color:${t.ink[1]}">
       <span style="width:9px;height:9px;border-radius:2px;background:${s.color}"></span>${s.name}</span>`).join('');
@@ -46,7 +46,7 @@ const def: WidgetDef = {
       series: [{ type: 'pie', radius: ['46%', '68%'], center: ['50%', '46%'], avoidLabelOverlap: true,
         label: { show: true, position: 'outside', formatter: '{c}%', fontSize: 11, color: t.ink[1] },
         labelLine: { show: true, length: 8, length2: 8, lineStyle: { color: t.line } },
-        data: segs.map(s => ({ value: s.value, name: s.name, itemStyle: { color: s.color, borderColor: t.paper, borderWidth: 2 } })) }],
+        data: segs.map(s => ({ value: s.value, name: s.name, ...(s.value ? {} : { label: { show: false }, labelLine: { show: false } }), itemStyle: { color: s.color, borderColor: t.paper, borderWidth: 2 } })) }],
     });
     const onResize = () => chart.resize();
     window.addEventListener('resize', onResize);

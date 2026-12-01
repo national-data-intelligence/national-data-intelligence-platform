@@ -45,10 +45,8 @@ const def: WidgetDef = {
       const ch = numOrNull(h.change_pct);
       const prior = numOrNull(h.cases_prior_4w);
       const trend = ch == null ? '' : ch > 0 ? `Up ${Math.round(ch)}%` : ch < 0 ? `Down ${Math.round(-ch)}%` : 'Level';
-      const worst = h.items?.[0] as Record<string, any> | undefined;
-      const stock = worst && worst.commodity_name && numOrNull(worst.mos) != null
-        ? `${worst.commodity_name} ${fmtNum(worst.mos)} months` : '';
-      return [trend && prior != null ? `${trend} on ${prior.toLocaleString()} before` : trend, stock].filter(Boolean).join('; ');
+      // Commodity and months of stock are in the next columns; the full reason is behind Details.
+      return trend && prior != null && ch !== 0 ? `${trend} from ${prior.toLocaleString()}` : trend;
     };
 
     let page = 0, q = '';

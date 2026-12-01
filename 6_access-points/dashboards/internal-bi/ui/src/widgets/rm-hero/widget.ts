@@ -47,7 +47,6 @@ const def: WidgetDef = {
     const dot = '<span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor;flex-shrink:0"></span>';
 
     const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(String(ctx.filters.geography)) : '';
-    const scope = geo || 'national';
     const atRisk = numOrNull(r.commodities_at_risk);
     const total = numOrNull(r.commodities_total);
     const month = monthName(r.data_month);
@@ -63,11 +62,11 @@ const def: WidgetDef = {
       const what = r.active_commodity ? `${esc(r.active_commodity)} at ${esc(hubShort(r.active_hub))}` : `${outPairs.toLocaleString()} hub-commodity pairs`;
       const more = outPairs > 1 ? ` and ${(outPairs - 1).toLocaleString()} more` : '';
       const dur = days == null ? '' : derived
-        ? `, ${fmtNum(days)} days without stock to ${asOf}`
-        : `, at zero stock at month end (days not measured)`;
+        ? `, ${fmtNum(days)} days to ${asOf.replace(/ \d{4}$/, '')}`
+        : ', days not measured';
       const title = `Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: ${r.out_where ?? ''}`
         + (derived && r.active_start_date ? `. Out from ${fmtDate(r.active_start_date)}.` : '');
-      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}Out of stock now: ${what}${more}${dur}</button>`;
+      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}Out of stock: ${what}${more}${dur}</button>`;
     } else {
       outPill = `<span style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
     }
@@ -77,7 +76,7 @@ const def: WidgetDef = {
     const regions = numOrNull(r.regions_in_scope) ?? 0;
     const pairsPill = pairs == null || !pairsTotal || regions <= 1 ? ''
       : `<span title="${esc(`Region and commodity pairs with under 3 months of stock${month ? `, ${month}` : ''}`)}" style="${pillStyle(t.status.watch)}">${dot}${pairs.toLocaleString()} of ${pairsTotal.toLocaleString()} region-commodity pairs under 3 months</span>`;
-    const extra = `<div style="font-size:.72rem;color:${t.ink[3]}">${total ? `of ${total.toLocaleString()} commodities` : ''}${total && month ? ', ' : ''}${month}</div>
+    const extra = `<div style="font-size:.72rem;color:${t.ink[3]}">${esc(geo || 'National')}${total ? `, of ${total.toLocaleString()} commodities` : ''}${month ? `, ${month}` : ''}</div>
       <div style="display:flex;flex-wrap:wrap;gap:.35rem">${outPill}${pairsPill}</div>`;
 
     // Missed services: one service indicator only, never a sum of unlike services.
@@ -89,10 +88,10 @@ const def: WidgetDef = {
     if (nServ === 1 && missed != null) {
       const ind = String(r.estimated_indicator ?? '');
       missedCard = iconCard(t, {
-        label: `Estimated ${esc(ind)} missed during the stockout${estMonths ? `, ${estMonths}` : ''}`,
+        label: `Estimated services missed, ${esc(ind)}${estMonths ? `, ${estMonths}` : ''}`,
         value: fmtCount(missed),
         icon: 'i-trend-down', color: t.navy['600'],
-        extra: `<div style="font-size:.72rem;color:${t.ink[3]}">Estimate, from delivery on the days with stock; see the impact table</div>`,
+        extra: `<div style="font-size:.72rem;color:${t.ink[3]}">Estimate; basis in the impact table</div>`,
       });
     } else if (nServ > 1) {
       missedCard = iconCard(t, {
@@ -112,7 +111,7 @@ const def: WidgetDef = {
 
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
-        <div>${iconCard(t, { label: `Commodities under 3 months of stock, ${esc(scope)}`, value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
+        <div>${iconCard(t, { label: 'Commodities under 3 months of stock', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
         ${missedCard}
       </div>`;
     const btn = ctx.el.querySelector<HTMLButtonElement>('.rm-hero-out');

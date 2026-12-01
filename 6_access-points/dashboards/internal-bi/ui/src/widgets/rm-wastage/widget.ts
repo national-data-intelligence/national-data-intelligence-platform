@@ -36,7 +36,7 @@ const def: WidgetDef = {
       { label: 'Low wastage', sub: 'under 3%', v: numOrNull(r0.n_low), col: t.status.good },
     ];
     ctx.el.innerHTML = `
-      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.2rem">Highest ${rows.length} of ${nTotal.toLocaleString()} commodities with receipts, national${window ? `, ${window}` : ''}</div>
+      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.2rem">Highest ${rows.length} of ${nTotal.toLocaleString()}, national${window ? `, ${window}` : ''}</div>
       <div style="display:flex;gap:1rem">
         <div class="rm-wt-bar" style="flex:1;min-width:0"></div>
         <div style="width:150px;flex-shrink:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:.8rem">

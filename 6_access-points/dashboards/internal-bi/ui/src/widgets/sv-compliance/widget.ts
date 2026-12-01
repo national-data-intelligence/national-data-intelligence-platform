@@ -69,7 +69,7 @@ const def: WidgetDef = {
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
-      <div style="font-size:.72rem;color:${t.ink[3]}">${escHtml(geo)}, ${escHtml(String(rows[0].chart_label ?? ''))}; rapid diagnostic tests performed (DHIS2 MAL-RDT), monthly totals</div>
+      <div style="font-size:.72rem;color:${t.ink[3]}">${escHtml(geo)}, ${escHtml(String(rows[0].chart_label ?? ''))}; rapid tests (DHIS2 MAL-RDT), monthly totals</div>
       <div style="font-size:.8rem;color:${t.ink[1]};margin:.35rem 0 .2rem;line-height:1.35">${lead}</div>
       <div class="sv-tst-chart" style="flex:1;min-height:230px"></div>
       ${detailsHtml({ label: 'How the estimate is made', html: notes })}`;
@@ -79,7 +79,7 @@ const def: WidgetDef = {
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
       legend: { top: 0, left: 0, itemWidth: 12, itemHeight: 8, textStyle: { fontSize: 10.5, color: t.ink[1] },
-        data: ['Tests performed (left axis)', ...(est ? [{ name: 'Estimated demand not met (estimate)', itemStyle: { color: t.paper, borderColor: t.navy['700'], borderWidth: 1, borderType: 'dashed' } }] : []), 'Facilities reporting (right axis)'] },
+        data: ['Tests performed (left axis)', ...(est ? [{ name: 'Estimated tests missed', itemStyle: { color: t.paper, borderColor: t.navy['700'], borderWidth: 1, borderType: 'dashed' } }] : []), 'Facilities reporting (right axis)'] },
       grid: { left: 48, right: 40, top: 44, bottom: 26 },
       tooltip: {
         trigger: 'axis', axisPointer: { type: 'shadow' },
@@ -100,7 +100,7 @@ const def: WidgetDef = {
       series: [
         { name: 'Tests performed (left axis)', type: 'bar', stack: 'demand', barWidth: '58%', color: t.navy['700'],
           data: tests.map((v, i) => ({ value: v, itemStyle: { color: t.navy['700'], opacity: inWin[i] ? 1 : 0.4, borderRadius: gap[i] ? 0 : [3, 3, 0, 0] } })) },
-        ...(est ? [{ name: 'Estimated demand not met (estimate)', type: 'bar', stack: 'demand', color: t.paper,
+        ...(est ? [{ name: 'Estimated tests missed', type: 'bar', stack: 'demand', color: t.paper,
           data: gap.map(v => (v == null ? null : { value: v, itemStyle: { color: t.paper, borderColor: t.navy['700'], borderWidth: 1.5, borderType: 'dashed', borderRadius: [3, 3, 0, 0] } })),
           label: { show: true, position: 'top', fontSize: 9.5, color: t.ink[2],
             formatter: (p: any) => (rows[p.dataIndex]?.has_estimate ? `${fmtCount(rows[p.dataIndex].estimated_demand)} est.` : '') } }] : []),

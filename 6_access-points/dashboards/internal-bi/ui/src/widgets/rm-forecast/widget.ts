@@ -72,12 +72,12 @@ const def: WidgetDef = {
       });
     }
     ctx.el.innerHTML = `
-      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.2rem">Soonest ${data.length}${total ? ` of ${total.toLocaleString()}` : ''} hub-commodity pairs${geo ? ` at hubs serving ${escHtml(geo)}` : ''}${asOf ? `, stock as of ${asOf}` : ''}. Projection at 12-month average consumption, no receipts assumed.</div>
+      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.2rem">Soonest ${data.length}${total ? ` of ${total.toLocaleString()}` : ''} hub-commodity pairs${geo ? ` at hubs serving ${escHtml(geo)}` : ''}${asOf ? `, stock as of ${asOf}` : ''}; projected at 12-month average use, no receipts</div>
       <div class="rm-fc-mount"></div>
       ${modelDetail}`;
     const mount = ctx.el.querySelector('.rm-fc-mount') as HTMLElement;
     const unbind = bindDetails(ctx.el);
-    const dispose = lollipop(mount, data, t, { xMax: Math.max(5, Math.ceil(Math.max(...data.map(d => d.value)) * 1.15)) });
+    const dispose = lollipop(mount, data, t, { xMax: Math.max(10, Math.ceil((Math.max(...data.map(d => d.value)) * 1.1) / 10) * 10) });
     return () => { unbind(); dispose(); };
   },
 };

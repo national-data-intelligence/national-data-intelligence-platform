@@ -846,7 +846,7 @@ FETCHERS: dict[str, Fetcher] = {
         period_col="year_id", period_kind="year",
         sql=lambda t, w: _sv_cascade_sql(t, w, "NCD", _SV_CASCADE_STAGES["NCD"])),
 
-    # ── internal-bi · resource (supply) — bi_supply.mart_supply_region_stock ─
+    # ── internal-bi · resource (supply): bi_supply.mart_supply_region_stock ─
     # rm-hero: stockout-watch headline for the scope (national, or the regions
     # of a region filter). Commodities under 3 months = per commodity, the
     # scope's stock over the scope's 12-month average consumption (region stock
@@ -1240,15 +1240,14 @@ def _sql_rm_statboard(t: str, w: str) -> str:
         f"SELECT kind, label, value, unit, note, (SELECT m FROM mx) AS data_month FROM ("
         f"SELECT 1 AS ord, 'adequacy' AS kind, 'Commodities with 3 or more months of stock' AS label, "
         f"CAST(a.ok3 AS varchar) || ' / ' || CAST(a.n AS varchar) AS value, 'ratio' AS unit, "
-        f"'Stock on hand / 12-month average consumption of 3 or more' AS note FROM a "
+        f"CAST(NULL AS varchar) AS note FROM a "
         f"UNION ALL SELECT 2, 'mos', 'Average months of stock', CAST(CAST(a.avg_mos AS decimal(8,1)) AS varchar), 'months', "
-        f"'Average over commodities; hides shortages at single hubs' FROM a "
+        f"'Hides single-hub shortages' FROM a "
         f"UNION ALL SELECT 3, 'stockout', 'Commodities under 1 month of stock', CAST(a.under1 AS varchar), 'count', "
         f"CAST(NULL AS varchar) FROM a "
         f"UNION ALL SELECT 4, 'wastage', 'Units wasted, latest month', "
         f"IF((SELECT is_national FROM sc), CAST((SELECT wasted FROM ws) AS varchar)), 'count', "
-        f"IF((SELECT is_national FROM sc), 'Expired or damaged units, national', "
-        f"'National figure only: wastage has no region breakdown') "
+        f"IF((SELECT is_national FROM sc), CAST(NULL AS varchar), 'National only: no region breakdown') "
         f") x ORDER BY ord")
 
 
@@ -1331,23 +1330,25 @@ def _sql_sv_topline(t: str, w: str, period: str | None) -> str:
         f"IF(m6.eligible > 0, CAST(m6.met AS varchar) || ' / ' || CAST(m6.eligible AS varchar), 'Not assessed') AS value, "
         f"'ratio' AS unit, "
         f"IF(m6.eligible > 0, 'Of ' || CAST(m6.eligible AS varchar) || ' with a target, ', "
-        f"'No indicator in scope has a target, ') || lb.cur AS subtitle, "
+        f"'No targets in scope, ') || lb.cur AS subtitle, "
         f"IF(m6p.eligible > 0, lb.prev || ': ' || CAST(m6p.met AS varchar) || ' / ' || CAST(m6p.eligible AS varchar)) AS delta_text, "
         f"CAST(NULL AS varchar) AS delta_dir, CAST(NULL AS varchar) AS target_text, 'activity' AS icon "
         f"FROM m6 CROSS JOIN m6p CROSS JOIN lb "
         f"UNION ALL SELECT 2, 'Reporting completeness', CAST(a.comp AS varchar), 'percent', "
-        f"'Reports received of expected, ' || lb.cur, "
+        f"'Received of expected, ' || lb.cur, "
         f"IF(ap.comp IS NOT NULL, IF(a.comp = ap.comp, 'No change vs ' || lb.prev, "
         f"format('%+.1f pts vs %s', a.comp - ap.comp, lb.prev))), "
-        f"IF(ap.comp IS NULL OR a.comp = ap.comp, NULL, IF(a.comp > ap.comp, 'up', 'down')), "
+        # neutral: completeness here spans every indicator in scope, so a change
+        # is not coloured as good or bad news for one service
+        f"CAST(NULL AS varchar), "
         f"CAST(NULL AS varchar), 'check-circle' FROM a CROSS JOIN ap CROSS JOIN lb "
-        f"UNION ALL SELECT 3, 'Facility reports per month', CAST(a.reports AS varchar), 'count', "
-        f"'One per facility and indicator, monthly average', "
+        f"UNION ALL SELECT 3, 'Facility reports', CAST(a.reports AS varchar), 'count', "
+        f"'Per month, facility x indicator', "
         f"IF(ap.reports IS NOT NULL, lb.prev || ': ' || format('%,d', ap.reports)), "
         f"CAST(NULL AS varchar), CAST(NULL AS varchar), 'building' FROM a CROSS JOIN ap CROSS JOIN lb "
         f"UNION ALL SELECT 4, 'Indicators tracked', CAST(tr.inds AS varchar), 'count', "
-        f"'HMIS indicators in scope; ' || CAST(m6.eligible AS varchar) || ' have a target', "
-        f"CAST(NULL AS varchar), CAST(NULL AS varchar), CAST(NULL AS varchar), 'list' FROM tr CROSS JOIN m6 "
+        f"'HMIS indicators in scope', "
+        f"CAST(NULL AS varchar), CAST(NULL AS varchar), CAST(NULL AS varchar), 'list' FROM tr "
         f") x ORDER BY ord")
 
 

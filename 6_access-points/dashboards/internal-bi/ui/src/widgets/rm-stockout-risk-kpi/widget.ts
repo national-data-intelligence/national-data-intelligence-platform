@@ -46,7 +46,7 @@ const def: WidgetDef = {
         label: `Commodities out within ${horizon} days`,
         value: comms == null ? NA : String(comms),
         status: comms ? 'alert' : 'good',
-        foot: `${geo ? `At hubs serving ${geo}` : 'At one or more hubs'}${commTotal ? `, of ${commTotal}` : ''}`,
+        foot: commTotal ? `Of ${commTotal}` : '',
       });
       cells.push({
         icon: 'i-package',
@@ -54,7 +54,7 @@ const def: WidgetDef = {
         label: `Hub-commodity pairs out in ${horizon} days`,
         value: pairs == null ? NA : pairs.toLocaleString(),
         status: pairs ? 'alert' : 'good',
-        foot: `${withStock ? `Of ${withStock.toLocaleString()} with stock` : ''}${geo ? `${withStock ? ', ' : ''}hubs serving ${geo}` : ''}`,
+        foot: withStock ? `Of ${withStock.toLocaleString()} with stock` : '',
       });
       const soonDays = numOrNull(p.soonest_days);
       cells.push({

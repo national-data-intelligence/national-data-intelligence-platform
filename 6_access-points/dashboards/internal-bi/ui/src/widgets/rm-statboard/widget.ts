@@ -47,7 +47,7 @@ const def: WidgetDef = {
       iconCard(t, { label: String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'], extra: note(r) });
     const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(String(ctx.filters.geography)) : '';
     const month = rows[0]?.data_month ? fmtMonth(rows[0].data_month) : '';
-    const scopeLine = `${geo ? `${geo}, stock at the hubs serving the region` : 'National'}${month ? `, ${month}` : ''}`;
+    const scopeLine = `${geo ? `${geo} hubs` : 'National'}${month ? `, ${month}` : ''}`;
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `

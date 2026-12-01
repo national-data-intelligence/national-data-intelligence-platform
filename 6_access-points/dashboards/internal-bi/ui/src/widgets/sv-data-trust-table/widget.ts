@@ -40,9 +40,9 @@ const def: WidgetDef = {
       { id: 'region', label: 'Region' },
       { id: 'indicator', label: 'Indicator' },
       { id: 'agreement', label: 'Agreement ratio', format: 'pct' },
-      { id: 'dhis2', label: 'DHIS2 rate per facility-month' },
-      { id: 'emr', label: 'EMR rate per facility-month' },
-      { id: 'difference', label: 'Difference, EMR minus DHIS2' },
+      { id: 'dhis2', label: 'DHIS2 rate' },
+      { id: 'emr', label: 'EMR rate' },
+      { id: 'difference', label: 'EMR minus DHIS2' },
       { id: 'direction', label: 'Direction' },
       { id: 'severity', label: 'Severity', format: 'pill', tone: SEV_TONE },
     ];

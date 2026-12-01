@@ -41,11 +41,11 @@ const def: WidgetDef = {
       const ind = r.enables_indicator ? String(r.enables_indicator) : '';
       const missedCell = missed != null
         ? `<span style="font-weight:700;color:${t.ink[0]}">${fmtCount(missed)}</span> <span style="${muted}">${escHtml(ind)}</span>`
-        : `<span style="${muted}">${escHtml(r.service_link_note ?? '')}</span>`;
+        : detailsCellHtml({ summary: `<span style="${muted}">Not estimated</span>`, text: String(r.service_link_note ?? '') });
       let basisCell = '';
       if (missed != null) {
         const del = numOrNull(r.baseline_delivered), dws = numOrNull(r.baseline_days_with_stock), dout = numOrNull(r.days_out_estimated);
-        const summary = `${fmtCount(del)} delivered on ${fmtNum(dws)} days with stock`;
+        const summary = `${fmtCount(del)} ${ind} on ${fmtNum(dws)} days with stock`;
         const detail = `${String(r.baseline_label ?? 'Baseline')}.\n`
           + `${fmtCount(del)} / ${fmtNum(dws)} x ${fmtNum(dout)} days without stock = ${fmtCount(missed)} missed; `
           + `estimated demand ${fmtCount(r.estimated_demand)}.\n`
@@ -55,7 +55,7 @@ const def: WidgetDef = {
       // Linked only where an estimate exists: that row has a measured stockout month to keep.
       const linkable = missed != null && r.programme && known.has(String(r.programme));
       const link = linkable
-        ? `<a href="#" class="rm-imp-svc" data-i="${i}" style="color:${t.navy['700']};font-weight:600;text-decoration:none">Service effect</a>` : '';
+        ? `<a href="#" class="rm-imp-svc" data-i="${i}" style="color:${t.navy['700']};text-decoration:underline dotted;text-underline-offset:2px">${r.programme === 'MALARIA' ? 'Malaria testing' : 'Service page'}</a>` : '';
       return `<tr>
         <td style="font-weight:600;color:${t.ink[0]}">${escHtml(r.commodity ?? '')}</td>
         <td style="color:${t.ink[2]}">${escHtml(regionName(String(r.region ?? '')))}</td>

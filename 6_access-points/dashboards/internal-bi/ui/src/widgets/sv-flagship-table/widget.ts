@@ -62,7 +62,7 @@ const def: WidgetDef = {
 
     ctx.el.innerHTML = `
       <div class="sv-fl-tbl"></div>
-      <div style="font-size:.72rem;color:${ctx.theme.ink[3]};margin-top:.4rem">Timeliness not shown: DHIS2 records no arrival time per report.</div>`;
+      <div style="font-size:.72rem;color:${ctx.theme.ink[3]};margin-top:.6rem">Timeliness not shown: DHIS2 records no arrival time per report.</div>`;
     const mount = ctx.el.querySelector<HTMLElement>('.sv-fl-tbl')!;
     return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });
   },
