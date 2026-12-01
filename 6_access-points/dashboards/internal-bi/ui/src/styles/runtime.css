@@ -17,7 +17,7 @@
 .ps-fullpage {
   flex: none;
   align-self: center;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--navy-500);
   background: transparent;
@@ -29,7 +29,7 @@
 .ps-fullpage:hover { background: var(--navy-50); color: var(--navy-700); }
 
 .ps-eyebrow {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -48,7 +48,7 @@
 .ps-hidden-note {
   flex: none;
   align-self: center;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 500;
   color: var(--ink-4);
   white-space: nowrap;
@@ -81,7 +81,7 @@
   margin-bottom: 0.55rem;
 }
 .widget-title {
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   font-weight: 600;
   color: var(--ink);
   margin: 0;
@@ -91,9 +91,64 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Title plus its optional info button; keeps the one-line clamp on the title. */
+.widget-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+/* Card and metric tooltips (widgets/_shared/tooltips). The info button is
+   quiet: muted ink, no fill, darker on hover and focus. */
+.tt-info {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: help;
+  touch-action: manipulation;
+}
+.tt-info .ico { width: 15px; height: 15px; }
+.tt-info:hover,
+.tt-info[aria-describedby] { color: var(--navy-600); }
+.tt-info:focus-visible { outline: 2px solid var(--navy-500); outline-offset: 1px; color: var(--navy-600); }
+/* On a section header (widgets without a drawn card title): same size and
+   colour as on a card, not the larger section icon. */
+.page-section > .ps-hdr .ps-title .tt-info { margin-left: -0.3rem; align-self: center; }
+.page-section > .ps-hdr .ps-title .tt-info svg.ico { width: 15px; height: 15px; color: inherit; }
+.tt-target { cursor: help; }
+.tt-target:focus-visible { outline: 2px solid var(--navy-500); outline-offset: 2px; border-radius: 4px; }
+.tt-pop {
+  position: fixed;
+  z-index: 200;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-line;
+  pointer-events: none;
+}
+.tt-pop[hidden] { display: none; }
+
 .widget-badge {
   flex: none;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -121,7 +176,7 @@
 .widget-empty .ico { width: 22px; height: 22px; opacity: 0.5; }
 .widget-empty code {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   color: var(--ink-3);
   background: var(--navy-50);
   padding: 0.1rem 0.35rem;

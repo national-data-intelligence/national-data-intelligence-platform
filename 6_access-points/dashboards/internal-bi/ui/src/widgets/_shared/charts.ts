@@ -9,6 +9,14 @@ import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
 import { naHtml } from './format';
+import { tipSlug } from './tooltips';
+
+/** Shared type scale for chart text (px at the 16px root, so 13 is about
+ *  0.8rem and 12 is the 0.75rem floor). Axis text, legends, value labels and
+ *  chart tooltips use these so every page reads at the same size; region
+ *  names drawn inside a map use the 12px floor so neighbours do not collide.
+ *  Widgets that build their own echarts options should use the same values. */
+export const CHART_TYPE = { axis: 13, legend: 13, label: 13, tooltip: 13, mapLabel: 12 } as const;
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -87,7 +95,7 @@ export function funnel(el: HTMLElement, data: { name: string; value: number }[],
     series: [{
       type: 'funnel', sort: 'descending', min: 0, max: base, gap: 2,
       label: {
-        position: 'inside', formatter: '{b}: {c}', fontSize: 10.5, color: '#fff',
+        position: 'inside', formatter: '{b}: {c}', fontSize: CHART_TYPE.label, color: '#fff',
         fontWeight: 600, textShadowColor: 'rgba(0,0,0,0.35)', textShadowBlur: 2,
       },
       data: styled,
@@ -125,12 +133,12 @@ export function lollipop(
     tooltip: { formatter: (p: any) => `${p.name}<br/><b>${fmt(p.value)}</b>` },
     xAxis: {
       type: 'value', max: opts.xMax,
-      axisLabel: { fontSize: 9, color: theme.ink[3], formatter: opts.pct ? '{value}%' : '{value}' },
+      axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3], formatter: opts.pct ? '{value}%' : '{value}' },
       splitLine: { show: false },
     },
     yAxis: {
       type: 'category', data: data.map(d => d.name),
-      axisLabel: { fontSize: 10.5, color: theme.ink[1] },
+      axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[1] },
       axisLine: { show: false }, axisTick: { show: false },
     },
     series: [
@@ -138,7 +146,7 @@ export function lollipop(
       {
         type: 'scatter', symbolSize: 14, z: 5,
         data: vals.map(v => ({ value: v, itemStyle: { color: colorFor(v), borderColor: theme.paper, borderWidth: 1.5 } })),
-        label: { show: true, position: 'right', fontSize: 10, color: theme.ink[2], formatter: (p: any) => fmt(p.value) },
+        label: { show: true, position: 'right', fontSize: CHART_TYPE.label, color: theme.ink[2], formatter: (p: any) => fmt(p.value) },
       },
     ],
   });
@@ -189,7 +197,7 @@ export function funnelCascade(el: HTMLElement, data: { name: string; pct: number
     return `<div style="position:relative;height:${segH.toFixed(1)}px">
         <div style="position:absolute;inset:0;background:${col};clip-path:${clip}"></div>
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
-          <span style="font-size:11px;font-weight:600;color:${ink(col)};white-space:nowrap;font-family:${theme.fontSans}">${d.name} ${Math.round(d.pct)}</span>
+          <span style="font-size:13px;font-weight:600;color:${ink(col)};white-space:nowrap;font-family:${theme.fontSans}">${d.name} ${Math.round(d.pct)}</span>
         </div>
       </div>`;
   }).join('');
@@ -347,9 +355,9 @@ export function iconCard(theme: Theme, o: { label: string; value: string; icon?:
   const val = isText
     ? `font-size:1.05rem;font-weight:700;line-height:1.2;color:${theme.ink[0]}`
     : `font-size:${o.big ? '2.2rem' : '1.85rem'};font-weight:800;letter-spacing:-.03em;line-height:1.05;color:${theme.ink[0]};font-variant-numeric:tabular-nums`;
-  return `<div style="background:${theme.paper};border-radius:16px;padding:1rem 1.15rem;box-shadow:var(--shadow-1);display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-width:0;height:100%;box-sizing:border-box">
+  return `<div data-tip="${tipSlug(o.label)}" style="background:${theme.paper};border-radius:16px;padding:1rem 1.15rem;box-shadow:var(--shadow-1);display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-width:0;height:100%;box-sizing:border-box">
     <div style="display:flex;flex-direction:column;gap:.35rem;min-width:0">
-      <div style="font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.25;color:${theme.ink[3]}">${o.label}</div>
+      <div style="font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.25;color:${theme.ink[3]}">${o.label}</div>
       <div style="${val}">${o.value}</div>
       ${o.extra ?? ''}
     </div>
@@ -394,7 +402,7 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
       // the right, centred vertically. Every title reserves two lines so the values of a
       // strip sit on one line whether or not a title wraps.
       const narrow = trackCols >= 5;
-      const lbl = `<div style="font-size:${narrow ? '.66rem' : '.7rem'};font-weight:600;text-transform:uppercase;letter-spacing:${narrow ? '.02em' : '.06em'};line-height:1.25;min-height:2.5em;color:${theme.ink[3]};display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="${escAttr(c.label)}">${c.label}</div>`;
+      const lbl = `<div style="font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:${narrow ? '.04em' : '.06em'};line-height:1.25;min-height:2.5em;color:${theme.ink[3]};display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="${escAttr(c.label)}">${c.label}</div>`;
       const chipBox = c.icon
         ? `<span style="display:inline-grid;place-items:center;width:${narrow ? 32 : 40}px;height:${narrow ? 32 : 40}px;border-radius:${narrow ? 9 : 10}px;background:${tint(ic, 0.13)};color:${ic};flex-shrink:0"><svg class="ico" aria-hidden="true" style="width:${narrow ? 17 : 21}px;height:${narrow ? 17 : 21}px"><use href="#${c.icon}"/></svg></span>`
         : '';
@@ -405,11 +413,11 @@ export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols =
         ? 'font-size:.98rem;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;align-content:center'
         : narrow ? 'line-height:34px' : 'font-size:2.15rem;font-weight:800;letter-spacing:-.02em;line-height:40px';
       return `
-      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;justify-content:space-between;gap:${narrow ? '.5rem' : '.75rem'}">
+      <div class="kpi kpi-${c.status || 'info'}" data-tip="${tipSlug(c.label)}" style="flex-direction:row;align-items:center;justify-content:space-between;gap:${narrow ? '.5rem' : '.75rem'}">
       <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1;align-self:flex-start">
         ${lbl}
         <div class="kpi-val" style="height:${narrow ? 34 : 40}px;${valStyle}" title="${escAttr(String(c.value))}">${c.value}</div>
-        ${hasSub ? `<div style="height:16px;font-size:.73rem;color:${theme.ink[2]};${clamp}" title="${escAttr(c.sub || '')}">${c.sub || ''}</div>` : ''}
+        ${hasSub ? `<div style="height:16px;line-height:16px;font-size:.8rem;color:${theme.ink[2]};${clamp}" title="${escAttr(c.sub || '')}">${c.sub || ''}</div>` : ''}
         ${hasDelta ? `<div class="kpi-delta ${c.deltaDir || ''}" style="height:16px;${clamp}">${c.delta || ''}</div>` : ''}
         ${hasFoot ? `<div class="kpi-tgt" style="margin-top:auto;height:24px;${clamp}" title="${escAttr(c.foot || c.note || '')}">${c.foot || c.note || ''}</div>` : ''}
       </div>
@@ -445,7 +453,7 @@ export function kpiStripIconHead(el: HTMLElement, cells: KpiCell[], theme: Theme
       const head = c.icon
         ? `<div style="height:30px;display:flex;align-items:center;gap:.5rem">
              <span style="display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:${tint(ic, 0.13)};color:${ic};flex-shrink:0"><svg class="ico" aria-hidden="true"><use href="#${c.icon}"/></svg></span>
-             <span style="font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:${theme.ink[3]};${clamp}" title="${escAttr(c.label)}">${c.label}</span>
+             <span style="font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:${theme.ink[3]};${clamp}" title="${escAttr(c.label)}">${c.label}</span>
            </div>`
         : `<div class="kpi-lbl" style="height:16px;${clamp}" title="${escAttr(c.label)}">${c.label}</div>`;
       // Normalised value row: numbers keep the large kpi-val size; long TEXT values
@@ -455,10 +463,10 @@ export function kpiStripIconHead(el: HTMLElement, cells: KpiCell[], theme: Theme
         ? `font-size:1.12rem;font-weight:700;line-height:34px;${clamp}`
         : 'line-height:34px';
       return `
-      <div class="kpi kpi-${c.status || 'info'}" style="gap:.25rem">
+      <div class="kpi kpi-${c.status || 'info'}" data-tip="${tipSlug(c.label)}" style="gap:.25rem">
         ${head}
         <div class="kpi-val" style="height:34px;${valStyle}" title="${escAttr(String(c.value))}">${c.value}</div>
-        ${hasSub ? `<div style="height:16px;font-size:.73rem;color:${theme.ink[2]};${clamp}" title="${escAttr(c.sub || '')}">${c.sub || ''}</div>` : ''}
+        ${hasSub ? `<div style="height:16px;line-height:16px;font-size:.8rem;color:${theme.ink[2]};${clamp}" title="${escAttr(c.sub || '')}">${c.sub || ''}</div>` : ''}
         ${hasDelta ? `<div class="kpi-delta ${c.deltaDir || ''}" style="height:16px;${clamp}">${c.delta || ''}</div>` : ''}
         ${hasFoot ? `<div class="kpi-tgt" style="margin-top:auto;height:24px;${clamp}" title="${escAttr(c.foot || c.note || '')}">${c.foot || c.note || ''}</div>` : ''}
       </div>`;
@@ -475,7 +483,7 @@ export function donut(el: HTMLElement, segments: { name: string; value: number; 
     tooltip: { trigger: 'item', formatter: '{b}<br/><b>{c}</b> ({d}%)' },
     legend: {
       orient: 'vertical', right: 4, top: 'center', icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 8,
-      textStyle: { fontSize: 11, color: theme.ink[1] },
+      textStyle: { fontSize: CHART_TYPE.legend, color: theme.ink[1] },
       formatter: (name: string) => {
         const d = (chart.getOption() as any).series[0].data.find((x: any) => x.name === name);
         return name.split(' ')[0] + '  ' + (d ? d.value : 0);
@@ -551,33 +559,33 @@ export function heatmap(
     .rmhm{display:flex;flex-direction:column;gap:.55rem;font-family:${theme.fontSans};color:${theme.ink[1]}}
     .rmhm-top{display:flex;align-items:center;gap:1rem}
     .rmhm-search{max-width:260px}
-    .rmhm-axisttl{margin-left:1.25rem;font-size:.78rem;font-weight:700;letter-spacing:.02em;color:${theme.navy['700']};display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}
+    .rmhm-axisttl{margin-left:1.25rem;font-size:.8rem;font-weight:700;letter-spacing:.02em;color:${theme.navy['700']};display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}
     .rmhm-body{display:flex;gap:.7rem;align-items:stretch;min-height:0}
     .rmhm-scroll{flex:1 1 auto;overflow:auto;border:1px solid ${theme.line};border-radius:10px;background:${theme.paper}}
     .rmhm-grid{display:grid;grid-auto-rows:${ROW_H}px}
     .rmhm-corner,.rmhm-col,.rmhm-row,.rmhm-cell{background:${theme.paper}}
-    .rmhm-corner{position:sticky;top:0;left:0;z-index:4;display:flex;align-items:center;gap:.35rem;padding:0 .75rem;font-size:.76rem;font-weight:700;color:${theme.navy['700']};border-bottom:1px solid ${theme.line};border-right:1px solid ${theme.line}}
+    .rmhm-corner{position:sticky;top:0;left:0;z-index:4;display:flex;align-items:center;gap:.35rem;padding:0 .75rem;font-size:.8rem;font-weight:700;color:${theme.navy['700']};border-bottom:1px solid ${theme.line};border-right:1px solid ${theme.line}}
     .rmhm-col{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:0 .4rem;border-bottom:1px solid ${theme.line};transition:opacity .12s ease,background .12s ease}
-    .rmhm-col .t{font-size:.73rem;font-weight:600;color:${theme.ink[1]};text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .rmhm-col .t{font-size:.8rem;font-weight:600;color:${theme.ink[1]};text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .rmhm-row{position:sticky;left:0;z-index:2;display:flex;align-items:center;padding:0 .75rem;border-right:1px solid ${theme.line};transition:background .12s ease}
-    .rmhm-row .t{font-size:.79rem;color:${theme.ink[0]};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .rmhm-row .t{font-size:.8rem;color:${theme.ink[0]};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .rmhm-cell{padding:3px;transition:opacity .12s ease}
-    .rmhm-fill{width:100%;height:100%;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;font-variant-numeric:tabular-nums}
+    .rmhm-fill{width:100%;height:100%;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums}
     .rmhm-na .rmhm-fill{color:${theme.ink[3]};background:transparent}
     .rmhm-cell.cr .rmhm-fill{box-shadow:inset 0 0 0 2px ${theme.navy['700']}}
     .rmhm-col.cr,.rmhm-row.cr{background:${theme.navy['700']}}
     .rmhm-col.cr .t,.rmhm-row.cr .t{color:#fff}
     .rmhm-dim{opacity:.2}
     .rmhm-legend{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:.4rem;padding:.1rem 0}
-    .rmhm-legcap{font-size:.64rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:${theme.ink[2]}}
+    .rmhm-legcap{font-size:.75rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:${theme.ink[2]}}
     .rmhm-legscale{flex:1;display:flex;gap:.35rem;min-height:130px}
-    .rmhm-leglabels{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:.65rem;color:${theme.ink[2]};font-variant-numeric:tabular-nums}
+    .rmhm-leglabels{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:.8rem;color:${theme.ink[2]};font-variant-numeric:tabular-nums}
     .rmhm-legbar{width:12px;height:100%;border-radius:6px;border:1px solid ${theme.line}}
-    .rmhm-foot{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:${theme.ink[3]};flex-wrap:wrap}
+    .rmhm-foot{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:${theme.ink[3]};flex-wrap:wrap}
     .rmhm-foot .sp{flex:1}
     .rmhm-foot .rpp{display:inline-flex;align-items:center;gap:.4rem;margin-right:.3rem}
-    .rmhm-foot select{padding:.22rem .4rem;border:1px solid ${theme.line};border-radius:6px;font-size:.76rem;background:${theme.paper};color:${theme.ink[1]};font-family:${theme.fontSans}}
-    .rmhm-pg{min-width:28px;height:28px;padding:0 .3rem;display:inline-grid;place-items:center;border:1px solid ${theme.line};border-radius:50%;background:${theme.paper};color:${theme.ink[2]};cursor:pointer;font-size:.76rem;font-family:${theme.fontSans}}
+    .rmhm-foot select{padding:.22rem .4rem;border:1px solid ${theme.line};border-radius:6px;font-size:.8rem;background:${theme.paper};color:${theme.ink[1]};font-family:${theme.fontSans}}
+    .rmhm-pg{min-width:28px;height:28px;padding:0 .3rem;display:inline-grid;place-items:center;border:1px solid ${theme.line};border-radius:50%;background:${theme.paper};color:${theme.ink[2]};cursor:pointer;font-size:.8rem;font-family:${theme.fontSans}}
     .rmhm-pg:hover:not(:disabled){border-color:${theme.navy['500']};color:${theme.navy['700']}}
     .rmhm-pg:disabled{opacity:.4;cursor:not-allowed}
     /* numbered pages read as bare figures (reference); only the active one is a filled navy chip */
@@ -720,11 +728,11 @@ export function stackedBar(
   const chart = echarts.init(host);
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
-    legend: { ...(opts.legendTop ? { top: 0 } : { bottom: 2 }), left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
+    legend: { ...(opts.legendTop ? { top: 0 } : { bottom: 2 }), left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: CHART_TYPE.legend, color: theme.ink[1] } },
     grid: { left: 110, right: 28, top, bottom: opts.legendTop ? 24 : 40 },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    xAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
-    yAxis: { type: 'category', data: spec.categories, axisLabel: { fontSize: 10.5, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
+    xAxis: { type: 'value', axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3] }, splitLine: { show: false } },
+    yAxis: { type: 'category', data: spec.categories, axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
     series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: opts.barWidth ?? 20 })),
   });
   return bindResize(chart);
@@ -750,13 +758,13 @@ export function dualAxisBarLine(
   const chart = echarts.init(host);
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
-    legend: { top: 0, textStyle: { fontSize: 11, color: theme.ink[1] } },
+    legend: { top: 0, textStyle: { fontSize: CHART_TYPE.legend, color: theme.ink[1] } },
     grid: { left: 48, right: 52, top: 32, bottom: 34 },
     tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true, formatter: axisWeek } },
+    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true, formatter: axisWeek } },
     yAxis: [
-      { type: 'value', name: opts.leftAxisName ?? 'cases', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
-      { type: 'value', name: opts.rightAxisName ?? 'rain / temp / hum', position: 'right', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
+      { type: 'value', name: opts.leftAxisName ?? 'cases', nameTextStyle: { fontSize: CHART_TYPE.axis }, axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3] }, splitLine: { show: false } },
+      { type: 'value', name: opts.rightAxisName ?? 'rain / temp / hum', position: 'right', nameTextStyle: { fontSize: CHART_TYPE.axis }, axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3] }, splitLine: { show: false } },
     ],
     series: [
       { name: 'Cases', type: 'bar', data: spec.cases, itemStyle: { color: theme.navy['700'] }, barWidth: '50%' },
@@ -776,12 +784,12 @@ export function divergingBar(el: HTMLElement, data: { name: string; value: numbe
     textStyle: { fontFamily: theme.fontSans },
     grid: { left: 180, right: 60, top: 10, bottom: 34 },
     tooltip: { trigger: 'item', formatter: (p: any) => `${p.name}<br/><b>r = ${(+p.value).toFixed(2)}</b>${data[p.dataIndex].note ? `, ${data[p.dataIndex].note}` : ''}` },
-    xAxis: { type: 'value', min: -1, max: 1, axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
-    yAxis: { type: 'category', data: data.map(d => d.name), axisLabel: { fontSize: 10.5, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
+    xAxis: { type: 'value', min: -1, max: 1, axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3] }, splitLine: { show: false } },
+    yAxis: { type: 'category', data: data.map(d => d.name), axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
     series: [{
       type: 'bar', barWidth: opts.barWidth ?? 12,
       data: data.map(d => ({ value: d.value, itemStyle: { color: d.value >= 0 ? theme.navy['700'] : theme.navy['500'], borderRadius: d.value >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] } })),
-      label: { show: true, position: 'right', fontSize: 10, color: theme.ink[2], formatter: (p: any) => (+p.value).toFixed(2) },
+      label: { show: true, position: 'right', fontSize: CHART_TYPE.label, color: theme.ink[2], formatter: (p: any) => (+p.value).toFixed(2) },
     }],
   });
   return bindResize(chart);
@@ -843,9 +851,9 @@ export function timeSeriesBand(
     textStyle: { fontFamily: theme.fontSans },
     grid: { left: 50, right: 18, top: 30, bottom: 40 },
     tooltip: { trigger: 'axis' },
-    legend: { top: 0, left: 'center', itemWidth: 18, textStyle: { fontSize: 11, color: theme.ink[1] }, data: legendNames },
-    xAxis: { type: 'category', data: w, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(w.length / 12) - 1), rotate: -20, formatter: axisWeek } },
-    yAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
+    legend: { top: 0, left: 'center', itemWidth: 18, textStyle: { fontSize: CHART_TYPE.legend, color: theme.ink[1] }, data: legendNames },
+    xAxis: { type: 'category', data: w, axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3], interval: Math.max(0, Math.floor(w.length / 12) - 1), rotate: -20, formatter: axisWeek } },
+    yAxis: { type: 'value', axisLabel: { fontSize: CHART_TYPE.axis, color: theme.ink[3] }, splitLine: { show: false } },
     series: [
       ...ci,
       { name: thrName, type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
@@ -1108,16 +1116,16 @@ export function choropleth(
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
     tooltip: opts.tooltip
-      ? { trigger: 'item', backgroundColor: '#fff', borderColor: theme.line, textStyle: { color: theme.ink[1], fontSize: 11 }, formatter: (p: any) => (isCtx(p.name) ? '' : opts.tooltip!(p.name)) }
+      ? { trigger: 'item', backgroundColor: '#fff', borderColor: theme.line, textStyle: { color: theme.ink[1], fontSize: CHART_TYPE.tooltip }, formatter: (p: any) => (isCtx(p.name) ? '' : opts.tooltip!(p.name)) }
       : { show: false },
     visualMap: classed
       ? {
           show: opts.showScale !== false, type: 'piecewise', seriesIndex: -1, orient: 'vertical', right: 8, bottom: 18,
-          itemWidth: 12, itemHeight: 9, itemGap: 4, textStyle: { fontSize: 10, color: theme.ink[2] },
+          itemWidth: 12, itemHeight: 9, itemGap: 4, textStyle: { fontSize: CHART_TYPE.legend, color: theme.ink[2] },
           pieces: classRangeLabels(opts.classBreaks!, opts.fmt).map((label, i) => ({ value: i, label, color: classCols[i] })).reverse()
             .concat(opts.noData ? [{ value: -1, label: 'No data', color: NO_DATA_FILL }] : []),
         }
-      : { show: opts.showScale !== false, type: 'continuous', min: 0, max: Math.max(1, max), calculable: false, orient: 'vertical', right: 8, bottom: 18, itemWidth: 9, itemHeight: 110, textStyle: { fontSize: 10, color: theme.ink[2] }, inRange: { color: [interp(0), interp(0.5), interp(1)] }, seriesIndex: -1, text: [opts.fmt(Math.max(1, max)), opts.fmt(0)] },
+      : { show: opts.showScale !== false, type: 'continuous', min: 0, max: Math.max(1, max), calculable: false, orient: 'vertical', right: 8, bottom: 18, itemWidth: 9, itemHeight: 110, textStyle: { fontSize: CHART_TYPE.legend, color: theme.ink[2] }, inRange: { color: [interp(0), interp(0.5), interp(1)] }, seriesIndex: -1, text: [opts.fmt(Math.max(1, max)), opts.fmt(0)] },
     series: [{
       // roam:'move' = drag-to-pan only. Scroll-wheel zoom is intentionally OFF so scrolling the
       // PAGE over the map never hijacks into a zoom; deliberate zoom is via the +/− buttons below.
@@ -1127,7 +1135,7 @@ export function choropleth(
         ? { zoom: 1, ...(boundingCoords ? { boundingCoords } : {}), scaleLimit: { min: 1, max: 8 } }
         : { zoom: focusZoom ?? 1, ...(focusCenter ? { center: focusCenter } : {}), scaleLimit: { min: 1, max: zMax } }),
       layoutCenter: ['50%', '50%'], layoutSize: '100%',
-      label: { show: true, fontSize: 9, color: theme.ink[1], textBorderColor: '#fff', textBorderWidth: 2.5 },
+      label: { show: true, fontSize: CHART_TYPE.mapLabel, color: theme.ink[1], textBorderColor: '#fff', textBorderWidth: 2.5 },
       // worldContext packs Ethiopia into a compact host — drop colliding labels so
       // the map reads cleanly (labels still appear on hover/select). rm-map keeps
       // its always-on labels (no labelLayout) so its look is unchanged.
@@ -1225,14 +1233,14 @@ export function statCard(el: HTMLElement, s: StatCardSpec, theme: Theme): () => 
   const deltaColor = s.delta ? (s.deltaGood === false ? theme.status.alert : theme.status.good) : '';
   el.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;gap:.3rem">
-      ${s.subtitle ? `<div style="font-size:.76rem;color:${theme.ink[2]};line-height:1.35">${s.subtitle}</div>` : ''}
+      ${s.subtitle ? `<div style="font-size:.8rem;color:${theme.ink[2]};line-height:1.35">${s.subtitle}</div>` : ''}
       <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:.6rem;margin-top:.25rem">
         <div style="font-size:1.95rem;font-weight:800;letter-spacing:-.025em;color:${theme.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${s.value}</div>
         ${s.spark ? `<div style="flex-shrink:0">${sparklineSvg(s.spark, theme, { color: s.sparkColor })}</div>` : ''}
       </div>
-      ${s.note ? `<div style="font-size:.72rem;color:${theme.ink[3]}">${s.note}</div>` : ''}
+      ${s.note ? `<div style="font-size:.8rem;color:${theme.ink[3]}">${s.note}</div>` : ''}
       ${s.body ? `<div style="flex:1;min-height:0;margin-top:.3rem">${s.body}</div>` : ''}
-      ${s.delta ? `<div style="margin-top:auto;padding-top:.5rem;font-size:.76rem;font-weight:600;color:${deltaColor}">${s.delta}</div>` : ''}
+      ${s.delta ? `<div style="margin-top:auto;padding-top:.5rem;font-size:.8rem;font-weight:600;color:${deltaColor}">${s.delta}</div>` : ''}
     </div>`;
   return () => {};
 }

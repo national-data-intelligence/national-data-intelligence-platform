@@ -34,6 +34,7 @@ import { filterBus } from './filterBus';
 import { fetchWidgetData, fetchEntity } from './dataHook';
 import { GLOBAL_DIMS, isWidgetHiddenAtScope, packRows, filterParamsForWidget, effectiveReactsTo } from './reactivity';
 import { host } from './host';
+import { cardInfoButton, infoButton, tooltipFor, closeTooltip, watchTooltips } from '../widgets/_shared/tooltips';
 
 /** Section-id slug → sprite icon (docs/final-mockkups: section markers are icons, not ①②③). */
 const SECTION_ICON: Record<string, string> = {
@@ -277,6 +278,10 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
   // baseline taken during a loading state self-heals once content settles).
   const ratioBase: Array<{ w: number; h: number } | null> = widgets.map(() => null);
 
+  // Card tooltips of widgets whose card title is not drawn (frameless strips,
+  // or a title equal to the section name); shown from the section header.
+  const untitledTips: string[] = [];
+
   widgets.forEach((w, i) => {
     const wdef = getWidgetDef(w.id);
     // frameless widgets (KPI strips / hero boards) draw their own tiles and sit
@@ -322,9 +327,20 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
       // widgets have no in-tree def) declares reacts_to dimensions.
       const reacts = (wdef?.reactsTo && wdef.reactsTo.length) ||
                      (w.reacts_to && w.reacts_to.length);
-      h.innerHTML = `<h4 class="widget-title" title="${String(rawTitle).replace(/"/g, '&quot;')}">${cleanTitle}</h4>` +
+      h.innerHTML = `<span class="widget-title-row"><h4 class="widget-title" title="${String(rawTitle).replace(/"/g, '&quot;')}">${cleanTitle}</h4></span>` +
         (reacts ? '' : '<span class="widget-badge" title="This widget is not affected by the current filters">unfiltered</span>');
+      // Card tooltip (widgets/_shared/tooltips): a small info button beside the
+      // title, only when the widget has an entry. Adds no text to the card.
+      const info = cardInfoButton(w.id, cleanTitle);
+      if (info) {
+        h.querySelector('.widget-title-row')!.appendChild(info.el);
+        teardowns.push(info.dispose);
+      }
       card.appendChild(h);
+    } else {
+      // No card title drawn: the widget's card tooltip moves to the section header.
+      const tip = tooltipFor(w.id);
+      if (tip) untitledTips.push(tip);
     }
 
     const bodyEl = document.createElement('div');
@@ -335,6 +351,8 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
 
     grid.appendChild(card);
     cards.push(card);
+    // Metric tooltips: any [data-tip] element the widget draws gets its entry.
+    teardowns.push(watchTooltips(bodyEl, w.id));
     // The gate computes from the live bus (never cached section state), so the
     // widget's own reactsTo listener and the section's layout listener can run
     // in any order without racing.
@@ -342,6 +360,17 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
     mounted.push(m);
     teardowns.push(() => m.dispose());
   });
+
+  // Section-header info button for those widgets (several join, one per paragraph).
+  // A headerless band has no title to carry it.
+  const psTitle = band.querySelector<HTMLElement>(':scope > .ps-hdr .ps-title');
+  if (psTitle && untitledTips.length) {
+    const info = infoButton(untitledTips.join('\n\n'), (section.title || '').replace(/^[①-⑳]\s*/, ''));
+    if (info) {
+      psTitle.appendChild(info.el);
+      teardowns.push(info.dispose);
+    }
+  }
 
   // ── Scope layout — visibility + reflow, applied without re-mounting ──────
   const applyLayout = () => {
@@ -416,5 +445,8 @@ export function renderPage(page: ResolvedPage, mount: HTMLElement): () => void {
     return () => {};
   }
   for (const s of sections) renderSection(s, page, mount, teardowns);
-  return () => { for (const t of teardowns) { try { t(); } catch { /* noop */ } } };
+  return () => {
+    closeTooltip();
+    for (const t of teardowns) { try { t(); } catch { /* noop */ } }
+  };
 }
