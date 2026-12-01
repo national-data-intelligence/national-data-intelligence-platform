@@ -9,6 +9,7 @@ import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
 import { naHtml } from './format';
+import { detailsCellHtml, bindDetails, escHtml } from './details';
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -216,6 +217,11 @@ export interface TableColumn {
    *  omitted the cell value itself is the href. Only http(s) URLs render as an
    *  <a> — anything else falls back to a muted dash (scheme validation). */
   href?: string;
+  /** Compact per-row details: id of a companion row field holding longer
+   *  detail text (counts, formulas). The cell keeps its short value and gets a
+   *  small "Details" button that expands the text in place. Rows without that
+   *  field show the value alone. */
+  details?: string;
 }
 
 /** Client-paginated / searchable / sortable table. Owns its own view state in a
@@ -252,6 +258,11 @@ export function paginatedTable(
       return ok
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
         : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
+    }
+    if (col.details) {
+      const d = r[col.details];
+      const summary = v != null && v !== '' ? String(v) : naHtml();
+      return `<td${sa}>${d != null && d !== '' ? detailsCellHtml({ summary, text: String(d) }) : summary}</td>`;
     }
     return `<td${sa}>${v != null && v !== '' ? v : naHtml()}</td>`;
   };
@@ -318,6 +329,8 @@ export function paginatedTable(
     }
   };
   draw();
+  // Per-row details: one delegated listener on the table root survives redraws.
+  if (columns.some(c => c.details)) return bindDetails(el);
   return () => { /* pure DOM, nothing to dispose */ };
 }
 
@@ -730,7 +743,7 @@ export function dualAxisBarLine(
     legend: { top: 0, textStyle: { fontSize: 11, color: theme.ink[1] } },
     grid: { left: 48, right: 52, top: 32, bottom: 34 },
     tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0 } },
+    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true } },
     yAxis: [
       { type: 'value', name: 'cases', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
       { type: 'value', name: 'rain / temp / hum', position: 'right', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
@@ -770,7 +783,27 @@ export interface SignalSeries {
   predicted: (number | null)[]; lwr: (number | null)[]; upr: (number | null)[];
   threshold: (number | null)[]; alarm: boolean[];
 }
-export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, opts: { showCI?: boolean; showAlarms?: boolean } = {}): () => void {
+/** Legend text for a detector's alarm threshold, from the detector's own
+ *  multiplier (k in mean + k SD). Without a usable multiplier the label names
+ *  the threshold only, so it never states a rule the detector does not use. */
+export function thresholdLabelFor(k?: number | string | null): string {
+  const n = k == null || k === '' ? NaN : Number(k);
+  if (!Number.isFinite(n) || n <= 0) return 'Alarm threshold';
+  const txt = Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+  return `Alarm threshold, mean + ${txt} SD`;
+}
+
+export function timeSeriesBand(
+  el: HTMLElement, s: SignalSeries, theme: Theme,
+  opts: {
+    showCI?: boolean; showAlarms?: boolean;
+    /** The detector's threshold multiplier (k in mean + k SD), from the data.
+     *  Drives the threshold legend; missing gives the plain "Alarm threshold". */
+    thresholdK?: number | string | null;
+    /** Full legend text override for the threshold line (takes precedence). */
+    thresholdLabel?: string;
+  } = {},
+): () => void {
   const host = document.createElement('div'); host.style.width = '100%'; host.style.height = '430px'; el.appendChild(host);
   const chart = echarts.init(host);
   const w = s.weeks;
@@ -781,7 +814,8 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
   for (let i = 0; i < s.alarm.length; i++) { if (s.alarm[i] && s0 < 0) s0 = i; else if (!s.alarm[i] && s0 >= 0) { intervals.push([s0, i - 1]); s0 = -1; } }
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);
   const markAreaData = intervals.map(([a, b]) => [{ xAxis: w[a] }, { xAxis: w[b] }]);
-  const legendNames = ['Observed', 'Expected', 'Alarm threshold, mean + 3 SD'];
+  const thrName = opts.thresholdLabel || thresholdLabelFor(opts.thresholdK);
+  const legendNames = ['Observed', 'Expected', thrName];
   if (opts.showCI) legendNames.push('Expected range, mean ± 1.96 SD');
   if (opts.showAlarms) legendNames.push('Alarm-flagged week');
   const ci = opts.showCI ? [
@@ -798,7 +832,7 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
     yAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     series: [
       ...ci,
-      { name: 'Alarm threshold, mean + 3 SD', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
+      { name: thrName, type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
       { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.navy['600'], width: 1.5, type: 'dashed' }, itemStyle: { color: theme.navy['600'] } },
       { name: 'Observed', type: 'line', symbol: 'none', smooth: true, data: s.observed, lineStyle: { color: '#1E293B', width: 2.2 }, itemStyle: { color: '#1E293B' }, z: 6, markArea: markAreaData.length ? { silent: true, itemStyle: { color: 'rgba(159,18,57,0.06)' }, data: markAreaData } : undefined },
       ...al,
@@ -837,6 +871,83 @@ function featureBBox(f: any): [number, number, number, number] | null {
   return isFinite(a) ? [a, b, c, d] : null;
 }
 
+// ── Quiet classed map style (opt-in) ────────────────────────────────────
+/** Muted sequential teal for magnitudes such as incidence: one hue, light to
+ *  dark, roughly even lightness steps (OKLab L 92, 82, 70, 58, 45) so low and
+ *  high stay apart. Not a status scale: red and amber stay reserved for
+ *  defined alert or shortage states. */
+export const QUIET_SEQ = ['#D8E8E9', '#A9CBCE', '#77A8AE', '#4A8590', '#285E69'];
+/** No-data state: a neutral grey with a fine diagonal hatch, never a ramp colour. */
+export const NO_DATA_FILL = '#EEF0F2';
+export const NO_DATA_HATCH = '#B8BFC8';
+
+/** Class index of a value against ascending upper bounds: v < breaks[0] is
+ *  class 0, v >= the last break is class breaks.length. null for no value. */
+export function classIndex(v: number | null | undefined, breaks: number[]): number | null {
+  if (v == null || !Number.isFinite(v)) return null;
+  let i = 0;
+  while (i < breaks.length && v >= breaks[i]) i++;
+  return i;
+}
+
+/** Colours for N classes: the given list when it has exactly N entries, else
+ *  N evenly spaced samples of it (default QUIET_SEQ). */
+export function classColors(n: number, colors: string[] = QUIET_SEQ): string[] {
+  if (colors.length === n) return colors.slice();
+  const f = rampInterp(colors);
+  return Array.from({ length: n }, (_, i) => f(n === 1 ? 1 : i / (n - 1)));
+}
+
+/** Fill colour for a value, or the no-data fill when the value is missing. */
+export function classColorFor(v: number | null | undefined, breaks: number[], colors?: string[]): string {
+  const i = classIndex(v, breaks);
+  return i == null ? NO_DATA_FILL : classColors(breaks.length + 1, colors)[i];
+}
+
+/** Range text per class in the data's own units, low to high, for example
+ *  ["0 to 25", "25 to 50", "50 to 100", "100 to 200", "200 and above"]. */
+export function classRangeLabels(breaks: number[], fmt: (v: number) => string = v => v.toLocaleString(), min = 0): string[] {
+  const out: string[] = [];
+  for (let i = 0; i <= breaks.length; i++) {
+    if (i === 0) out.push(`${fmt(min)} to ${fmt(breaks[0])}`);
+    else if (i === breaks.length) out.push(`${fmt(breaks[i - 1])} and above`);
+    else out.push(`${fmt(breaks[i - 1])} to ${fmt(breaks[i])}`);
+  }
+  return out;
+}
+
+/** Numeric legend for a classed map: one swatch per class with its actual
+ *  value range, plus a hatched "No data" item. HTML string; styles are the
+ *  .cl-legend rules in styles/runtime.css. */
+export function classLegendHtml(o: {
+  breaks: number[]; colors?: string[]; fmt?: (v: number) => string; min?: number;
+  /** Caption above the items, for example "Cases per 100,000". */
+  title?: string;
+  /** Show the No data item. Default true. */
+  noData?: boolean;
+  /** 'column' (default) lists high to low, top to bottom; 'row' lists low to high. */
+  layout?: 'column' | 'row';
+}): string {
+  const n = o.breaks.length + 1;
+  const cols = classColors(n, o.colors);
+  const labels = classRangeLabels(o.breaks, o.fmt, o.min ?? 0);
+  let idx = Array.from({ length: n }, (_, i) => i);
+  if ((o.layout ?? 'column') === 'column') idx = idx.reverse();
+  const items = idx.map(i =>
+    `<span class="cl-legend-item"><span class="cl-swatch" style="background:${cols[i]}"></span>${escHtml(labels[i])}</span>`);
+  if (o.noData !== false) items.push('<span class="cl-legend-item"><span class="cl-swatch cl-nodata"></span>No data</span>');
+  return `<div class="cl-legend${o.layout === 'row' ? ' cl-row' : ''}">`
+    + (o.title ? `<span class="cl-legend-cap">${escHtml(o.title)}</span>` : '')
+    + items.join('') + '</div>';
+}
+
+/** rgba() of a hex or rgb() colour at alpha a. */
+function withAlpha(c: string, a: number): string {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(c);
+  if (m) return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
+  return c.replace('rgb(', 'rgba(').replace(')', `,${a})`);
+}
+
 export function choropleth(
   el: HTMLElement,
   opts: {
@@ -862,6 +973,26 @@ export function choropleth(
      *  prior (aspect-driven) behaviour for existing callers; a small value gives
      *  a genuinely short card (used with worldContext). */
     height?: number;
+    /** OPT-IN (quiet map style). Ascending class upper bounds in the data's
+     *  own units, for example [25, 50, 100, 200] per 100,000. Regions take the
+     *  flat colour of their class at full strength (no softening), and the
+     *  built-in scale becomes a numeric piecewise legend. Unset keeps the
+     *  continuous max-relative ramp. */
+    classBreaks?: number[];
+    /** Class colours, low to high (default QUIET_SEQ, resampled to fit). */
+    classColors?: string[];
+    /** OPT-IN backdrop. 'neutral': light grey surrounding land on a near-white
+     *  ground; 'none': no surrounding land and no backdrop. Unset keeps the
+     *  current graticule or earth-and-water look. */
+    basemap?: 'neutral' | 'none';
+    /** OPT-IN no-data state. A region without a value gets a neutral grey
+     *  ('grey') or grey with a diagonal hatch ('hatch') instead of the lowest
+     *  ramp colour. Unset keeps the prior behaviour (missing drawn as 0). */
+    noData?: 'hatch' | 'grey';
+    /** OPT-IN selection style. 'outline': the selected region keeps its fill
+     *  and gets a thin dark outline. Unset keeps the full-colour fill plus a
+     *  heavy border. */
+    selectStyle?: 'outline';
   },
   theme: Theme, geo: any,
 ): () => void {
@@ -869,15 +1000,22 @@ export function choropleth(
   // worldContext: fill the mount (the grid stretches the map cell to the sidebar's
   // height → the map is exactly as short as the compact sidebar, no letterbox gap).
   // Otherwise a fixed pixel height (bindAspect grows it from width, prior behaviour).
-  const host = document.createElement('div'); host.className = opts.worldContext ? 'map-earth' : 'map-graticule'; host.style.width = '100%'; host.style.height = opts.worldContext ? '100%' : `${H}px`; host.style.position = 'relative'; el.appendChild(host);
+  const host = document.createElement('div');
+  host.className = opts.basemap === 'neutral' ? 'map-neutral' : opts.basemap === 'none' ? 'map-plain' : opts.worldContext ? 'map-earth' : 'map-graticule'; host.style.width = '100%'; host.style.height = opts.worldContext ? '100%' : `${H}px`; host.style.position = 'relative'; el.appendChild(host);
   const chart = echarts.init(host);
   const vals = opts.valuesByRegion;
   // A custom ramp (e.g. diseaseBurden, supplyStress) overrides the default amber scale.
   const interp = opts.ramp && opts.ramp.length ? rampInterp(opts.ramp) : theme.amber;
   let max = 0; for (const k in vals) if (vals[k] > max) max = vals[k];
-  const valFor = (spaOrGeoName: string) => {
+  const classed = Array.isArray(opts.classBreaks) && opts.classBreaks.length > 0;
+  const classCols = classed ? classColors(opts.classBreaks!.length + 1, opts.classColors) : [];
+  const valFor = (spaOrGeoName: string): number | null => {
     const key = Object.keys(vals).find(r => normRegion(r) === normRegion(spaOrGeoName));
-    return key != null ? vals[key] : 0;
+    const v = key != null ? vals[key] : null;
+    // Opt-in no-data state keeps a missing value missing; the default path
+    // still draws it as 0 (unchanged for existing callers).
+    if (opts.noData) return v != null && Number.isFinite(v) ? v : null;
+    return v != null ? v : 0;
   };
   // The interactive/colourable features are the Ethiopia regions only; in the
   // worldContext merged map the `__ctx` land features are backdrop, never data.
@@ -932,8 +1070,12 @@ export function choropleth(
   const faded = (c: string) => c.replace('rgb(', 'rgba(').replace(')', ',0.16)');
   // Faint surrounding land (parchment on water) — backdrop only: no data, no
   // label, no hover/select, and silent so it never intercepts a region's events.
-  const CTX_FILL = 'rgba(223, 213, 190, 0.55)';
-  const CTX_LINE = 'rgba(180, 167, 138, 0.5)';
+  const CTX_FILL = opts.basemap === 'neutral' ? '#E9EBEE' : opts.basemap === 'none' ? 'rgba(0,0,0,0)' : 'rgba(223, 213, 190, 0.55)';
+  const CTX_LINE = opts.basemap === 'neutral' ? '#D5D9DE' : opts.basemap === 'none' ? 'rgba(0,0,0,0)' : 'rgba(180, 167, 138, 0.5)';
+  const outline = opts.selectStyle === 'outline';
+  const noDataStyle = opts.noData === 'hatch'
+    ? { areaColor: NO_DATA_FILL, decal: { symbol: 'rect', symbolSize: 1, dashArrayX: [1, 0], dashArrayY: [1, 4], rotation: -Math.PI / 4, color: NO_DATA_HATCH } }
+    : { areaColor: NO_DATA_FILL };
   const seriesData = geo.features.map((f: any) => {
     const name = f.properties.name;
     if (f.properties.__ctx) {
@@ -944,8 +1086,27 @@ export function choropleth(
       };
     }
     const value = valFor(name);
-    const col = interp(max > 0 ? value / max : 0);
     const isFocus = !focusName || normRegion(name) === normRegion(focusName);
+    if (value == null || classed || outline) {
+      // Opt-in quiet path: flat class (or ramp) colour at full strength, a
+      // distinct no-data state, and an outline-only selection when asked.
+      const fill = value == null ? NO_DATA_FILL
+        : classed ? classCols[classIndex(value, opts.classBreaks!)!]
+        : interp(max > 0 ? value / max : 0);
+      const base = value == null ? noDataStyle : { areaColor: fill };
+      const restFill = isFocus ? base : { ...base, areaColor: withAlpha(base.areaColor, 0.35) };
+      return {
+        name, value,
+        itemStyle: { ...restFill, borderColor: '#fff', borderWidth: 0.8 },
+        // Labels keep the text ink in every state (the echarts default turns a
+        // selected label dark red).
+        emphasis: { itemStyle: { ...base, borderColor: theme.ink[2], borderWidth: 1 }, label: { show: true, color: theme.ink[0] } },
+        select: outline
+          ? { itemStyle: { ...base, borderColor: theme.ink[0], borderWidth: 1.5 }, label: { show: true, color: theme.ink[0] } }
+          : { itemStyle: { ...base, borderColor: '#111827', borderWidth: 2.5 }, label: { show: true, color: theme.ink[0] } },
+      };
+    }
+    const col = interp(max > 0 ? value / max : 0);
     return {
       name, value,
       itemStyle: { areaColor: isFocus ? soft(col) : faded(col), borderColor: '#fff', borderWidth: 0.8, opacity: isFocus ? 1 : 0.85 },
@@ -958,7 +1119,14 @@ export function choropleth(
     tooltip: opts.tooltip
       ? { trigger: 'item', backgroundColor: '#fff', borderColor: theme.line, textStyle: { color: theme.ink[1], fontSize: 11 }, formatter: (p: any) => (isCtx(p.name) ? '' : opts.tooltip!(p.name)) }
       : { show: false },
-    visualMap: { show: opts.showScale !== false, type: 'continuous', min: 0, max: Math.max(1, max), calculable: false, orient: 'vertical', right: 8, bottom: 18, itemWidth: 9, itemHeight: 110, textStyle: { fontSize: 10, color: theme.ink[2] }, inRange: { color: [interp(0), interp(0.5), interp(1)] }, seriesIndex: -1, text: [opts.fmt(Math.max(1, max)), opts.fmt(0)] },
+    visualMap: classed
+      ? {
+          show: opts.showScale !== false, type: 'piecewise', seriesIndex: -1, orient: 'vertical', right: 8, bottom: 18,
+          itemWidth: 12, itemHeight: 9, itemGap: 4, textStyle: { fontSize: 10, color: theme.ink[2] },
+          pieces: classRangeLabels(opts.classBreaks!, opts.fmt).map((label, i) => ({ value: i, label, color: classCols[i] })).reverse()
+            .concat(opts.noData ? [{ value: -1, label: 'No data', color: NO_DATA_FILL }] : []),
+        }
+      : { show: opts.showScale !== false, type: 'continuous', min: 0, max: Math.max(1, max), calculable: false, orient: 'vertical', right: 8, bottom: 18, itemWidth: 9, itemHeight: 110, textStyle: { fontSize: 10, color: theme.ink[2] }, inRange: { color: [interp(0), interp(0.5), interp(1)] }, seriesIndex: -1, text: [opts.fmt(Math.max(1, max)), opts.fmt(0)] },
     series: [{
       // roam:'move' = drag-to-pan only. Scroll-wheel zoom is intentionally OFF so scrolling the
       // PAGE over the map never hijacks into a zoom; deliberate zoom is via the +/− buttons below.
