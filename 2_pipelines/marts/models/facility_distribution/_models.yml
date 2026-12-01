@@ -66,6 +66,10 @@ models:
       One row per DHIS2 FAC-% facility: tier token, region, MFR
       status/GPS, and the HCMIS reporting heartbeat (last stock-event
       date of the facility's HCMIS environment) → online/silent flag.
+      The measure built on it is "Facilities without a linked HCMIS
+      record" (hcmis_record_linked = false): record linkage between DHIS2
+      and HCMIS, not supply activity (HCMIS has no facility-level activity
+      date; every environment carries the same latest stock date).
     columns:
       - name: facility_id
         tests: [not_null, unique]
@@ -78,7 +82,11 @@ models:
       - name: region_id
         tests: [not_null]
       - name: reporting_status
+        description: "online when the facility's linked HCMIS environment has a stock date within 60 days of the latest one, else silent. With environment-level dates only, silent means no linked HCMIS record; read hcmis_record_linked for that measure."
         tests:
           - not_null
           - accepted_values:
               values: [online, silent]
+      - name: hcmis_record_linked
+        description: "TRUE when an HCMIS institution resolves to this facility (v_facility_resolution). Facilities without a linked HCMIS record = count of FALSE. Record linkage, not supply activity."
+        tests: [not_null]
