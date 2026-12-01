@@ -21,7 +21,7 @@ import { NA, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'sv-topline-kpis',
-  frameless: true,   // KPI tiles ARE the cards — no wrapping card (owner 2026-07-07)
+  frameless: true,   // KPI tiles ARE the cards, no wrapping card (owner 2026-07-07)
   reactsTo: ['geography', 'programme', 'period'],
   async render(ctx) {
     const rows = await ctx.fetchData();

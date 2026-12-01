@@ -1,7 +1,7 @@
 /**
  * Per-Facility Outliers (Service §4).
  * answers.md Q3-sv-facility-outliers. Facility indicators outside an expected, indicator-specific
- * threshold (the threshold is shown per row — guardrail: expected range visible).
+ * threshold (the threshold is shown per row; guardrail: expected range visible).
  * DATA CONTRACT (mock: sv-facility-outliers.json): facility · indicator · value:str · expected:str ·
  *   severity ('Alert'|'Watch'). reactsTo: geography · programme · period.
  */
