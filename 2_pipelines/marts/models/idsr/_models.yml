@@ -316,3 +316,89 @@ models:
           - dbt_utils.expression_is_true:
               expression: "<= anchor_week_start"
 
+
+  - name: mart_idsr_reporting_woreda_week
+    description: |
+      One row per IDSR woreda x ISO week of the weekly feed: expected (the
+      woreda is assigned to the IDSR_WEEKLY dataSet), received (a complete
+      data set registration for the week), and report_status keeping an
+      explicit zero apart from no submission: received_with_cases,
+      received_zero_cases, not_received. is_expected / is_received are NULL
+      (not false) while the assignment / registrations are not wired.
+    columns:
+      - name: iso_week
+        tests: [not_null]
+      - name: week_start
+        tests: [not_null]
+      - name: region_id
+        tests: [not_null]
+      - name: woreda_uid
+        tests: [not_null]
+      - name: is_expected
+        description: "TRUE when the woreda is assigned to IDSR_WEEKLY; NULL while the assignment is not wired."
+      - name: is_received
+        description: "TRUE when a complete data set registration exists for the woreda and week; NULL while registrations are not wired."
+      - name: report_status
+        description: "received_with_cases, received_zero_cases (explicit zero: the report came in with no case), not_received (no submission). NULL while registrations are not wired."
+        tests:
+          - accepted_values:
+              values: [received_with_cases, received_zero_cases, not_received]
+      - name: cases_reported
+        description: "Confirmed cases in the woreda-week (sum of the IDSR case elements)."
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: zero_case_values
+        description: "Explicit 0 values on case elements in the woreda-week."
+      - name: values_without_registration
+        description: "Data values present but no registration (not counted as received)."
+      - name: is_partial_week
+        description: "The week ends after the reference period end (mart_idsr_reference_week)."
+      - name: is_anchor_week
+        description: "The last complete week (mart_idsr_reference_week.anchor_week_start)."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [woreda_uid, week_start]
+      - dbt_utils.expression_is_true:
+          expression: "(report_status IS NULL) = (is_received IS NULL)"
+
+  - name: mart_idsr_reporting_completeness
+    description: |
+      IDSR weekly reporting completeness per region x ISO week from the
+      expected list: expected_reports (woreda-weeks the region's assigned
+      woredas owe), received_reports, received_with_cases, received_zero_cases
+      (explicit zero), not_received (no submission) and completeness_pct =
+      100 x received / expected. A national figure is the sum of the region
+      rows. is_anchor_week marks the last complete week; is_partial_week the
+      week that runs past the reference period end.
+    columns:
+      - name: region_id
+        tests: [not_null]
+      - name: iso_week
+        tests: [not_null]
+      - name: expected_reports
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: received_reports
+        description: "Expected woreda-weeks with a registration. NULL while registrations are not wired."
+      - name: received_zero_cases
+        description: "Received reports that recorded no case (explicit zero), kept apart from not_received."
+      - name: not_received
+        description: "Expected woreda-weeks with no registration (no submission)."
+      - name: completeness_pct
+        description: "100 x received_reports / expected_reports; NULL when nothing was expected or the feed is not wired."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND completeness_pct <= 100 OR completeness_pct IS NULL"
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [region_id, week_start]
+      # received never exceeds expected; the parts add up
+      - dbt_utils.expression_is_true:
+          expression: "received_reports IS NULL OR (received_reports <= expected_reports AND received_with_cases + received_zero_cases = received_reports AND received_reports + not_received = expected_reports)"
+      # a completeness figure always has a positive denominator
+      - dbt_utils.expression_is_true:
+          expression: "completeness_pct IS NULL OR expected_reports > 0"

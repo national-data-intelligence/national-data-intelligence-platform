@@ -15,6 +15,7 @@ sources:
     tables:
       # DHIS2
       - name: hub_dhis2_org_unit          # BK holder (DHIS2 uid `id`)
+      - name: hub_dhis2_period            # BK holder (DHIS2 period code, e.g. 2026W26); IDSR registrations join on it
       - name: lnk_dhis2_data_value        # the dataValue fact edge (measure sat read via v_sat_dhis2_data_value_current)
       # HCMIS
       - name: hub_hcmis_environment

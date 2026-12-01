@@ -69,10 +69,17 @@ models:
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND timeliness_pct <= 100 OR timeliness_pct IS NULL"
       - name: reports_received
+        description: "Reports (or records) received. IDSR: 1 when the woreda's expected weekly report came in (a complete data set registration), else 0; NULL only for IDSR while its reporting contract (dataSet assignment and registrations) is not wired. Never a case count."
         tests:
-          - not_null
           - dbt_utils.expression_is_true:
-              expression: ">= 0"
+              expression: ">= 0 OR (reports_received IS NULL AND source = 'IDSR')"
+      - name: reports_expected
+        description: "Reports expected, where the source has an expected-report contract (DHIS2 facilities expected, IDSR woredas assigned to IDSR_WEEKLY); NULL otherwise."
+      - name: cases_reported
+        description: "IDSR only: confirmed cases reported in the woreda-week (NULL for every other source). The public small-cell rule reads it for IDSR."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 OR cases_reported IS NULL"
       - name: deadline_cadence
         description: >
           Governed reporting cadence from the reporting_deadlines seed
@@ -88,6 +95,9 @@ models:
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [source, period_id, region_id, woreda_uid]
+      # reports received never exceed the reports expected
+      - dbt_utils.expression_is_true:
+          expression: "reports_received IS NULL OR reports_expected IS NULL OR reports_received <= reports_expected"
 
   - name: mart_registry_linkage
     description: |
