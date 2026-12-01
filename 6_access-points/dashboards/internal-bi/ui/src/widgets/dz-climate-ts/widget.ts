@@ -3,6 +3,7 @@
 import type { WidgetDef } from '../../runtime/types';
 import { dualAxisBarLine } from '../_shared/charts';
 import { isClimateSensitive, periodWeeks } from '../_shared/reference';
+import { fmtIsoWeek } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'dz-climate-ts',
@@ -40,7 +41,7 @@ const def: WidgetDef = {
       <div class="cl-mount" style="flex:1;min-height:280px"></div>`;
     const mount = ctx.el.querySelector('.cl-mount') as HTMLElement;
     return dualAxisBarLine(mount, {
-      weeks: weeks.map(w => w.replace(/^\d{4}/, '')),   // "2026W20" → "W20" (less stacked)
+      weeks: weeks.map(w => fmtIsoWeek(w)),   // "2026-W20" to "W20 2026": the year stays on the axis
       cases: weeks.map(w => byWeek[w].cases),
       lines: [
         { name: 'Rainfall (mm)', data: weeks.map(w => avg(byWeek[w].rain) as number), color: t.navy['500'] },

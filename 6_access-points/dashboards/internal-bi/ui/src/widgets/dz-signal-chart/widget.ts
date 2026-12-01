@@ -1,5 +1,6 @@
 /** Observed and expected cases: bi_idsr.mart_ml_disease_input (+ml). Observed vs
- *  model mean with its expected range (mean ± 1.96 SD), alarm threshold (mean + 3 SD)
+ *  model mean with its expected range (mean ± 1.96 SD), alarm threshold (mean + k SD,
+ *  k from the detector's own row field threshold_k when the gateway sends it)
  *  and alarm flags, per week for the FOCAL disease. Range, threshold and flag are the
  *  scope's own (gateway aggregation), not sums of woreda bounds.
  *  The fetcher returns all diseases × weeks for the geo scope; the widget picks
@@ -18,7 +19,7 @@ const MODEL_OPTS = [
 ];
 
 /** Pick the focal disease's series from the flat rows. */
-function pickSeries(rows: Record<string, any>[], programme: string): { label: string; series: SignalSeries } | null {
+function pickSeries(rows: Record<string, any>[], programme: string): { label: string; series: SignalSeries; thresholdK: number | null } | null {
   const weekOf = (r: any) => r.iso_week ?? (r.year != null && r.week != null ? `${r.year}W${r.week}` : '');
   const byLabel: Record<string, any[]> = {};
   rows.forEach(r => { const l = String(r.disease_label ?? DISEASE_NAME[r.disease_code] ?? r.disease_code ?? '-'); (byLabel[l] ||= []).push(r); });
@@ -43,7 +44,9 @@ function pickSeries(rows: Record<string, any>[], programme: string): { label: st
     // A week without an observation has no scope flag; it is not an alarm.
     alarm: rs.map(r => r.alarm_flag != null && !!+r.alarm_flag),
   };
-  return { label, series };
+  // The detector's threshold multiplier (k in mean + k SD), when the gateway sends it.
+  const kRow = rs.find(r => r.threshold_k != null && Number.isFinite(+r.threshold_k));
+  return { label, series, thresholdK: kRow ? +kRow.threshold_k : null };
 }
 
 const def: WidgetDef = {
@@ -80,7 +83,7 @@ const def: WidgetDef = {
           weeks: s.weeks.slice(-N), observed: s.observed.slice(-N), predicted: s.predicted.slice(-N),
           lwr: s.lwr.slice(-N), upr: s.upr.slice(-N), threshold: s.threshold.slice(-N), alarm: s.alarm.slice(-N),
         };
-        chartCleanup = timeSeriesBand(mount, sliced, ctx.theme, { showCI, showAlarms });
+        chartCleanup = timeSeriesBand(mount, sliced, ctx.theme, { showCI, showAlarms, thresholdK: picked.thresholdK });
         cap.innerHTML = `Focal disease: <strong>${picked.label}</strong>`;
       } catch {
         // Never leave the "Loading…" placeholder stuck if pickSeries/chart render throws.

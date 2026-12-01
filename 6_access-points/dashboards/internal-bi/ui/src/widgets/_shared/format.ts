@@ -52,3 +52,14 @@ export const fmtMonth = (v: unknown): string => {
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
     .toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 };
+
+/** ISO week label that keeps the year: '2025-W28', '2025W28' or '2025-W8'
+ *  -> 'W28 2025' (style 'short', the default) or '2025-W28' (style 'iso').
+ *  Any other value is returned unchanged, so a date-keyed series still reads. */
+export const fmtIsoWeek = (v: unknown, style: 'short' | 'iso' = 'short'): string => {
+  const s = String(v ?? '');
+  const m = /^(\d{4})-?W(\d{1,2})$/i.exec(s.trim());
+  if (!m) return isMissing(v) ? NA : s;
+  const wk = m[2].padStart(2, '0');
+  return style === 'iso' ? `${m[1]}-W${wk}` : `W${wk} ${m[1]}`;
+};
