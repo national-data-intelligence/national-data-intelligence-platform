@@ -1,80 +1,98 @@
 /**
  * Estimated services missed during stockouts (Resource, Stockout impact on services).
- * bi_supply.mart_stockout_service_impact, one row per region x commodity:
- *   estimated_missed_services = monthly service volume / 30 x hub days out
- *                               x the out-of-stock hub's share of the region's supply
- *   service_disruption_pct    = estimated missed / (monthly volume x 12)
- * An ESTIMATE, labelled as one; NULL where the commodity has no service link.
- * The window is the mart's: the 12 months to window_end (the latest stock
- * month). Days out are the hub days inside it; the row tooltip gives the
- * weighted days the estimate uses. No facility column: supply has no facility
- * grain. Trend is drawn only when a row carries one.
+ * bi_supply.mart_stockout_service_impact, one row per region x commodity, over
+ * the mart's 12 months to window_end. The estimate is the Service page's own
+ * (mart_service_demand_estimate, one source of truth):
+ *   missed = delivered in the stockout month / days with stock x days without stock
+ * made only where the days were derived from requested and issued quantities.
+ * The live table layout: commodity, region, days out, estimated missed
+ * services. The first 5 rows show (the most services missed first); a pager
+ * under the table, as on the other paginated tables, steps through the rest.
+ * The inputs behind an estimate, or the reason a row has none, are in the
+ * cell's hover text. The commodity cell of a row with an estimate opens
+ * the Service page with its region, programme and, when the estimated month is
+ * the latest, that month.
  *
- * DATA CONTRACT: commodity · region · days_out_ytd:int · weighted_days_out_12m:num|null ·
- *   hubs_out · estimated_missed_services:int|null · monthly_service_volume:int|null ·
- *   enables_indicator · service_disruption_pct:num|null · trend:'up'|'flat'|'down'|null ·
- *   window_start:'YYYY-MM' · window_end:'YYYY-MM'. reactsTo: geography · period.
+ * DATA CONTRACT: commodity · region · programme · days_out_12m · hubs_out ·
+ *   estimated_missed_services|null · estimated_demand · baseline_delivered ·
+ *   baseline_days_with_stock · days_out_estimated · baseline_label · estimate_basis ·
+ *   service_link_status · service_link_note · enables_indicator · window_start ·
+ *   window_end · estimate_month. reactsTo: geography · programme.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
-import { regionName } from '../_shared/reference';
-import { naHtml, numOrNull } from '../_shared/format';
-
-const monthName = (v: unknown): string => {
-  const m = /^(\d{4})-(\d{2})/.exec(String(v ?? ''));
-  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
-};
-const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+import { regionName, PROGRAMMES } from '../_shared/reference';
+import { naHtml, numOrNull, fmtNum, fmtCount, fmtMonth } from '../_shared/format';
+import { escHtml } from '../_shared/details';
 
 const def: WidgetDef = {
   id: 'rm-stockout-impact',
-  reactsTo: ['geography', 'period'],
+  reactsTo: ['geography', 'programme'],
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No stockouts in the last 12 months for this scope. No estimated service impact.'); return; }
     const t = ctx.theme;
-    const to = monthName(rows[0]?.window_end);
-    const maxD = Math.max(6, ...rows.map(r => numOrNull(r.service_disruption_pct) ?? 0));
-    const trend = (v: string): [string, string] =>
-      v === 'up' ? ['Rising', t.status.alert] : v === 'down' ? ['Falling', t.status.good] : ['Steady', t.ink[3]];
-    const showTrend = rows.some(r => r.trend != null);
-    const FORMULA = 'Monthly service volume / 30 x days out, weighted by the share of the region\'s supply the hub carries';
+    const to = rows[0]?.window_end ? fmtMonth(rows[0].window_end) : '';
+    const known = new Set(PROGRAMMES.map(p => p.code));
+    // Five rows a page; the pager matches the shared paginated table.
+    const PAGE = 5;
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+    let page = 0;
+    const FORMULA = 'Tests or services delivered in the stockout month / days with stock x days without stock';
+    const rowHtml = (r: any, i: number) => {
+      const measured = r.estimate_basis === 'derived_from_demand';
+      const days = numOrNull(r.days_out_12m);
+      const missed = numOrNull(r.estimated_missed_services);
+      const ind = r.enables_indicator ? String(r.enables_indicator) : '';
+      const daysTip = days == null ? '' : measured ? 'Measured from requested and issued quantities'
+        : 'Upper bound: month-end stock only, days not measured';
+      const missedTip = missed != null
+        ? `${fmtCount(r.baseline_delivered)} ${ind} on ${fmtNum(r.baseline_days_with_stock)} days with stock x ${fmtNum(r.days_out_estimated)} days without stock = ${fmtCount(missed)} missed (estimate); estimated demand ${fmtCount(r.estimated_demand)}`
+        : String(r.service_link_note ?? 'No service linked to this commodity');
+      // Linked only where an estimate exists: that row has a measured stockout month to keep.
+      const linkable = missed != null && r.programme && known.has(String(r.programme));
+      const commodityCell = linkable
+        ? `<td class="rm-imp-svc" data-i="${i}" data-tip-text="Open ${r.programme === 'MALARIA' ? 'malaria testing' : 'this programme'} on the Service page" style="font-weight:600;color:${t.navy['700']};cursor:pointer">${escHtml(r.commodity ?? '')}</td>`
+        : `<td style="font-weight:600;color:${t.ink[0]}">${escHtml(r.commodity ?? '')}</td>`;
+      return `<tr>
+        ${commodityCell}
+        <td style="color:${t.ink[2]}">${escHtml(regionName(String(r.region ?? '')))}</td>
+        <td class="num" style="font-variant-numeric:tabular-nums"${daysTip ? ` data-tip-text="${escHtml(daysTip)}"` : ''}>${days == null ? naHtml() : fmtNum(days)}</td>
+        <td class="num" style="font-variant-numeric:tabular-nums" data-tip-text="${escHtml(missedTip)}">${missed == null ? naHtml() : fmtCount(missed)}</td>
+      </tr>`;
+    };
     const head: [string, string][] = [
       ['Commodity', ''], ['Region', ''],
       [to ? `Days out, last 12 months to ${to}` : 'Days out, last 12 months', 'Days a hub serving the region had the commodity out of stock, inside the window'],
       ['Est. missed services', FORMULA],
-      ['Service disruption', 'Estimated missed services / 12 months of service volume'],
-      ...(showTrend ? [['Trend', ''] as [string, string]] : []),
     ];
-    const num = (v: unknown) => (numOrNull(v) == null ? naHtml() : Number(v).toLocaleString());
-    const body = rows.map(r => {
-      const disr = numOrNull(r.service_disruption_pct);
-      const vol = numOrNull(r.monthly_service_volume);
-      const days = numOrNull(r.days_out_ytd);
-      const wdays = numOrNull(r.weighted_days_out_12m);
-      const share = wdays != null && days ? Math.round((wdays / days) * 100) : null;
-      const rowTitle = vol != null && wdays != null && numOrNull(r.estimated_missed_services) != null
-        ? `${vol.toLocaleString()} ${r.enables_indicator ? `${r.enables_indicator} ` : ''}services a month / 30 x ${wdays} days`
-          + (share != null && share < 100 ? ` (${days} days out at ${r.hubs_out ?? 'the hub'}, ${share}% of the region's supply)` : '')
-        : 'No service linked to this commodity';
-      const trendCell = () => {
-        if (r.trend == null) return `<td>${naHtml()}</td>`;
-        const [arrow, col] = trend(String(r.trend));
-        return `<td style="color:${col};font-weight:700">${arrow}</td>`;
-      };
-      return `<tr>
-        <td style="font-weight:600;color:${t.ink[0]}">${r.commodity ?? '-'}</td>
-        <td style="color:${t.ink[2]}">${regionName(String(r.region ?? ''))}</td>
-        <td class="num" style="font-variant-numeric:tabular-nums">${num(r.days_out_ytd)}</td>
-        <td class="num" style="font-variant-numeric:tabular-nums" title="${esc(rowTitle)}">${num(r.estimated_missed_services)}</td>
-        <td>${disr == null ? naHtml() : `<div style="display:flex;align-items:center;gap:.5rem;min-width:120px">
-          <span style="font-variant-numeric:tabular-nums;min-width:34px">${disr.toFixed(1)}%</span>
-          <span style="flex:1;height:6px;border-radius:3px;background:${t.navy['50']};overflow:hidden"><span style="display:block;height:100%;width:${Math.round((disr / maxD) * 100)}%;background:${t.status.alert}"></span></span>
-        </div>`}</td>
-        ${showTrend ? trendCell() : ''}
-      </tr>`;
-    }).join('');
-    ctx.el.innerHTML = `
-      <div class="scrollable"><table class="dash"><thead><tr>${head.map(([h, tip]) => `<th${tip ? ` title="${esc(tip)}"` : ''}>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const thead = `<thead><tr>${head.map(([h, tip]) => `<th${tip ? ` data-tip-text="${escHtml(tip)}"` : ''}>${h}</th>`).join('')}</tr></thead>`;
+    const draw = () => {
+      const start = page * PAGE;
+      const body = rows.slice(start, start + PAGE).map((r, k) => rowHtml(r, start + k)).join('');
+      const pager = pages > 1 ? `<div class="pager"><span class="pg-info">${rows.length} rows</span><span class="pg-spacer"></span>
+        <button type="button" class="pg-btn prev" aria-label="Previous page"${page === 0 ? ' disabled' : ''}><svg class="ico ico-sm" style="transform:rotate(180deg)"><use href="#i-chevron-right"/></svg></button>
+        <span style="padding:0 .4rem">${page + 1} / ${pages}</span>
+        <button type="button" class="pg-btn next" aria-label="Next page"${page >= pages - 1 ? ' disabled' : ''}><svg class="ico ico-sm"><use href="#i-chevron-right"/></svg></button></div>` : '';
+      ctx.el.innerHTML = `
+      <div class="scrollable"><table class="dash">${thead}<tbody>${body}</tbody></table></div>${pager}`;
+      const prev = ctx.el.querySelector<HTMLButtonElement>('.pg-btn.prev');
+      const next = ctx.el.querySelector<HTMLButtonElement>('.pg-btn.next');
+      if (prev) prev.onclick = () => { if (page > 0) { page--; draw(); } };
+      if (next) next.onclick = () => { if (page < pages - 1) { page++; draw(); } };
+    };
+    draw();
+    ctx.el.addEventListener('click', e => {
+      const a = (e.target as HTMLElement).closest<HTMLElement>('.rm-imp-svc');
+      if (!a) return;
+      e.preventDefault();
+      const r = rows[Number(a.dataset.i)];
+      // The stockout month when it is the latest month; else the 12-month window.
+      const latest = !!r.estimate_month && r.estimate_month === r.window_end;
+      ctx.host.openPage('service', {
+        geography: String(r.region), programme: String(r.programme), period: latest ? 'last_4wk' : 'last_12mo',
+        ...(latest ? { period_month: String(r.estimate_month).slice(0, 7) } : {}),
+      });
+    });
     return () => { /* pure DOM */ };
   },
 };

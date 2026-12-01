@@ -1,15 +1,15 @@
 /**
  * Indicator results against target (Service §1).
- * One row per indicator in scope, from the gateway's shared indicator-results query (the
- * headline "Indicators meeting target" counts the same rows). Value is the indicator's own
- * reported value; Target and its direction come from the indicator reference seed; Status is
- * Met / Not met / Not assessed (no target). Reporting completeness is facilities reporting /
- * expected. Timeliness is not measurable from the source (no per-report arrival time), so it
- * arrives as null and renders NA.
+ * One row per indicator in scope over the period window, from the gateway's shared
+ * indicator-results query (the headline "Indicators meeting target" counts the same rows).
+ * Value is the indicator's own reported value; Target and its direction come from the
+ * indicator reference seed; Status is Met / Not met / Not assessed (no target). Reporting
+ * completeness is facilities reporting / expected. Timeliness is not measurable from the
+ * source (no per-report arrival time), so it arrives as null and renders NA.
  *
  * DATA CONTRACT: indicator · programme · value:num|null · unit:'percent'|'per_facility_month' ·
- *   target_pct:num|null · direction:'higher_better'|'lower_better'|null ·
- *   status:'Met'|'Not met'|'Not assessed' · completeness_pct:num|null · timeliness_pct:null.
+ *   target_pct:num|null · direction · status · completeness_pct · prev_value:num|null ·
+ *   window_label · prev_window_label.
  * reactsTo: geography · programme · period. Rows arrive sorted (Not met first) and unpaged.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';

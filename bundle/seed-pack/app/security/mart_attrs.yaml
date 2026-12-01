@@ -122,6 +122,20 @@
   default_sensitivity: default
   description: "Weekly climate drivers (rainfall/temp) aligned to disease signal."
 - schema_name: bi_idsr
+  table_name: mart_idsr_reference_week
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row: the reporting period end, the last complete ISO week (the anchor every disease summary uses) and the partial week after it."
+- schema_name: bi_idsr
+  table_name: mart_idsr_climate_correlation
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "Rainfall and weekly cases correlation per region x disease, plus one national pooled row per disease, with lag, analysis weeks and method."
+- schema_name: bi_idsr
   table_name: mart_ml_disease_input
   subject: PRG
   data_class: DC.PRO

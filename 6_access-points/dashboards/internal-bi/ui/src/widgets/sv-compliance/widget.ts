@@ -1,60 +1,82 @@
 /**
- * Clinical-guideline compliance (Service §4).
- * answers.md Q3-sv-compliance. Compliance = audited encounters fully compliant / audited encounters.
- * Headline + monthly trend + per-programme breakdown. Guardrail: show audited sample basis.
- * Source: audit/quality data.
- * DATA CONTRACT (mock: sv-compliance.json) — rows keyed by `kind`:
- *   kind='trend': month · compliance_pct   ·   kind='programme': programme · compliance_pct
+ * Malaria testing by month (Service, Indicator results against target).
+ * Reuses the sv-compliance widget id: the clinical-compliance chart it held had
+ * no data source and was never placed; its fetcher now serves this chart.
+ *
+ * Title and chart only. Bars: malaria rapid diagnostic tests performed in the
+ * scope each month (DHIS2 MAL-RDT, monthly totals), the selected period's
+ * months in full colour and the earlier context months lighter. Where the
+ * demand model made an estimate (a hub stockout month with measured days), an
+ * amber segment on top of the bar is the estimated tests not done; the bar plus
+ * the segment is the estimated demand (mart_service_demand_estimate, the same
+ * model the Resource impact table reads). Grey line: facilities that reported
+ * RDTs, on the right axis. The three are told apart by hue; the values, with
+ * "estimate" on the estimated ones, are in the tooltip.
+ *
+ * DATA CONTRACT (one row per month): month_id · tests · facilities_reporting ·
+ *   facilities_expected · has_estimate · estimated_demand · est_missed ·
+ *   not_estimated · days_out · days_with_stock · stockout_commodity · hubs_out ·
+ *   method · as_of_date · in_window · window_label · chart_label.
  * reactsTo: geography · programme · period.
  */
 import * as echarts from 'echarts';
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
+import { numOrNull, fmtCount, fmtMonth } from '../_shared/format';
+import { escHtml } from '../_shared/details';
 
 const def: WidgetDef = {
   id: 'sv-compliance',
   reactsTo: ['geography', 'programme', 'period'],
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
-    if (!rows || !rows.length) { ctx.empty('No audited compliance data for the selected filters.'); return; }
+    if (!rows || !rows.length) { ctx.empty('No malaria testing reported for the selected filters.'); return; }
     const t = ctx.theme;
-    const trend = rows.filter(r => r.kind === 'trend');
-    const prog = rows.filter(r => r.kind === 'programme');
-    const latest = trend.length ? Number(trend[trend.length - 1].compliance_pct ?? 0) : 0;
-    const prev = trend.length >= 2 ? Number(trend[trend.length - 2].compliance_pct ?? 0) : latest;
-    const delta = latest - prev;   // data-derived, not hard-coded
+    const months = rows.map(r => fmtMonth(r.month_id));
+    const tests = rows.map(r => numOrNull(r.tests));
+    const gap = rows.map(r => (r.has_estimate ? numOrNull(r.est_missed) : null));
+    const fac = rows.map(r => numOrNull(r.facilities_reporting));
+    const hasGap = gap.some(v => v != null);
+    const inWin = rows.map(r => !!r.in_window);
+    const EST = t.status.watch;
 
+    ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Share of audited encounters that fully followed clinical guidelines, with the monthly trend and a per-programme breakdown.</p>
-      <div style="display:flex;gap:1rem;align-items:flex-start">
-        <div style="flex:1;min-width:0">
-          <div style="font-size:2rem;font-weight:800;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${latest}%</div>
-          <div style="font-size:.74rem;font-weight:600;color:${delta >= 0 ? t.status.good : t.status.alert};margin-top:.15rem">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} pts vs last month</div>
-          <div class="sv-cmp-line" style="height:150px;margin-top:.4rem"></div>
-        </div>
-        <div style="width:210px;flex-shrink:0;display:flex;flex-direction:column;justify-content:center;gap:.5rem;align-self:stretch">
-          ${prog.map(p => { const v = Number(p.compliance_pct ?? 0); return `<div style="display:flex;align-items:center;gap:.5rem;font-size:.78rem">
-            <span style="width:104px;flex-shrink:0;color:${t.ink[1]};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.programme}</span>
-            <span style="flex:1;height:8px;border-radius:4px;background:${t.navy['50']};overflow:hidden"><span style="display:block;height:100%;width:${v}%;background:${t.navy['700']}"></span></span>
-            <span style="width:32px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;color:${t.ink[0]}">${v}%</span></div>`; }).join('')}
-        </div>
-      </div>
-      <p style="margin:.5rem 0 0;font-size:.7rem;color:${t.ink[3]}">Based on an audited encounter sample; confirm the clinical-audit source before national use.</p>`;
+      <div class="sv-tst-chart" style="flex:1;min-height:230px"></div>`;
 
-    const chart = echarts.init(ctx.el.querySelector('.sv-cmp-line') as HTMLElement);
+    const chart = echarts.init(ctx.el.querySelector('.sv-tst-chart') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
-      grid: { left: 30, right: 12, top: 12, bottom: 24 },
-      tooltip: { trigger: 'axis', formatter: (p: any) => `${p[0].name}<br/><b>${p[0].value}%</b>` },
-      xAxis: { type: 'category', data: trend.map(r => String(r.month)), axisLabel: { fontSize: 9, color: t.ink[3] }, axisTick: { show: false } },
-      yAxis: { type: 'value', axisLabel: { fontSize: 9, color: t.ink[3], formatter: '{value}%' }, splitLine: { lineStyle: { color: t.line } } },
-      series: [{ type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, data: trend.map(r => Number(r.compliance_pct ?? 0)),
-        lineStyle: { color: t.navy['700'], width: 2 }, itemStyle: { color: t.navy['700'] }, areaStyle: { color: 'rgba(51,65,85,0.06)' } }],
+      grid: { left: 60, right: 44, top: 16, bottom: 30 },
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: (ps: any[]) => {
+          const i = ps[0]?.dataIndex ?? 0; const r = rows[i];
+          const lines = [`<b>${escHtml(months[i])}</b>`, `Tests performed: ${fmtCount(r.tests)}`];
+          if (r.has_estimate && numOrNull(r.est_missed) != null) {
+            lines.push(`Estimated tests missed: ${fmtCount(r.est_missed)} (estimate)`);
+            lines.push(`Estimated demand: ${fmtCount(r.estimated_demand)} (estimate)`);
+          }
+          lines.push(`Facilities reporting: ${fmtCount(r.facilities_reporting)}${numOrNull(r.facilities_expected) != null ? ` of ${fmtCount(r.facilities_expected)}` : ''}`);
+          return lines.join('<br/>');
+        },
+      },
+      xAxis: { type: 'category', data: months, axisTick: { show: false },
+        axisLabel: { fontSize: 13, color: t.ink[3], hideOverlap: true, formatter: (v: string) => v.replace(/ (\d{2})(\d{2})$/, ' $2') } },
+      yAxis: [
+        { type: 'value', axisLabel: { fontSize: 13, color: t.ink[3] }, splitLine: { lineStyle: { color: t.line } } },
+        { type: 'value', position: 'right', minInterval: 1, axisLabel: { fontSize: 13, color: t.ink[3] }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: 'Tests performed', type: 'bar', stack: 'demand', barWidth: '58%', color: t.navy['700'],
+          data: tests.map((v, i) => ({ value: v, itemStyle: { color: t.navy['700'], opacity: inWin[i] ? 1 : 0.4, borderRadius: gap[i] ? 0 : [3, 3, 0, 0] } })) },
+        ...(hasGap ? [{ name: 'Estimated tests missed', type: 'bar', stack: 'demand', color: EST,
+          data: gap.map(v => (v == null ? null : { value: v, itemStyle: { color: EST, opacity: 0.55, borderColor: EST, borderWidth: 1, borderType: 'dashed', borderRadius: [3, 3, 0, 0] } })) }] : []),
+        { name: 'Facilities reporting', type: 'line', yAxisIndex: 1, symbol: 'circle', symbolSize: 4, color: t.ink[3],
+          lineStyle: { width: 1.4, color: t.ink[3] }, itemStyle: { color: t.ink[3] }, data: fac },
+      ],
     });
     const onResize = () => chart.resize();
     window.addEventListener('resize', onResize);
-    // Follow the CARD's size too — a scope reflow (global-filter reactivity)
-    // resizes the grid without a window resize; same treatment as the shared
-    // bindResize in _shared/charts.ts.
     let ro: ResizeObserver | undefined;
     try { ro = new ResizeObserver(() => chart.resize()); ro.observe(chart.getDom()); } catch { /* window resize covers it */ }
     return () => { window.removeEventListener('resize', onResize); ro?.disconnect(); chart.dispose(); };

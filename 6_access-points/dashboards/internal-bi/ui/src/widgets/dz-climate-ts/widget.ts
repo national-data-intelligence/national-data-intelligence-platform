@@ -1,8 +1,11 @@
-/** Cases vs climate drivers — bi_idsr.mart_idsr_climate_drivers (week×region).
- *  Aggregated to weekly totals across the scope; drivers averaged. */
+/** Cases vs climate drivers: bi_idsr.mart_idsr_climate_drivers (week x region,
+ *  zero-filled calendar weeks). Aggregated to weekly totals across the scope;
+ *  drivers averaged. The week that runs past the reporting period end keeps a
+ *  "(partial)" qualifier in its category, which the axis tooltip shows. */
 import type { WidgetDef } from '../../runtime/types';
 import { dualAxisBarLine } from '../_shared/charts';
 import { isClimateSensitive, periodWeeks } from '../_shared/reference';
+import { fmtIsoWeek } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'dz-climate-ts',
@@ -18,11 +21,12 @@ const def: WidgetDef = {
     if (!rows.some(r => r.rainfall_mm != null || r.temp_celsius != null || r.humidity_pct != null)) {
       ctx.empty('Climate feed not connected'); return;
     }
-    const byWeek: Record<string, { start: string; cases: number; rain: number[]; temp: number[]; hum: number[] }> = {};
+    const byWeek: Record<string, { start: string; partial: boolean; cases: number; rain: number[]; temp: number[]; hum: number[] }> = {};
     for (const r of rows) {
       const wk = String(r.iso_week ?? r.week_start ?? '');
-      const b = (byWeek[wk] ||= { start: String(r.week_start ?? wk), cases: 0, rain: [], temp: [], hum: [] });
+      const b = (byWeek[wk] ||= { start: String(r.week_start ?? wk), partial: false, cases: 0, rain: [], temp: [], hum: [] });
       b.cases += Number(r.cases ?? 0);
+      if (r.is_partial_week === true) b.partial = true;
       if (r.rainfall_mm != null) b.rain.push(+r.rainfall_mm);
       if (r.temp_celsius != null) b.temp.push(+r.temp_celsius);
       if (r.humidity_pct != null) b.hum.push(+r.humidity_pct);
@@ -40,7 +44,7 @@ const def: WidgetDef = {
       <div class="cl-mount" style="flex:1;min-height:280px"></div>`;
     const mount = ctx.el.querySelector('.cl-mount') as HTMLElement;
     return dualAxisBarLine(mount, {
-      weeks: weeks.map(w => w.replace(/^\d{4}/, '')),   // "2026W20" → "W20" (less stacked)
+      weeks: weeks.map(w => `${fmtIsoWeek(w)}${byWeek[w].partial ? ' (partial)' : ''}`),
       cases: weeks.map(w => byWeek[w].cases),
       lines: [
         { name: 'Rainfall (mm)', data: weeks.map(w => avg(byWeek[w].rain) as number), color: t.navy['500'] },

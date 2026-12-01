@@ -61,9 +61,9 @@ exposures:
     label: "dz-climate-corr (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `dz-climate-corr` reads bi_idsr.mart_idsr_climate_drivers through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `dz-climate-corr` reads bi_idsr.mart_idsr_climate_correlation through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_idsr_climate_drivers')
+      - ref('mart_idsr_climate_correlation')
     owner:
       name: platform
 
@@ -237,9 +237,9 @@ exposures:
     label: "ov-resource-status (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `ov-resource-status` reads bi_supply.mart_resource_allocation through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `ov-resource-status` reads bi_supply.mart_supply_region_stock through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_resource_allocation')
+      - ref('mart_supply_region_stock')
     owner:
       name: platform
 
@@ -259,9 +259,9 @@ exposures:
     label: "ov-service-cascade (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `ov-service-cascade` reads bi_hmis.mart_hmis_indicator_coverage through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `ov-service-cascade` reads bi_service.mart_service_demand_estimate through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_hmis_indicator_coverage')
+      - ref('mart_service_demand_estimate')
     owner:
       name: platform
 
@@ -281,9 +281,9 @@ exposures:
     label: "ov-trust-completeness (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `ov-trust-completeness` reads bi_idsr.mart_idsr_disease_weekly through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `ov-trust-completeness` reads bi_idsr.mart_idsr_reporting_completeness through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_idsr_disease_weekly')
+      - ref('mart_idsr_reporting_completeness')
     owner:
       name: platform
 
@@ -446,9 +446,9 @@ exposures:
     label: "rm-hero (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `rm-hero` reads bi_supply.mart_resource_allocation through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `rm-hero` reads bi_supply.mart_supply_region_stock through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_resource_allocation')
+      - ref('mart_supply_region_stock')
     owner:
       name: platform
 
@@ -479,9 +479,9 @@ exposures:
     label: "rm-statboard (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `rm-statboard` reads bi_supply.mart_resource_allocation through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `rm-statboard` reads bi_supply.mart_supply_region_stock through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_resource_allocation')
+      - ref('mart_supply_region_stock')
     owner:
       name: platform
 
@@ -600,9 +600,9 @@ exposures:
     label: "sv-compliance (Internal BI widget)"
     maturity: high
     url: https://internal-bi.127.0.0.1.nip.io/
-    description: "Internal BI widget `sv-compliance` reads bi_hmis.mart_hmis_indicator_coverage through the governed gateway (Trino + OPA)."
+    description: "Internal BI widget `sv-compliance` reads bi_service.mart_service_demand_estimate through the governed gateway (Trino + OPA)."
     depends_on:
-      - ref('mart_hmis_indicator_coverage')
+      - ref('mart_service_demand_estimate')
     owner:
       name: platform
 

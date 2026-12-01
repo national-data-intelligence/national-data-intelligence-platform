@@ -1,5 +1,5 @@
 id: sv-compliance
-title: Clinical-guideline compliance
+title: Malaria testing by month
 kind: chart
 requires:
   subject: PRG

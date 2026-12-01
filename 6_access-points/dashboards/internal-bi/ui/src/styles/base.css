@@ -96,8 +96,8 @@
        this is consolidation, not a resize. Reference these instead of ad-hoc
        rem sizes. Widgets migrate in a later step — for now only the base
        heading rules below consume the ramp. ── */
-  --fs-2xs: 0.72rem;   /* captions, eyebrows, table headers, pills */
-  --fs-xs:  0.78rem;   /* small labels, sub-text */
+  --fs-2xs: 0.75rem;   /* captions, eyebrows, table headers, pills */
+  --fs-xs:  0.80rem;   /* small labels, sub-text */
   --fs-sm:  0.84rem;   /* body-small, table cells */
   --fs-md:  0.92rem;   /* default control / field text */
   --fs-lg:  1.02rem;   /* h4, lead body */
@@ -185,7 +185,7 @@ h2 { font-size: var(--fs-2xl); }
 h3 { font-size: var(--fs-xl); }
 h4 { font-size: var(--fs-lg); }
 p  { margin:0; color:var(--ink-2); }
-.eyebrow { font-family: var(--font-sans); font-size:0.74rem; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-4); }
+.eyebrow { font-family: var(--font-sans); font-size:0.75rem; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-4); }
 code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
 
 /* ═══ Government bar (top) ═══ */
@@ -297,8 +297,8 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
   display: flex; justify-content: space-between; align-items: baseline;
   margin-bottom: 0.6rem;
 }
-.card-hdr h4 { font-family: var(--font-serif); font-weight: 600; font-size: 1.08rem; color: var(--ink); }
-.card-hdr .meta { font-size: 0.74rem; color: var(--ink-3); }
+.card-hdr h4 { font-family: var(--font-serif); font-weight: 600; font-size: 1.05rem; color: var(--ink); }
+.card-hdr .meta { font-size: 0.8rem; color: var(--ink-3); }
 
 /* ═══ KPI tile — plain white cloud, no tint ═══ */
 .kpi {
@@ -313,7 +313,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
 }
 .kpi:hover { box-shadow: var(--shadow-hover); transform: translateY(-2px); }
 /* Status conveyed by a small colored dot before the label — no tinted backgrounds */
-.kpi-lbl { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); display: flex; align-items: center; gap: 0.4rem; }
+.kpi-lbl { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); display: flex; align-items: center; gap: 0.4rem; }
 .kpi-lbl::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); flex-shrink: 0; }
 .kpi-good  .kpi-lbl::before { background: var(--good); }
 .kpi-watch .kpi-lbl::before { background: var(--watch); }
@@ -321,10 +321,10 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
 .kpi-info  .kpi-lbl::before { background: var(--info); }
 .kpi-val { font-size: 1.7rem; font-weight: 700; color: var(--ink); line-height: 1.05; font-variant-numeric: tabular-nums; }
 .kpi-val-sm { font-size: 1.25rem; font-weight: 700; color: var(--ink); line-height: 1.05; }
-.kpi-delta { font-size: 0.76rem; color: var(--ink-3); display: flex; align-items: center; gap: 0.3rem; }
+.kpi-delta { font-size: 0.8rem; color: var(--ink-3); display: flex; align-items: center; gap: 0.3rem; }
 .kpi-delta.up   { color: var(--good); }
 .kpi-delta.down { color: var(--alert); }
-.kpi-tgt { font-size: 0.68rem; color: var(--ink-4); margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid rgba(15,23,42,0.05); }
+.kpi-tgt { font-size: 0.8rem; color: var(--ink-4); margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid rgba(15,23,42,0.05); }
 
 /* ═══ Status pill ═══ */
 /* A value the data does not have (widgets/_shared/format.ts naHtml). */
@@ -334,7 +334,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
   display: inline-flex; align-items: center; gap: 0.35rem;
   padding: 0.18rem 0.55rem;
   border-radius: 999px;
-  font-size: 0.72rem; font-weight: 600;
+  font-size: 0.8rem; font-weight: 600;
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -351,7 +351,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
   margin: 1.3rem 0 0.7rem;
 }
 .section-hdr h3 { font-family: var(--font-serif); font-size: 1.18rem; font-weight: 600; }
-.section-hdr .meta { font-size: 0.78rem; color: var(--ink-3); }
+.section-hdr .meta { font-size: 0.8rem; color: var(--ink-3); }
 
 /* ═══ Insight / Alert — flat white, color carried only by the icon badge ═══ */
 .insight {
@@ -406,7 +406,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
 }
 .pulse-card:hover { box-shadow: var(--shadow-hover); }
 .pulse-card .pc-row1 { display: flex; align-items: center; gap: 0.4rem; font-size: 0.86rem; font-weight: 600; color: var(--ink); }
-.pulse-card .pc-row2 { font-size: 0.73rem; color: var(--ink-3); }
+.pulse-card .pc-row2 { font-size: 0.8rem; color: var(--ink-3); }
 .pulse-card .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .pulse-card .dot.live  { background: var(--good);  box-shadow: 0 0 0 3px var(--good-50); }
 .pulse-card .dot.stale { background: var(--watch); box-shadow: 0 0 0 3px var(--watch-50); }
@@ -424,7 +424,7 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
 }
 .scorecard:hover { box-shadow: var(--shadow-2); transform: translateY(-1px); }
 .scorecard .sc-name   { font-size: 0.83rem; font-weight: 500; color: var(--ink-2); }
-.scorecard .sc-target { font-size: 0.7rem;  color: var(--ink-4); }
+.scorecard .sc-target { font-size: 0.8rem; color: var(--ink-4); }
 .scorecard .sc-pct    { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .scorecard.good  .sc-pct { color: var(--good); }
 .scorecard.watch .sc-pct { color: var(--watch); }
@@ -488,7 +488,7 @@ table.dash th, table.dash td { text-align: left; padding: 0.5rem 0.7rem; border-
 /* Overhaul §4: numeric columns right-align in BOTH header and body so digits
  * line up under their label. `.num` on a th or td opts a column in. */
 table.dash th.num, table.dash td.num { text-align: right; font-variant-numeric: tabular-nums; }
-table.dash th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); font-weight: 600; background: var(--paper-2); }
+table.dash th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); font-weight: 600; background: var(--paper-2); }
 table.dash tr:hover { background: var(--navy-50); }
 
 /* ═══ Modal overlay ═══ */
@@ -581,7 +581,7 @@ table.dash tr:hover { background: var(--navy-50); }
   color: var(--navy-500);
 }
 .page-section > .ps-hdr .ps-sub { font-size: 0.8rem; color: var(--ink-3); margin: 0.2rem 0 0; padding-left: 1.95rem; }
-.page-section > .ps-hdr .ps-meta { font-size: 0.78rem; color: var(--ink-3); text-align: right; font-weight: 500; }
+.page-section > .ps-hdr .ps-meta { font-size: 0.8rem; color: var(--ink-3); text-align: right; font-weight: 500; }
 .page-section > .ps-hdr .ps-meta strong { color: var(--navy-700); }
 .page-section > .ps-body { display: block; }
 .page-section .ps-body.grid { display: grid; }
@@ -598,7 +598,7 @@ table.dash tr:hover { background: var(--navy-50); }
   font-size: 0.82rem;
 }
 .local-controls .lc-spacer { flex: 1; }
-.local-controls .lc-label { font-size: 0.74rem; color: var(--ink-4); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 0.2rem; }
+.local-controls .lc-label { font-size: 0.75rem; color: var(--ink-4); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 0.2rem; }
 .local-controls select,
 .local-controls input[type=text] {
   padding: 0.32rem 0.55rem;
@@ -634,7 +634,7 @@ table.dash tr:hover { background: var(--navy-50); }
 .seg button {
   background: transparent; border: none;
   padding: 0.28rem 0.65rem;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   color: var(--ink-3);
   border-radius: 5px;
   cursor: pointer;
@@ -664,7 +664,7 @@ table.dash tr:hover { background: var(--navy-50); }
 .pager .pg-btn:hover:not(:disabled) { border-color: var(--navy-500); color: var(--navy-700); }
 .pager .pg-btn:disabled { color: var(--ink-4); cursor: not-allowed; opacity: 0.5; }
 .pager .pg-btn.active { background: var(--navy-700); color: #fff; border-color: var(--navy-700); }
-.pager .pg-page-size { padding: 0.25rem 0.45rem; border: 1px solid var(--border-2); border-radius: 5px; font-size: 0.78rem; background: #fff; }
+.pager .pg-page-size { padding: 0.25rem 0.45rem; border: 1px solid var(--border-2); border-radius: 5px; font-size: 0.8rem; background: #fff; }
 
 /* ═══ Filter chip dropdown menu ═══ */
 .filter-chip { cursor: pointer; }
@@ -828,7 +828,7 @@ table.dash tr:hover { background: var(--navy-50); }
 .gap-lg { gap: 1.2rem; }
 .mt-sm { margin-top: 0.5rem; } .mt-md { margin-top: 1rem; } .mt-lg { margin-top: 1.5rem; }
 .mb-sm { margin-bottom: 0.5rem; } .mb-md { margin-bottom: 1rem; } .mb-lg { margin-bottom: 1.5rem; }
-.text-sm { font-size: 0.84rem; } .text-xs { font-size: 0.74rem; }
+.text-sm { font-size: 0.84rem; } .text-xs { font-size: 0.75rem; }
 .muted { color: var(--ink-3); }
 .muted-2 { color: var(--ink-4); }
 .ch-md { height: 260px; }
@@ -854,7 +854,7 @@ table.dash tr:hover { background: var(--navy-50); }
   background-size: cover; background-position: center; background-repeat: no-repeat;
 }
 .ov-outbreak-card .eyebrow {
-  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.08em; color: rgba(255,255,255,0.60);
 }
 .ov-outbreak-card .big-number { margin-top: 4px; font-size: 96px; font-weight: 300; line-height: 1; }
@@ -871,5 +871,5 @@ table.dash tr:hover { background: var(--navy-50); }
 .ov-outbreak-card .metric { display: flex; align-items: center; gap: 10px; }
 .ov-outbreak-card .metric svg { flex-shrink: 0; color: rgba(255,255,255,0.50); width: 20px; height: 20px; }
 .ov-outbreak-card .metric .val { font-size: 20px; font-weight: 600; line-height: 1; }
-.ov-outbreak-card .metric .lbl { margin-top: 4px; font-size: 11px; font-weight: 300; line-height: 1.15;
+.ov-outbreak-card .metric .lbl { margin-top: 4px; font-size: 13px; font-weight: 300; line-height: 1.15;
   color: rgba(255,255,255,0.70); white-space: pre-line; }

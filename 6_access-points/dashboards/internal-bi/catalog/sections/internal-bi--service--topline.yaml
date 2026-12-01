@@ -1,7 +1,6 @@
 id: internal-bi/service/topline
 page_id: internal-bi/service
 title: Headline
-eyebrow: Quality, access, trust
 ordering: 5
 columns: 12
 dense: true
@@ -10,3 +9,10 @@ widgets:
   col_span: 12
   row_span: 1
   ordering: 0
+# Malaria testing by month for the scope (sv-compliance, repurposed), right
+# under the headline: the Resource links land here with region, programme
+# and the stockout month kept.
+- id: sv-compliance
+  col_span: 12
+  row_span: 2
+  ordering: 1

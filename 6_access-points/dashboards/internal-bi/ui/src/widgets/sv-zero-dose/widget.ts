@@ -1,7 +1,13 @@
-/** Zero-dose children × vaccine last mile — HLR Table 8's named indicator
- *  from THREE feeds (DHIS2 immunization + population, mBrana cold-chain).
- *  expected_infants is a LABELED estimate (population × 3.2% CBR). Hotspot =
- *  many unreached children AND a struggling supply chain to reach them. */
+/** Reported Penta 1 reach per 1,000 estimated infants, by region (Service, care pathways).
+ *  bi_hmis.mart_epi_zero_dose, one year (the latest in the period window):
+ *    reach = Penta 1 doses reported, annualised (doses x 12 / months observed)
+ *            / expected infants (population x 3.2%, an estimate) x 1,000
+ *  The doses come from the demo facility sample, not every facility, so the
+ *  figure compares regions; it is not population coverage and does not match
+ *  the scorecard's Penta 3 coverage (a separate hospital-reported percentage).
+ *  mBrana stock columns are left out while that feed has no rows.
+ *  Seven rows a page with previous / next, like the other paged tables, so
+ *  the card keeps a fixed height (up to 14 regions arrive). */
 import type { WidgetDef } from '../../runtime/types';
 import { paginatedTable, type TableColumn } from '../_shared/charts';
 import { fmtCount, fmtNum, numOrNull } from '../_shared/format';
@@ -9,12 +15,11 @@ import { regionName } from '../_shared/reference';
 
 const def: WidgetDef = {
   id: 'sv-zero-dose',
-  reactsTo: ['geography'],
+  reactsTo: ['geography', 'period'],
   async render(ctx) {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No population-year data in the current scope.'); return; }
-    // The hotspot flag needs the mBrana stock signal; without it the status is unknown, not 'watch'.
-    // Columns whose every value is missing (mBrana has no rows live) are left out.
+    const t = ctx.theme;
     const shaped = rows.map(r => ({
       region: regionName(r.region_id),
       infants: numOrNull(r.expected_infants) === null ? null : fmtCount(r.expected_infants),
@@ -32,8 +37,7 @@ const def: WidgetDef = {
       { id: 'cold_chain', label: 'mBrana stock stress' },
       { id: 'status', label: 'Status', format: 'pill' },
     ].filter(c => c.id === 'region' || has(c.id)) as TableColumn[];
-    const table = paginatedTable(ctx.el, shaped, columns, ctx.theme, { search: false, sort: true, pageSize: 14 });
-    return table;
+    return paginatedTable(ctx.el, shaped, columns, t, { search: false, sort: true, pageSize: 7 });
   },
 };
 export default def;

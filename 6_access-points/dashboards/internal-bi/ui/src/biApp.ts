@@ -27,6 +27,7 @@ import {
   COMMODITIES, scopeLabels,
 } from './widgets/_shared/reference';
 
+import { fmtMonth } from './widgets/_shared/format';
 import { T } from './theme';
 import { fetchDashboardSpec, SPEC_DENIED } from './api/spec';
 import { authFetch } from './api/useAuth';
@@ -47,6 +48,15 @@ declare global {
 // the display label. Same code-as-value contract as REGIONS so a wildcard pick
 // ('MALARIA') matches programme_id in the marts.
 const PERIOD_OPTS = { 'all':'All time','last_4wk':'Last 4 weeks','last_12wk':'Last 12 weeks','last_6mo':'Last 6 months','last_12mo':'Last 12 months','last_24mo':'Last 24 months','ytd':'Year to date','efy_ytd':'Fiscal year to date' };
+
+/** The period chip's text. A link that lands a month-grain page on one month
+ *  (the Resource links into Service: period last_4wk, which the gateway reads
+ *  as the latest month) also sets `period_month` ('YYYY-MM'), and the chip then
+ *  names that month instead of "Last 4 weeks". Any period change drops it
+ *  (setFilter, host.openPage), so the name never outlives the window it names. */
+function periodLabel(v: string, month?: string): string {
+  return v === 'last_4wk' && month ? fmtMonth(month) : ((PERIOD_OPTS as Record<string, string>)[v] || v);
+}
 // Commodity filter values are the EXACT mart commodity_name strings — the code IS
 // the name because the supply marts (bi_supply.mart_supply_region_stock /
 // mart_resource_allocation) key on commodity_name directly. Kept in sync with the
@@ -160,13 +170,14 @@ function biApp() {
 
     setFilter(k, v) {
       this.filters[k] = v;
+      if (k === 'period') delete this.filters.period_month;
       this.openFilter = null;
       this.$nextTick(() => this.renderActive());
     },
     filterLabel(key) {
       const v = this.filters[key];
       if (key === 'geography') return v === 'all' ? scopeLabels.allGeography : (REGIONS.find(r => r.code === v)?.name || v);
-      if (key === 'period')    return PERIOD_OPTS[v] || v;
+      if (key === 'period')    return periodLabel(v, this.filters.period_month);
       if (key === 'programme') {
         if (v === 'all') return 'All programmes';
         const pg = PROGRAMMES.find(p => p.code === v);
@@ -413,4 +424,4 @@ export function initBiApp(): any {
   return app;
 }
 
-export { REGIONS, PROGRAMMES, DISEASES, DISEASE_NAME, PERIOD_OPTS, COMMODITIES, scopeLabels };
+export { REGIONS, PROGRAMMES, DISEASES, DISEASE_NAME, PERIOD_OPTS, COMMODITIES, scopeLabels, periodLabel };

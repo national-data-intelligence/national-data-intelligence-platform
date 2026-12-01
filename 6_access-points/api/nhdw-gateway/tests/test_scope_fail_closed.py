@@ -9,10 +9,13 @@ inside the scope (fetchers.SCOPE_FIXED).
 
   1. every registered fetcher x every scope dimension: the scope literal
      reaches the SQL, or the request is refused, or the widget is exempt
-  2. the widget data route refuses rm-hero / rm-statboard to a region-scoped
-     caller and dz-signal-chart to a programme-scoped caller, and still
-     serves all three to an unscoped caller
-  3. the dashboard spec leaves those widgets out for the scoped caller only
+  2. the widget data route refuses ov-benchmarks to a programme-scoped
+     caller and still serves it to an unscoped caller; dz-signal-chart
+     (programme_id) and the exempt ov-source-pulse are served to the
+     programme-scoped caller; rm-hero / rm-statboard (region support since
+     the Resource page step) are served to a region-scoped caller with the
+     region in the SQL
+  3. the dashboard spec leaves refused widgets out for the scoped caller only
   4. reports and exports refuse a mart with no column for the caller's scope
      and still serve unscoped callers and marts that carry the column
 
@@ -202,15 +205,14 @@ async def test_every_fetcher() -> None:
     unscoped_refused = [w for w in fetchers.FETCHERS if fetchers.unapplied_scope(w, {})]
     check("an empty row_filter refuses nothing", unscoped_refused == [], str(unscoped_refused))
     # the confirmed leaks are refused for the matching scope
-    for wid, rf in (("rm-hero", {"geography": ["OR"]}),
-                    ("rm-statboard", {"geography": ["OR"]}),
-                    ("ov-resource-status", {"geography": ["OR"]}),
-                    ("dz-signal-chart", {"programme": ["HIV"]}),
-                    ("ov-source-pulse", {"programme": ["HIV"]}),
+    for wid, rf in (("ov-benchmarks", {"programme": ["HIV"]}),
                     ("ov-brief", {"geography": ["OR"]}),
                     ("ov-brief", {"programme": ["HIV"]}),
                     ("ov-national-kpis", {"geography": ["OR"]})):
         check(f"{wid} refused for {rf}", fetchers.unapplied_scope(wid, rf) != [])
+    # the Resource headline cards now apply the region (no longer refused)
+    for wid in ("rm-hero", "rm-statboard", "ov-resource-status"):
+        check(f"{wid} applies a region scope", fetchers.unapplied_scope(wid, {"geography": ["OR"]}) == [])
 
 
 # 2. widget data route
@@ -229,9 +231,7 @@ async def _widget(wid: str, caller) -> tuple[int, Any]:
 
 async def test_widget_route() -> None:
     print("2. widget data route")
-    for wid, caller, label in (("rm-hero", OROMIA, "region"),
-                               ("rm-statboard", OROMIA, "region"),
-                               ("dz-signal-chart", HIV, "programme")):
+    for wid, caller, label in (("ov-benchmarks", HIV, "programme"),):
         code, detail = await _widget(wid, caller)
         check(f"{wid}: 403 for the {label}-scoped caller", code == 403, f"{code} {detail}")
         check(f"{wid}: refusal names no dimension or mart",
@@ -243,6 +243,10 @@ async def test_widget_route() -> None:
     code, out = await _widget("rm-hotspots", OROMIA)
     check("rm-hotspots: served to the region-scoped caller with the region in the SQL",
           code == 200 and any("'OR'" in s for s in SQL_SEEN))
+    for wid in ("rm-hero", "rm-statboard"):
+        code, out = await _widget(wid, OROMIA)
+        check(f"{wid}: served to the region-scoped caller with the region in the SQL",
+              code == 200 and any("'OR'" in s for s in SQL_SEEN))
     code, out = await _widget("rm-hero", HIV)
     check("rm-hero: served to the programme-scoped caller with the programme in the SQL",
           code == 200 and any("'HIV'" in s for s in SQL_SEEN))
@@ -252,8 +256,15 @@ async def test_widget_route() -> None:
     check("sv-cascade-tb: refused to the HIV-scoped caller", code == 403)
     code, _ = await _widget("ov-trust-mapping", HIV)
     check("ov-trust-mapping: exempt for programme, served", code == 200)
+    code, _ = await _widget("dz-signal-chart", HIV)
+    check("dz-signal-chart: served to the programme-scoped caller with the programme in the SQL",
+          code == 200 and any("'HIV'" in s for s in SQL_SEEN))
     code, _ = await _widget("ov-source-pulse", HIV)
-    check("ov-source-pulse: refused to the programme-scoped caller", code == 403)
+    check("ov-source-pulse: exempt for programme, served", code == 200)
+    check("ov-source-pulse: reads report counts only, never the IDSR case column",
+          bool(SQL_SEEN) and not any("cases_reported" in s for s in SQL_SEEN))
+    code, _ = await _widget("ov-trust-completeness", HIV)
+    check("ov-trust-completeness: exempt for programme, served", code == 200)
 
 
 # 3. dashboard spec
@@ -297,19 +308,16 @@ async def _spec_ids(caller, wids: list[str]) -> tuple[set[str], set[str]]:
 
 async def test_spec() -> None:
     print("3. dashboard spec")
-    wids = ["rm-hero", "rm-statboard", "rm-hotspots", "dz-signal-chart", "ov-trust-silent"]
+    wids = ["rm-hero", "rm-statboard", "rm-hotspots", "dz-signal-chart", "ov-trust-silent", "ov-benchmarks"]
     dash, page = await _spec_ids(OROMIA, wids)
-    check("spec (region): rm-hero and rm-statboard left out",
-          not ({"rm-hero", "rm-statboard"} & (dash | page)), str(sorted(dash | page)))
-    check("spec (region): scopable widgets kept",
-          {"rm-hotspots", "dz-signal-chart", "ov-trust-silent"} <= dash and
-          {"rm-hotspots", "dz-signal-chart", "ov-trust-silent"} <= page)
+    check("spec (region): scopable widgets kept, rm-hero and rm-statboard included",
+          set(wids) <= dash and set(wids) <= page, str(sorted(dash | page)))
     dash, page = await _spec_ids(HIV, wids)
-    check("spec (programme): dz-signal-chart left out",
-          "dz-signal-chart" not in (dash | page), str(sorted(dash | page)))
-    check("spec (programme): rm-hero, rm-statboard and exempt ov-trust-silent kept",
-          {"rm-hero", "rm-statboard", "ov-trust-silent"} <= dash and
-          {"rm-hero", "rm-statboard", "ov-trust-silent"} <= page)
+    check("spec (programme): ov-benchmarks left out",
+          "ov-benchmarks" not in (dash | page), str(sorted(dash | page)))
+    check("spec (programme): rm-hero, rm-statboard, dz-signal-chart and exempt ov-trust-silent kept",
+          {"rm-hero", "rm-statboard", "dz-signal-chart", "ov-trust-silent"} <= dash and
+          {"rm-hero", "rm-statboard", "dz-signal-chart", "ov-trust-silent"} <= page)
     dash, page = await _spec_ids(NATIONAL, wids)
     check("spec (unscoped): every widget kept", set(wids) == dash == page, str(sorted(dash)))
 

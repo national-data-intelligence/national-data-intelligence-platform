@@ -3,8 +3,10 @@
  * One row per woreda that is below target on at least one indicator with a target: the
  * indicator where it is furthest below, the gap in points (direction-aware), and the woreda's
  * reporting completeness. Values are computed the same way as the indicator scorecard.
+ * With no gap row the gateway sends one header row (woreda null) carrying the count of
+ * indicators with a target; it is not a table row.
  * DATA CONTRACT: woreda · region · indicator · gap_to_target_pts:num ·
- *   reporting_completeness_pct:num|null. reactsTo: geography · programme · period.
+ *   reporting_completeness_pct:num|null · targets_in_scope:int. reactsTo: geography · programme · period.
  * Rows arrive largest gap first and unpaged.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
@@ -17,8 +19,12 @@ const def: WidgetDef = {
   id: 'sv-risk-woredas',
   reactsTo: ['geography', 'programme', 'period'],
   async render(ctx: WidgetCtx) {
-    const rows = await ctx.fetchData();
-    if (!rows || !rows.length) { ctx.empty(`No ${levelName('admin3').toLowerCase()} below target on an indicator with a target for the selected filters.`); return; }
+    const all = await ctx.fetchData();
+    const rows = (all ?? []).filter(r => r.woreda != null);
+    if (!rows.length) {
+      ctx.empty(`No ${levelName('admin3').toLowerCase()} below target on an indicator with a target for the selected filters.`);
+      return;
+    }
 
     const shaped = rows.map(r => ({
       woreda: r.woreda ?? null,

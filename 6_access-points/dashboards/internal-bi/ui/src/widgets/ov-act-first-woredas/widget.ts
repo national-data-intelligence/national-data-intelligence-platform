@@ -1,21 +1,41 @@
 /**
  * Priority concerns (Overview). One row per region x disease from
- * mart_priority_concern: the band and the reason both come from the rules in
- * that model, so the table shows why each concern has its priority.
+ * mart_priority_concern: the band comes from the rules in that model. The card
+ * is the table alone: its catalog title matches the section header, so the
+ * page draws no inner title, and the band rules sit in the tooltip. Each row's
+ * evidence is the two facts that drive its priority (case change, commodity
+ * shortage), in short.
  *
- * DATA CONTRACT: rank · priority_band · region_id · disease_code · disease_label ·
- *   programme_id · hotspot_woreda_name · hotspot_cases_4w · cases_4w · cases_prior_4w ·
- *   deaths_4w · worst_commodity_name · worst_mos · worst_supply_status ·
- *   priority_reason · as_of_week · stock_month
- * reactsTo: geography · programme.
+ * DATA CONTRACT: rank, priority_band, region_id, disease_code, disease_label,
+ *   programme_id, hotspot_woreda_name, hotspot_cases_4w, cases_4w, cases_prior_4w,
+ *   deaths_4w, worst_commodity_name, worst_mos, worst_supply_status, change_pct,
+ *   priority_reason, as_of_week, anchor_week_end, stock_month, window_start,
+ *   prior_start, prior_end, cases_partial_week, partial_week_start,
+ *   partial_week_days_in_period
+ * reactsTo: geography, programme.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
 import { regionName } from '../_shared/reference';
-import { fmtCount, fmtDate, fmtMonth, numOrNull } from '../_shared/format';
+import { escHtml } from '../_shared/details';
+import { fmtCount, fmtNum, numOrNull } from '../_shared/format';
 
 const PILL_TONE: Record<string, string> = { Immediate: 'alert', 'This week': 'watch', Monitor: 'neutral' };
+
+/** The decision-relevant facts only: case change and the commodity position. */
+function shortEvidence(r: Record<string, any>): string {
+  const pct = numOrNull(r.change_pct);
+  const cases = pct === null ? 'No earlier cases to compare'
+    : pct > 0 ? `Cases up ${Math.round(pct)}%` : pct < 0 ? `Cases down ${Math.round(-pct)}%` : 'Cases unchanged';
+  const mos = numOrNull(r.worst_mos);
+  const name = r.worst_commodity_name ? String(r.worst_commodity_name) : '';
+  const stock = !name ? 'no response commodity tracked'
+    : mos === null ? `${name}, no stock data`
+    : mos <= 0 ? `${name} out of stock`
+    : `${name} ${fmtNum(mos, 1)} months of stock`;
+  return `${cases}; ${stock}`;
+}
 
 const def: WidgetDef = {
   id: 'ov-act-first-woredas',
@@ -32,8 +52,8 @@ const def: WidgetDef = {
       region: r.region_id ? regionName(String(r.region_id)) : null,
       concern: r.disease_label ?? null,
       woreda: r.hotspot_woreda_name
-        ? `${r.hotspot_woreda_name} (${fmtCount(r.hotspot_cases_4w)})` : null,
-      evidence: r.priority_reason ?? null,
+        ? `${escHtml(r.hotspot_woreda_name)} (${fmtCount(r.hotspot_cases_4w)})` : null,
+      evidence: escHtml(shortEvidence(r)),
       _region: r.region_id ?? null,
       _programme: r.programme_id ?? null,
     }));
@@ -48,13 +68,7 @@ const def: WidgetDef = {
       { id: 'evidence', label: 'Evidence' },
     ];
 
-    const first = rows[0] ?? {};
     ctx.el.innerHTML = `
-      <p style="font-size:.8rem;line-height:1.45;color:${t.ink[2]};margin:0 0 .6rem">
-        Immediate: cases rising and a response commodity under 1 month of stock. This week: cases rising and
-        under 3 months, or no response commodity tracked. Rising means at least 20% and 5 cases above the
-        previous 4 weeks. Cases to the week of ${fmtDate(first.as_of_week)}; stock ${fmtMonth(first.stock_month)}.
-      </p>
       <div class="ov-pc-table"></div>`;
 
     // The region cell opens Disease scoped to that region and the concern's programme.

@@ -1,18 +1,21 @@
-/** Rainfall→cases lag correlation per disease — bi_idsr.mart_idsr_climate_drivers.
- *  Mart carries one rainfall correlation + best lag per region×disease; we show
- *  the per-disease mean r (signed) with the modal best lag annotated.
- *
- *  2026-07-07 (final visual mandate): reference-golden diverging bar list —
- *  supersedes the earlier heatGrid round (owner #12). */
+/** Rainfall and cases lag correlation per disease, from
+ *  bi_idsr.mart_idsr_climate_correlation. Without a region filter each bar is
+ *  the national pooled value (cases and lagged rainfall standardised within each
+ *  region, pooled, one common lag); with a region filter, that region's own
+ *  value. The lag (weeks between rainfall and cases) is the strongest of 0, 2,
+ *  4 and 8 weeks; it and the number of week pairs are in the bar's tooltip.
+ *  The correlation covers its own analysis weeks, so the page period does not
+ *  apply to it.
+ *  The bars slide in once, the first time the chart scrolls into view (600 ms,
+ *  ease-out); later redraws, and a reduced-motion setting, draw them at once. */
+import * as echarts from 'echarts';
 import type { WidgetDef } from '../../runtime/types';
 import { divergingBar } from '../_shared/charts';
-import { isClimateSensitive } from '../_shared/reference';
+import { isClimateSensitive, regionName } from '../_shared/reference';
 
-const median = (a: number[]): number => {
-  if (!a.length) return 0;
-  const s = [...a].sort((x, y) => x - y); const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
-};
+const CHART_H = 300;
+/** The entry animation plays once per page load. */
+let entryPlayed = false;
 
 const def: WidgetDef = {
   id: 'dz-climate-corr',
@@ -23,31 +26,55 @@ const def: WidgetDef = {
     }
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No lag-correlation data for the current scope.'); return; }
-    if (!rows.some(r => r.rainfall_lag_correlation != null)) {
-      ctx.empty('Climate feed not connected'); return;
-    }
-    const byDisease: Record<string, { rs: number[]; lags: number[] }> = {};
-    for (const r of rows) {
-      const d = String(r.disease_label ?? r.disease_code ?? '-');
-      const b = (byDisease[d] ||= { rs: [], lags: [] });
-      if (r.rainfall_lag_correlation != null) b.rs.push(+r.rainfall_lag_correlation);
-      if (r.lag_weeks != null) b.lags.push(+r.lag_weeks);
-    }
-    const data = Object.entries(byDisease)
-      .map(([name, v]) => ({
-        name,
-        value: v.rs.length ? +(v.rs.reduce((a, b) => a + b, 0) / v.rs.length).toFixed(2) : 0,
-        note: v.lags.length ? `best lag ${median(v.lags)}w` : '',
-      }))
-      .filter(d => d.value !== 0)
-      .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-      .slice(0, 10);
-    if (!data.length) { ctx.empty('No lag-correlation data for the current scope.'); return; }
+    const present = rows.filter(r => r.rainfall_lag_correlation != null);
+    if (!present.length) { ctx.empty('Climate feed not connected'); return; }
+    const national = present[0].geography_level === 'national';
+    const regions = [...new Set(present.map(r => String(r.region_id ?? '')))].filter(Boolean);
+    const data = present.slice(0, 10).map(r => ({
+      name: `${r.disease_label}${!national && regions.length > 1 ? `, ${regionName(String(r.region_id))}` : ''}`,
+      value: +Number(r.rainfall_lag_correlation).toFixed(2),
+      note: `rainfall ${r.lag_weeks} weeks earlier, ${r.n_week_pairs} week pairs`,
+    }));
     const t = ctx.theme;
     ctx.el.innerHTML = `
-      <div class="cl-mount"></div>`;
+      <div class="cl-mount" style="min-height:${CHART_H}px"></div>`;
     const mount = ctx.el.querySelector('.cl-mount') as HTMLElement;
-    return divergingBar(mount, data, t, { height: 300, barWidth: 20 });
+    let reduce = false;
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* no matchMedia */ }
+    const animate = !entryPlayed && !reduce;
+    let cleanup: (() => void) | undefined;
+    let io: IntersectionObserver | undefined;
+    const draw = () => {
+      cleanup = divergingBar(mount, data, t, { height: CHART_H, barWidth: 20 });
+      if (!animate) return;
+      entryPlayed = true;
+      // The chart's first resize (its size observer) ends any running animation,
+      // so the entry animation is replayed once that has fired. Same chart and
+      // options; only the animation is set here. The chart stays hidden (no
+      // layout change) for those two frames so the bars never show at full length first.
+      const host = mount.firstElementChild as HTMLElement | null;
+      const chart = host ? echarts.getInstanceByDom(host) : undefined;
+      if (!host || !chart) return;
+      host.style.visibility = 'hidden';
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (chart.isDisposed()) return;
+        const opt = chart.getOption() as echarts.EChartsOption;
+        chart.clear();
+        chart.setOption({ ...opt, animation: true, animationDuration: 600, animationEasing: 'cubicOut', animationDurationUpdate: 0 });
+        host.style.visibility = '';
+      }));
+    };
+    if (animate && typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver((entries) => {
+        if (!entries.some(e => e.isIntersecting)) return;
+        io?.disconnect(); io = undefined;
+        draw();
+      }, { threshold: 0.25 });
+      io.observe(mount);
+    } else {
+      draw();
+    }
+    return () => { io?.disconnect(); cleanup?.(); };
   },
 };
 export default def;

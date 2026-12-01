@@ -15,7 +15,7 @@
  */
 import type { WidgetDef, WidgetCtx } from '../../../runtime/types';
 import type { ResolvedFilter } from '../../../api/spec';
-import { REGIONS, PROGRAMMES, DISEASES, PERIOD_OPTS, COMMODITIES, scopeLabels } from '../../../biApp';
+import { REGIONS, PROGRAMMES, DISEASES, PERIOD_OPTS, COMMODITIES, scopeLabels, periodLabel } from '../../../biApp';
 import { getWidgetDef } from '../../../runtime/registry';
 
 // Spec filter id → the bus/biApp filter key it drives.
@@ -38,11 +38,13 @@ function catalog(filterId: string): Opt[] {
   return [];
 }
 
-function labelFor(filterId: string, value: string): string {
+function labelFor(filterId: string, value: string, month?: string): string {
   // The wildcard's name is a country fact, so it comes from the profile —
   // the same `scopeLabels` biApp resolves from /gw/profile/copy/common.
   if (value === 'all') return filterId === 'region' || filterId === 'geography'
     ? scopeLabels.allGeography : 'All';
+  // A link that landed the page on one month names it (biApp periodLabel).
+  if (filterId === 'period' && month) return periodLabel(value, month);
   const hit = catalog(filterId).find(o => o.value === value);
   return hit ? hit.label : value;
 }
@@ -106,7 +108,7 @@ const def: WidgetDef = {
         return `<span class="dropdown">
           <span class="filter-chip${active ? ' primary' : ''}${openId === f.id ? ' active-open' : ''}" data-open="${f.id}">
             <span class="key">${f.title || f.id}</span>
-            <span class="val">${labelFor(f.id, shownVal)}</span>
+            <span class="val">${labelFor(f.id, shownVal, cur.period_month)}</span>
             <svg class="ico ico-sm"><use href="#i-chevron-down"/></svg>
           </span>${menu}</span>`;
       }).join('');

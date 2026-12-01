@@ -1,13 +1,18 @@
 /**
- * Service top-line KPIs (Service §0).
- * Tile 1 is "Indicators meeting target": met / eligible from the gateway's M6
- * measure (same rows as the indicator scorecard), with the window's months as
- * its subtitle. Tiles 2-4: reporting completeness, facilities reporting,
- * indicators tracked.
+ * Service top-line KPIs (Service §0), over the period window, each with the
+ * window it covers and, when a period is set, the previous window of equal
+ * length (delta_text; delta_dir 'up' / 'down' colours only a measure where up
+ * is better, null leaves the comparison neutral).
+ * Tile 1: indicators meeting target, met / with a target (the scorecard's rows);
+ *   "Not assessed" when no indicator in scope has a target.
+ * Tile 2: reporting completeness, reports received of expected, window named.
+ * Tile 3: facility reports per month (facility x indicator reports, monthly
+ *   average; not a count of distinct facilities).
+ * Tile 4: indicators tracked (the scorecard's indicators), with how many have a target.
  *
  * DATA CONTRACT, one row per tile:
- *   metric · value (number, or 'n / m' text when unit is 'ratio', or null) ·
- *   unit:'percent'|'count'|'ratio' · subtitle · delta_text · target_text · icon
+ *   metric · value (number, or text when unit is 'ratio') · unit:'percent'|'count'|'ratio' ·
+ *   subtitle · delta_text · delta_dir:'up'|'down'|null · target_text · icon
  * reactsTo: geography · programme · period.
  */
 import type { WidgetDef } from '../../runtime/types';
@@ -16,7 +21,7 @@ import { NA, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'sv-topline-kpis',
-  frameless: true,   // KPI tiles ARE the cards — no wrapping card (owner 2026-07-07)
+  frameless: true,   // KPI tiles ARE the cards, no wrapping card (owner 2026-07-07)
   reactsTo: ['geography', 'programme', 'period'],
   async render(ctx) {
     const rows = await ctx.fetchData();
@@ -26,6 +31,17 @@ const def: WidgetDef = {
     // to valid sprite ids; assign a distinct on-palette accent per tile.
     const ICON: Record<string, string> = { 'shield-check': 'i-shield-check', 'package-x': 'i-package', 'target': 'i-check-circle', 'users': 'i-users', 'activity': 'i-check-circle' };
     const accents = [t.status.info, t.status.alert, t.status.watch, t.status.good];
+    // Sub lines as on the live page: the first tile keeps only its window; the
+    // others keep their live wording. The fetcher's longer subtitles are not shown.
+    const LIVE_SUB: Record<string, string> = {
+      'Reporting completeness': 'Facilities reporting', 'Facility reports': 'Monthly average', 'Indicators tracked': 'HMIS indicators',
+    };
+    const subFor = (r: Record<string, any>): string | undefined => {
+      const m = String(r.metric ?? '');
+      if (LIVE_SUB[m]) return LIVE_SUB[m];
+      const s = r.subtitle ? String(r.subtitle) : '';
+      return s ? s.replace(/^(Of \d+ with a target|No targets in scope),\s*/, '') : undefined;
+    };
     const cells: KpiCell[] = rows.map((r, i) => {
       const unit = String(r.unit ?? 'count');
       // 'n / m' stays text; a missing value (no indicator with a target in scope) shows NA.
@@ -38,9 +54,9 @@ const def: WidgetDef = {
       return {
         label: String(r.metric ?? ''),
         value: val,
-        sub: r.subtitle ? String(r.subtitle) : undefined,
+        sub: subFor(r),
         delta: dt || undefined,
-        deltaDir: dt.startsWith('-') || dt.startsWith('▼') ? 'down' : 'up',
+        deltaDir: r.delta_dir === 'up' ? 'up' : r.delta_dir === 'down' ? 'down' : undefined,
         foot: r.target_text ? String(r.target_text) : undefined,
         icon: ICON[raw] || (raw ? `i-${raw}` : undefined),
         iconColor: accents[i % accents.length],

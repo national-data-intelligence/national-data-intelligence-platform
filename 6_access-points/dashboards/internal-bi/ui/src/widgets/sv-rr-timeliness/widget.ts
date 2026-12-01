@@ -1,11 +1,11 @@
 /**
- * Reporting timeliness (Service) — share of facility requisitions that arrived
+ * Reporting timeliness (Service): share of facility requisitions that arrived
  * within the governed deadline, by month, with the measured lag.
  *
  * WHY THIS WIDGET IS PROFILE-SCOPED. It is the one timeliness figure in the
  * warehouse that is MEASURED rather than assumed, and it needs a per-report
- * arrival timestamp at the source. The eLMIS archive carries one — 73,925
- * distinct submission times across 73,926 requisitions — so a profile whose
+ * arrival timestamp at the source. The eLMIS archive carries one (73,925
+ * distinct submission times across 73,926 requisitions), so a profile whose
  * sources record arrival can show it honestly. The six snapshot-loaded sources
  * carry only a bulk load stamp, and a percentage computed from that measures
  * the loader rather than the reporter. Profiles without a timing-bearing source
@@ -32,7 +32,7 @@ const def: WidgetDef = {
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) {
-      ctx.empty('No reporting-timeliness data — this view needs a source that '
+      ctx.empty('No reporting-timeliness data: this view needs a source that '
               + 'records when each report arrived.');
       return;
     }
@@ -56,7 +56,7 @@ const def: WidgetDef = {
       .sort((a, b) => (a[0] < b[0] ? 1 : -1))          // newest month first
       .map(([month, a]) => {
         const pct = a.total ? +((100 * a.onTime) / a.total).toFixed(1) : 0;
-        // Median OF the per-programme medians — not a pooled median, because the
+        // Median OF the per-programme medians, not a pooled median, because the
         // mart does not expose the raw lags. The column label says so rather
         // than passing one statistic off as the other.
         const s = [...a.lags].sort((x, y) => x - y);
