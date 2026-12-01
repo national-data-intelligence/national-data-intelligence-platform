@@ -2132,7 +2132,8 @@ FETCHERS["ov-service-cascade"]     = FETCHERS["sv-compliance"]
 # the partial week after it), pooled across regions. A source without an
 # expected count returns no received count either. The eLMIS history archive
 # (a Zambian 2017 to 2018 archive) is not part of this deployment's national
-# reporting and is left off the strip; it stays on Admin. geo_col: a region
+# reporting and is left off the strip; it stays on Admin. mBrana has never
+# been loaded on this deployment and is left off the strip too. geo_col: a region
 # filter narrows the reporting measure; freshness is per feed (national).
 FETCHERS["ov-source-pulse"] = Fetcher(
     schema="bi_quality", table="mart_data_quality",
@@ -2145,7 +2146,7 @@ FETCHERS["ov-source-pulse"] = Fetcher(
         f"sum(b.reports_received) FILTER (WHERE b.reports_expected IS NOT NULL) AS rr, "
         f"sum(b.reports_expected) AS re "
         f"FROM b JOIN lp ON lp.source = b.source AND b.period_id = lp.m GROUP BY 1), "
-        f"h AS (SELECT * FROM marts.bi_quality.mart_source_health WHERE source <> 'eLMIS-hist') "
+        f"h AS (SELECT * FROM marts.bi_quality.mart_source_health WHERE source NOT IN ('eLMIS-hist', 'mBrana')) "
         f"SELECT h.source, h.status, h.status_reason, "
         f"h.data_period_start, h.data_period_end, h.data_period_note, "
         f"h.last_loaded_at, h.source_last_changed_at, h.source_last_changed_note, h.snapshot_date, "
