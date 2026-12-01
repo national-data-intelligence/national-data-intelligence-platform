@@ -22,7 +22,11 @@
 # `source-creds` Secret the in-cluster ingestors use (kept in lock-step by design).
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SRC="$REPO/0_external/sources"
+# NHDW_SOURCES_DIR points compose at a stacks home outside this checkout. On the
+# live host the stacks run from /opt/nhdw-external/sources (predeploy-check.sh):
+# a stack started from the runner work dir blocks every deploy (deploy.yml guard)
+# and loses its files on the next checkout.
+SRC="${NHDW_SOURCES_DIR:-$REPO/0_external/sources}"
 EXT="$REPO/0_external"
 
 log()  { printf '  %s\n' "$*"; }
@@ -134,7 +138,9 @@ up_climate() {
   # FileNotFoundError. Generate it if missing — the generator is committed even
   # though its output is not. Same class as dhis.conf: a wipe or a fresh checkout
   # leaves a mounted file gone, and the container cannot start without it.
-  CLIMATE_CSV="$REPO/bundle/seeds/sources/climate/weekly.csv"
+  # Three levels up from the Climate dir, where generate_climate.py writes and the
+  # compose file mounts from; the same path as before when SRC is in this checkout.
+  CLIMATE_CSV="$(cd "$SRC/Climate/../../.." && pwd)/bundle/seeds/sources/climate/weekly.csv"
   if [ ! -f "$CLIMATE_CSV" ]; then
     if [ "$WANT_PROFILE" != "et-v3" ]; then
       # The generator hardcodes Ethiopian region climate profiles, so a
