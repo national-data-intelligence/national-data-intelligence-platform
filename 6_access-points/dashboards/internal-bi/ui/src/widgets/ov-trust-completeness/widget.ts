@@ -1,15 +1,17 @@
 /**
- * Data coverage and quality · IDSR weekly reporting (Overview §3, card 1 of 4).
- * Woredas with an IDSR report in the latest week, of the woredas that have ever
- * reported. There is no expected-woreda list yet, so a woreda that never
- * reports is not counted against the figure.
- * DATA CONTRACT (mock: ov-trust-completeness.json) single row:
- *   value:int(%) · suffix:str · note:str(target) · delta_text:str · delta_good:bool · spark:int[]
- * reactsTo: geography · programme · period.
+ * Data coverage and quality: IDSR weekly reporting (Overview, card 1 of 4).
+ * Woreda reports received over reports expected in the last complete week,
+ * from the expected list (woredas assigned to the IDSR weekly form;
+ * bi_idsr.mart_idsr_reporting_completeness). A woreda that sent no report
+ * counts as missing; a report of zero cases counts as received.
+ * DATA CONTRACT single row:
+ *   value:num(%) . suffix . received:int . expected:int . delta_pts:num .
+ *   week_start:date . week_end:date . spark:num[] (last 6 complete weeks)
+ * reactsTo: geography.
  */
 import type { WidgetDef } from '../../runtime/types';
 import { statCard } from '../_shared/charts';
-import { naHtml, numOrNull } from '../_shared/format';
+import { fmtCount, fmtDate, fmtNum, naHtml, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'ov-trust-completeness',
@@ -18,12 +20,15 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No IDSR reporting for the selected filters.'); return; }
     const v = numOrNull(r.value);
+    const d = numOrNull(r.delta_pts);
+    const spark = Array.isArray(r.spark) ? r.spark.map((x: unknown) => Number(x)).filter((x: number) => Number.isFinite(x)) : [];
     return statCard(ctx.el, {
-      subtitle: 'Woredas reporting in the latest week, of those that have ever reported',
-      value: v === null ? naHtml() : `${v}${r.suffix ?? ''}`,
-      note: r.note ?? '',
-      delta: r.delta_text ?? '',
-      deltaGood: r.delta_good !== false,
+      subtitle: `Woreda reports received of those expected, week of ${fmtDate(r.week_start)}`,
+      value: v === null ? naHtml() : `${fmtNum(v, 1)}${r.suffix ?? ''}`,
+      note: `${fmtCount(r.received)} of ${fmtCount(r.expected)} expected reports`,
+      delta: d === null ? '' : `${d > 0 ? '+' : d < 0 ? '-' : ''}${fmtNum(Math.abs(d), 1)} points on the week before`,
+      deltaGood: d === null || d >= 0,
+      spark: spark.length > 1 ? spark : undefined,
     }, ctx.theme);
   },
 };

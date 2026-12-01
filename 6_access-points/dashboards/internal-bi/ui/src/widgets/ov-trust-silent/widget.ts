@@ -1,12 +1,12 @@
 /**
- * Data coverage and quality · Supply-silent facilities, 60 days (Overview §3, card 3 of 4).
- * Facilities with no HCMIS stock transaction within 60 days of the newest HCMIS
- * date, including facilities with no HCMIS record. Supply data only: a different
- * population from IDSR reporting. Fewer is BETTER, so a downward delta is GOOD
- * (semantic trend colouring, not arrow-based — DECISIONS §G2 / answers Q4.7).
- * DATA CONTRACT (mock: ov-trust-silent.json) single row:
- *   value:int · suffix:str · note:str · delta_text:str · delta_good:bool · spark:int[]
- * reactsTo: geography · programme · period.
+ * Data coverage and quality: Facilities without a linked HCMIS record
+ * (Overview, card 3 of 4). DHIS2 facilities (the facility list in
+ * mart_facility_capacity) to which no HCMIS institution record resolves in the
+ * business vault. Record linkage, not supply activity: HCMIS holds month-end
+ * stock per environment, so a facility's own supply activity is not measured.
+ * Fewer is better.
+ * DATA CONTRACT single row: value:str(count) . facilities:int
+ * reactsTo: geography.
  */
 import type { WidgetDef } from '../../runtime/types';
 import { statCard } from '../_shared/charts';
@@ -17,13 +17,11 @@ const def: WidgetDef = {
   reactsTo: ['geography'],
   async render(ctx) {
     const r = (await ctx.fetchData())?.[0];
-    if (!r) { ctx.empty('No supply-silent facility data for the selected filters.'); return; }
+    if (!r) { ctx.empty('No facility linkage data for the selected filters.'); return; }
     return statCard(ctx.el, {
-      subtitle: 'No HCMIS transaction in 60 days (supply, not IDSR reporting)',
+      subtitle: 'Facilities without a linked HCMIS record (record linkage, not supply activity)',
       value: fmtCount(r.value),
-      note: r.note ?? '',
-      delta: r.delta_text ?? '',
-      deltaGood: r.delta_good !== false,
+      note: `of ${fmtCount(r.facilities)} DHIS2 facilities`,
     }, ctx.theme);
   },
 };
