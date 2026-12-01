@@ -65,6 +65,8 @@ jobs:
         run: bash bundle/scripts/test-country-guard.sh
       - name: rebuild guards (every deploy-hardening fix is present)
         run: bash bundle/scripts/test-rebuild-guards.sh
+      - name: DHIS2 and IDSR generator contracts (percentages, reporting completeness, delta pushes)
+        run: python3 0_external/sources/DHIS2/tests/test_generators.py
       - name: PCT forecast model contract (elmis_consumption_forecast)
         run: |
           pip install --quiet mlflow==2.18.0 pandas==2.2.3 numpy==1.26.4 pyyaml==6.0.2
