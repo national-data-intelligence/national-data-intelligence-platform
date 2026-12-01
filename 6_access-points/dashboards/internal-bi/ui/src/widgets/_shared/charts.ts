@@ -783,7 +783,27 @@ export interface SignalSeries {
   predicted: (number | null)[]; lwr: (number | null)[]; upr: (number | null)[];
   threshold: (number | null)[]; alarm: boolean[];
 }
-export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, opts: { showCI?: boolean; showAlarms?: boolean } = {}): () => void {
+/** Legend text for a detector's alarm threshold, from the detector's own
+ *  multiplier (k in mean + k SD). Without a usable multiplier the label names
+ *  the threshold only, so it never states a rule the detector does not use. */
+export function thresholdLabelFor(k?: number | string | null): string {
+  const n = k == null || k === '' ? NaN : Number(k);
+  if (!Number.isFinite(n) || n <= 0) return 'Alarm threshold';
+  const txt = Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+  return `Alarm threshold, mean + ${txt} SD`;
+}
+
+export function timeSeriesBand(
+  el: HTMLElement, s: SignalSeries, theme: Theme,
+  opts: {
+    showCI?: boolean; showAlarms?: boolean;
+    /** The detector's threshold multiplier (k in mean + k SD), from the data.
+     *  Drives the threshold legend; missing gives the plain "Alarm threshold". */
+    thresholdK?: number | string | null;
+    /** Full legend text override for the threshold line (takes precedence). */
+    thresholdLabel?: string;
+  } = {},
+): () => void {
   const host = document.createElement('div'); host.style.width = '100%'; host.style.height = '430px'; el.appendChild(host);
   const chart = echarts.init(host);
   const w = s.weeks;
@@ -794,7 +814,8 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
   for (let i = 0; i < s.alarm.length; i++) { if (s.alarm[i] && s0 < 0) s0 = i; else if (!s.alarm[i] && s0 >= 0) { intervals.push([s0, i - 1]); s0 = -1; } }
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);
   const markAreaData = intervals.map(([a, b]) => [{ xAxis: w[a] }, { xAxis: w[b] }]);
-  const legendNames = ['Observed', 'Expected', 'Alarm threshold, mean + 3 SD'];
+  const thrName = opts.thresholdLabel || thresholdLabelFor(opts.thresholdK);
+  const legendNames = ['Observed', 'Expected', thrName];
   if (opts.showCI) legendNames.push('Expected range, mean ± 1.96 SD');
   if (opts.showAlarms) legendNames.push('Alarm-flagged week');
   const ci = opts.showCI ? [
@@ -811,7 +832,7 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
     yAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     series: [
       ...ci,
-      { name: 'Alarm threshold, mean + 3 SD', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
+      { name: thrName, type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
       { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.navy['600'], width: 1.5, type: 'dashed' }, itemStyle: { color: theme.navy['600'] } },
       { name: 'Observed', type: 'line', symbol: 'none', smooth: true, data: s.observed, lineStyle: { color: '#1E293B', width: 2.2 }, itemStyle: { color: '#1E293B' }, z: 6, markArea: markAreaData.length ? { silent: true, itemStyle: { color: 'rgba(159,18,57,0.06)' }, data: markAreaData } : undefined },
       ...al,
