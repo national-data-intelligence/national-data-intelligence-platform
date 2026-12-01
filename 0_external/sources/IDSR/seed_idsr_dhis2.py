@@ -94,13 +94,19 @@ MARKER_NAMESPACE = "nhdw-synth"
 # weeks below are taken out. That stays well above the 80% completeness
 # target of the WHO AFRO IDSR guidelines and leaves a small, visible gap
 # rather than an outage.
-# Kept whole: the comparison region (PROTECTED_REGIONS) never misses a week,
-# and no woreda-week inside any scenario's IDSR outbreak window (every file in
-# SCENARIO_DIR, whether or not the scenario is enabled, so the manifest does
-# not depend on NHDW_SCENARIO) is ever missing.
+# Kept whole, so the demonstration story reads the same records whatever
+# the draw: the comparison region (PROTECTED_REGIONS) never misses a week; no
+# woreda-week inside any scenario's IDSR outbreak window is missing; and no
+# woreda of the scenario's region misses one of the scenario's last
+# STORY_REGION_WEEKS weeks (its last week and the eight before it: the latest
+# four complete weeks, the four weeks they are compared with, and the open
+# last week). Scenarios are read from every file in SCENARIO_DIR, enabled or
+# not, so the manifest does not depend on NHDW_SCENARIO. The rest of the
+# country is not protected: its totals follow the missing reports.
 REPORTING_SALT = "idsr-reporting"
 WOREDA_COMPLIANCE = (0.93, 0.995)
 PROTECTED_REGIONS = ("GA",)
+STORY_REGION_WEEKS = 9
 
 N_WEEKS = 53
 DS_CODE = "IDSR_WEEKLY"
@@ -278,18 +284,37 @@ def marker(scenario, manifest=None):
             "reporting": {"expected": len(manifest), "received": received,
                           "missing": len(manifest) - received,
                           "woreda_compliance": list(WOREDA_COMPLIANCE),
-                          "protected_regions": list(PROTECTED_REGIONS)}}
+                          "protected_regions": list(PROTECTED_REGIONS),
+                          "story_region_weeks": STORY_REGION_WEEKS}}
+
+
+def _scenario_idsr_blocks():
+    for spec in sorted(SCENARIO_DIR.glob("*.json")):
+        o = (json.loads(spec.read_text()) or {}).get("idsr")
+        if o:
+            yield o
 
 
 def protected_woreda_weeks():
     """{(woreda_code, iso_year, iso_week)} inside any scenario's IDSR outbreak
     window, read from every scenario file whether or not it is enabled."""
     out = set()
-    for spec in sorted(SCENARIO_DIR.glob("*.json")):
-        o = (json.loads(spec.read_text()) or {}).get("idsr")
-        if o:
-            for w in range(int(o["first_week"]), int(o["last_week"]) + 1):
-                out.add((o["woreda"], int(o.get("year", 2026)), w))
+    for o in _scenario_idsr_blocks():
+        for w in range(int(o["first_week"]), int(o["last_week"]) + 1):
+            out.add((o["woreda"], int(o.get("year", 2026)), w))
+    return out
+
+
+def protected_region_weeks():
+    """{(region, iso_year, iso_week)}: the last STORY_REGION_WEEKS weeks of any
+    scenario's IDSR window, for every woreda of the scenario's region (the
+    region is the second part of the woreda code, WOR-<region>-...)."""
+    out = set()
+    for o in _scenario_idsr_blocks():
+        region = o["woreda"].split("-")[1]
+        last = int(o["last_week"])
+        for w in range(last - STORY_REGION_WEEKS + 1, last + 1):
+            out.add((region, int(o.get("year", 2026)), w))
     return out
 
 
@@ -298,6 +323,7 @@ def reporting_manifest(woredas):
     [(region, ou_uid, woreda_code, period, received)]."""
     weeks = iso_weeks()
     protected = protected_woreda_weeks()
+    region_weeks = protected_region_weeks()
     out = []
     for reg in sorted(woredas):
         for ou_uid, code in woredas[reg]:
@@ -307,7 +333,7 @@ def reporting_manifest(woredas):
                 y, w, _ = mon.isocalendar()
                 draw = r.random()           # drawn every week: one rule never shifts the next draw
                 received = (reg in PROTECTED_REGIONS or (code, y, w) in protected
-                            or draw < compliance)
+                            or (reg, y, w) in region_weeks or draw < compliance)
                 out.append((reg, ou_uid, code, wk, received))
     return out
 

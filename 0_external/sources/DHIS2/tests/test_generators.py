@@ -11,7 +11,8 @@ stands in for the DHIS2 REST client and records every request.
      at 100; each national mean is within half a point of its configured value.
   3. IDSR reporting completeness: values of received reports are unchanged,
      new values are explicit zeros on case elements, a missing report has no
-     value, the comparison region and scenario weeks never miss, one
+     value, the comparison region, the scenario woreda's outbreak weeks and
+     the scenario region's last nine weeks never miss, one
      registration per received report, and two runs are identical.
   4. --correction-delta, live path, against the recorder: the exact requests
      and counts, in dependency order; refused when the DHIS2 marker holds a
@@ -233,9 +234,13 @@ class GeneratorContracts(unittest.TestCase):
         self.assertTrue(0 < len(missing) < 0.07 * len(man), len(missing))
         self.assertFalse(any(r["region"] in idsr.PROTECTED_REGIONS for r in man if r["status"] == "missing"))
         code_of = {u: c for lst in wor.values() for u, c in lst}
+        region_weeks = idsr.protected_region_weeks()
+        self.assertEqual(sorted(w for r, y, w in region_weeks if r == "BG" and y == 2026),
+                         list(range(19, 28)))
         for o, p in missing:
             y, w = p.split("W")
             self.assertNotIn((code_of[o], int(y), int(w)), idsr.protected_woreda_weeks())
+            self.assertNotIn((code_of[o].split("-")[1], int(y), int(w)), region_weeks)
         for k, v in old.items():
             if (k[2], k[1]) in missing:
                 self.assertNotIn(k, new)
