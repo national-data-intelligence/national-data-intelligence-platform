@@ -617,6 +617,17 @@ exposures:
     owner:
       name: platform
 
+  - name: widget_sv_continuity_mnch
+    type: dashboard
+    label: "sv-continuity-mnch (Internal BI widget)"
+    maturity: high
+    url: https://internal-bi.127.0.0.1.nip.io/
+    description: "Internal BI widget `sv-continuity-mnch` reads bi_hmis.mart_hmis_indicator_coverage through the governed gateway (Trino + OPA)."
+    depends_on:
+      - ref('mart_hmis_indicator_coverage')
+    owner:
+      name: platform
+
   - name: widget_sv_data_trust_table
     type: dashboard
     label: "sv-data-trust-table (Internal BI widget)"

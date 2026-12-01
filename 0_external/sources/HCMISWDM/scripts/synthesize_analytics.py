@@ -121,14 +121,15 @@ SEED = os.environ.get("SYNTH_RANDOM_SEED", DEFAULT_SEED).strip() or DEFAULT_SEED
 # Synthesis-contract version (v5: optional demonstration scenario + Scenario
 # column in dbo.SynthMeta; history window anchored on periods.json. v6:
 # StandardQuantityRequested carries the demand without noise; synthesize.py
-# vaccine history bounded by periods.json). BUMP whenever synthesize.py or this script changes
+# vaccine history bounded by periods.json. v7: expired and damaged scaled by
+# commodity class, WASTAGE_PCT). BUMP whenever synthesize.py or this script changes
 # WHAT it writes (values, distributions, schema) OR the shared entity model they
 # read changes shape (v3: woreda zone-key fix — Vaccine.Institution woreda ids).
 # Stamped into dbo.SynthMeta at the end of a successful run;
 # bundle/scripts/sources-up.sh re-synthesizes when a restored .bak carries a
 # different (or no) version, so a stale packed .bak can never again mask a
 # synthesizer fix (2026-07-10 supply-utopia regression).
-SYNTH_VERSION = 6
+SYNTH_VERSION = 7
 try:
     random.seed(int(SEED))
 except ValueError:
@@ -197,6 +198,55 @@ SUPPLIER_TO_ID = {s: idx for idx, s in enumerate(SUPPLIER_NAMES, start=1)}
 REGION_TO_GROUP = {r["id"]: r["code"] for r in REGIONS}
 
 MODES = [(1, "Central", "CENT"), (2, "Hub", "HUB"), (3, "Facility", "FAC")]
+
+# Expiry and damage by commodity class. The expired and damaged draws in
+# gen_fact_data are the same share of stock on hand for every commodity (about
+# 3 to 4 percent of receipts), so every commodity looked alike. Each class now
+# scales those draws by a percentage, so the wastage rate (expired + damaged
+# over received) follows how the commodity is lost in practice:
+#   450  oxytocin (heat-labile, lost outside the cold chain)
+#   400  lyophilised multi-dose vaccines (BCG 20-dose, MR 10-dose: opened vials
+#        are discarded after 6 hours) and COVID-19 vaccine (short shelf life,
+#        large donated lots)
+#   300  fortified blended food (12-month shelf life, moisture and pests) and
+#        insulin (cold chain, one vial per patient)
+#   250  paediatric ART (short-dated, small volumes, regimen changes)
+#   220  multi-dose liquid vaccines (OPV, Penta, IPV, TT: open-vial and
+#        temperature losses, partly reusable under the open-vial policy)
+#   200  GeneXpert cartridges (short-dated, temperature-sensitive)
+#   150  HIV rapid test kits (short-dated diagnostics)
+#   130  single-dose vaccines (PCV-13, rotavirus, HPV: cold chain only)
+#   100  malaria RDT and artemether-lumefantrine (stock built for the
+#        transmission season; left as drawn, which keeps the demonstration
+#        scenario's Assosa stock balance unchanged) and RUTF
+#    45  long-shelf-life essential medicines, contraceptives, nets, ORS and
+#        magnesium sulphate (stable, fast-moving or both)
+# Commodities not listed (another country's catalogue) keep 100. Only the
+# expired and damaged quantities change and received absorbs them, so a row
+# that balanced (opening + received - issued - expired - damaged = closing)
+# still does; where a lower share would need a negative receipt the row keeps
+# its drawn values. The random draws are unchanged, so no other column moves.
+WASTAGE_PCT: dict[str, int] = {
+    **dict.fromkeys(["MN-OXYTOCIN"], 450),
+    **dict.fromkeys(["VAC-BCG", "VAC-MR", "VAC-COVID"], 400),
+    **dict.fromkeys(["NT-FBF", "NCD-INSULIN"], 300),
+    **dict.fromkeys(["HIV-PAED"], 250),
+    **dict.fromkeys(["VAC-OPV", "VAC-PENTA", "VAC-IPV", "VAC-TT"], 220),
+    **dict.fromkeys(["TB-GENEXPERT"], 200),
+    **dict.fromkeys(["HIV-RDT"], 150),
+    **dict.fromkeys(["VAC-PCV13", "VAC-ROTA", "VAC-HPV"], 130),
+    **dict.fromkeys(["MAL-RDT", "MAL-AL", "NT-RUTF"], 100),
+    **dict.fromkeys(["GEN-PARA", "GEN-AMOX", "NCD-METFORMIN", "NCD-AMLOD",
+                     "NCD-LOSARTAN", "MN-IRON-FOL", "MN-MGSO4", "TB-ISO",
+                     "TB-RHZE", "HIV-TLD", "FP-IMPLANON", "FP-COC", "FP-DEPO",
+                     "MAL-LLIN", "NT-ORS"], 45),
+}
+
+
+def _wastage_scaled(units: int, pct: int) -> int:
+    """units x pct / 100, rounded half up; exactly units when pct is 100."""
+    return (units * pct + 50) // 100
+
 
 COMMODITY_TYPES = [
     (1, "Vaccine", "VAC"),
@@ -692,6 +742,7 @@ def gen_fact_data() -> list[str]:
                 if key not in profiles:
                     profiles[key] = _profile(env_id, product_id)
                 base, amc, out_months, phase, r = profiles[key]
+                waste_pct = WASTAGE_PCT.get(ALL_COMMODITIES[product_id - 1]["id"], 100)
                 rows = []
                 for mode_id, _, _ in MODES:
                     season = 1.0 + 0.25 * _math.sin(phase + mi / 12.0 * 6.28)
@@ -704,6 +755,12 @@ def gen_fact_data() -> list[str]:
                     damaged = r.randint(0, max(1, soh // 200))
                     pkey = (env_id, product_id, mode_id)
                     opening = prev_soh.get(pkey, soh)
+                    # scale by class; a row whose scaled losses would need a
+                    # negative receipt to balance keeps the drawn values
+                    exp_s = _wastage_scaled(expired, waste_pct)
+                    dmg_s = _wastage_scaled(damaged, waste_pct)
+                    if soh - opening + standard_issued + exp_s + dmg_s >= 0:
+                        expired, damaged = exp_s, dmg_s
                     received = max(0, soh - opening
                                    + standard_issued + expired + damaged)
                     prev_soh[pkey] = soh
