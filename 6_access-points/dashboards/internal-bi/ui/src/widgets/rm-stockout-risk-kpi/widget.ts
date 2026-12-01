@@ -7,7 +7,8 @@
  * horizon (30 days), and the distinct commodities among them. The soonest pair
  * comes from the same rows rm-forecast charts. A region filter keeps the hubs
  * serving that region (gateway, epss_hub_catchment); the national model cell
- * stays national and says so.
+ * stays national (its hover text says so). No line sits under a value: the
+ * totals, the hub and the days of cover are in the hover text.
  *
  * The national ML model (GET /api/ml/stockout_forecast/predictions, via
  * fetchEntity) is shown beside it under the same 30-day horizon. Its rows are
@@ -18,7 +19,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { kpiStrip, type KpiCell } from '../_shared/charts';
 import { NA, numOrNull } from '../_shared/format';
-import { regionName } from '../_shared/reference';
+import { TOOLTIPS } from '../_shared/tooltips/resource';
 
 const MODEL = 'stockout_forecast';
 // The model horizon (bundle/seed-pack/app/ml/stockout_forecast/params.yaml);
@@ -44,41 +45,42 @@ const def: WidgetDef = {
     const p = hubRows?.[0];
     const t = ctx.theme;
     const horizon = numOrNull(p?.horizon_days) ?? HORIZON_DAYS;
-    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(ctx.filters.geography) : '';
     const cells: KpiCell[] = [];
+    const keys: string[] = [];          // tooltip key per cell, same order
+    let soonestTip = '';
 
     if (p) {
       const pairs = numOrNull(p.pairs_30d);
       const comms = numOrNull(p.commodities_30d);
-      const withStock = numOrNull(p.pairs_with_stock);
-      const commTotal = numOrNull(p.commodities_total);
       cells.push({
         icon: 'i-alert',
         iconColor: t.navy['600'],
         label: `Commodities out within ${horizon} days`,
         value: comms == null ? NA : String(comms),
         status: comms ? 'alert' : 'good',
-        foot: `${geo ? `At hubs serving ${geo}` : 'At one or more hubs'}${commTotal ? `, of ${commTotal}` : ''}`,
       });
+      keys.push('commodities-30d');
       cells.push({
         icon: 'i-package',
         iconColor: t.navy['600'],
         label: `Hub-commodity pairs out in ${horizon} days`,
         value: pairs == null ? NA : pairs.toLocaleString(),
         status: pairs ? 'alert' : 'good',
-        foot: `${withStock ? `Of ${withStock.toLocaleString()} with stock` : ''}${geo ? `${withStock ? ', ' : ''}hubs serving ${geo}` : ''}`,
       });
+      keys.push('pairs-30d');
+      // The hub and the days of cover are in the hover text, not under the value.
       const soonDays = numOrNull(p.soonest_days);
+      if (p.soonest_commodity) {
+        soonestTip = `${String(p.soonest_commodity)}${p.soonest_hub ? `, ${hubShort(p.soonest_hub)} hub` : ''}, ${soonDays == null ? 'cover unknown' : `${soonDays} days of cover`}.`;
+      }
       cells.push({
         icon: 'i-clock',
         iconColor: t.navy['600'],
         label: 'Soonest to run out',
         value: String(p.soonest_commodity ?? NA),
-        sub: p.soonest_commodity
-          ? `${p.soonest_hub ? `${hubShort(p.soonest_hub)} hub, ` : ''}${soonDays == null ? 'cover unknown' : `${soonDays} days of cover`}`
-          : undefined,
         status: 'watch',
       });
+      keys.push('soonest');
     }
 
     // The model rows are one per commodity (district = commodity name), so a
@@ -93,11 +95,36 @@ const def: WidgetDef = {
         label: `National model, out in ${horizon} days`,
         value: String(atRisk),
         status: atRisk > 0 ? 'alert' : 'good',
-        foot: `Of ${ml.length} commodities`,
       });
+      keys.push('national-model');
     }
     if (!cells.length) { ctx.empty('No stockout projection available for the selected filters.'); return; }
-    return kpiStrip(ctx.el, cells, t, 4);
+    const cleanup = kpiStrip(ctx.el, cells, t, 4);
+    // The metrics sit straight on the card: no inner card background, shadow or
+    // border. Each metric's meaning is in its hover text.
+    const tiles = [...ctx.el.querySelectorAll<HTMLElement>('.kpi')];
+    tiles.forEach((k, i) => {
+      Object.assign(k.style, { background: 'transparent', boxShadow: 'none', border: '0', borderRadius: '0', padding: '0', transform: 'none' });
+      const tip = TOOLTIPS[`rm-stockout-risk-kpi:${keys[i]}`] ?? '';
+      const full = keys[i] === 'soonest' && soonestTip ? `${soonestTip} ${tip}` : tip;
+      k.querySelectorAll<HTMLElement>('[title]').forEach(x => x.removeAttribute('title'));
+      if (full) k.title = full;
+    });
+    // Soonest to run out: the name takes the same size as the numbers beside
+    // it, on one line; a long name ends in an ellipsis and is in full on hover.
+    const si = keys.indexOf('soonest');
+    const sv = si >= 0 ? tiles[si]?.querySelector<HTMLElement>('.kpi-val') : null;
+    const ref = tiles.find((_, i) => i !== si && /^[0-9.,\s]+$/.test(cells[i].value))?.querySelector<HTMLElement>('.kpi-val');
+    if (sv) {
+      Object.assign(sv.style, {
+        display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+        fontSize: ref?.style.fontSize || '2.15rem', fontWeight: ref?.style.fontWeight || '800',
+        letterSpacing: ref?.style.letterSpacing || '-.02em', lineHeight: ref?.style.lineHeight || '40px',
+      });
+      sv.style.removeProperty('-webkit-line-clamp');
+      sv.style.removeProperty('-webkit-box-orient');
+    }
+    return cleanup;
   },
 };
 export default def;

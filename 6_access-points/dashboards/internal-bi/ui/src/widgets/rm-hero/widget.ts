@@ -22,6 +22,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { iconCard } from '../_shared/charts';
 import { NA, naHtml, numOrNull, fmtCount, fmtDate, fmtNum } from '../_shared/format';
+import { TOOLTIPS } from '../_shared/tooltips/resource';
 
 /** 'YYYY-MM' or 'YYYY-MM-DD' -> 'Jun 2026' ('' when absent). */
 const monthName = (v: unknown): string => {
@@ -42,15 +43,17 @@ const def: WidgetDef = {
       const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
       const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
     };
-    const pillStyle = (col: string) => `display:inline-flex;align-items:center;gap:.3rem;align-self:flex-start;padding:.15rem .5rem;border-radius:999px;background:${tint(col, 0.10)};color:${col};font-size:.7rem;font-weight:700;border:0;font-family:inherit;text-align:left`;
+    const pillStyle = (col: string) => `display:inline-flex;align-items:center;gap:.3rem;align-self:flex-start;max-width:100%;padding:.15rem .55rem;border-radius:999px;background:${tint(col, 0.10)};color:${col};font-size:.8rem;font-weight:700;border:0;font-family:inherit;text-align:left`;
     const dot = '<span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor;flex-shrink:0"></span>';
+    const clip = '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">';
 
     const atRisk = numOrNull(r.commodities_at_risk);
     const total = numOrNull(r.commodities_total);
     const month = monthName(r.data_month);
 
-    // Out of stock now, with the active episode behind it. A button: it opens
-    // the episode in the table under this card.
+    // One status chip: out of stock now, with the active episode behind it. A
+    // button: it opens the episode in the table under this card. The days and
+    // dates are in its hover text.
     const outPairs = numOrNull(r.pairs_out);
     const days = numOrNull(r.active_days_out);
     const derived = r.active_basis === 'derived_from_demand';
@@ -60,20 +63,22 @@ const def: WidgetDef = {
       const what = r.active_commodity ? `${esc(r.active_commodity)} at ${esc(hubShort(r.active_hub))}` : `${outPairs.toLocaleString()} hub-commodity pairs`;
       const more = outPairs > 1 ? ` and ${(outPairs - 1).toLocaleString()} more` : '';
       const dur = days == null ? '' : derived
-        ? `, ${fmtNum(days)} days to ${asOf.replace(/ \d{4}$/, '')}`
-        : ', days not measured';
-      const title = `Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: ${r.out_where ?? ''}`
-        + (derived && r.active_start_date ? `. Out from ${fmtDate(r.active_start_date)}.` : '');
-      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}Out of stock now: ${what}${more}${dur}</button>`;
+        ? ` ${fmtNum(days)} days without stock to ${asOf}.`
+        : ' Days without stock not measured.';
+      const title = `${TOOLTIPS['rm-hero:out-of-stock']} Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: ${r.out_where ?? ''}.`
+        + dur + (derived && r.active_start_date ? ` Out from ${fmtDate(r.active_start_date)}.` : '');
+      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}${clip}Out of stock now: ${what}${more}</span></button>`;
     } else {
-      outPill = `<span style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
+      outPill = `<span title="${esc(TOOLTIPS['rm-hero:out-of-stock'])}" style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
     }
+    // The commodity total, the month and the region-commodity pairs go in the
+    // hover text of the headline, not under it.
     const pairs = numOrNull(r.commodity_region_pairs);
     const pairsTotal = numOrNull(r.total_region_pairs);
-    const pairsPill = pairs == null || !pairsTotal ? ''
-      : `<span title="${esc(`Region and commodity pairs with under 3 months of stock${month ? `, ${month}` : ''}`)}" style="${pillStyle(t.status.watch)}">${dot}${pairs.toLocaleString()} of ${pairsTotal.toLocaleString()} region-commodity pairs under 3 months</span>`;
-    const extra = `<div style="font-size:.72rem;color:${t.ink[3]}">${total ? `of ${total.toLocaleString()} commodities` : ''}${total && month ? ', ' : ''}${month}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:.35rem">${outPill}${pairsPill}</div>`;
+    const heroTip = TOOLTIPS['rm-hero:under-3m']
+      + (atRisk != null && total ? ` ${atRisk.toLocaleString()} of ${total.toLocaleString()} commodities${month ? `, ${month}` : ''}.` : '')
+      + (pairs != null && pairsTotal ? ` ${pairs.toLocaleString()} of ${pairsTotal.toLocaleString()} region and commodity pairs are under 3 months.` : '');
+    const extra = `<div style="display:flex;min-width:0">${outPill}</div>`;
 
     // Missed services: one service indicator only, never a sum of unlike services.
     const nServ = numOrNull(r.estimated_services) ?? 0;
@@ -104,11 +109,18 @@ const def: WidgetDef = {
       });
     }
 
+    // The metrics sit straight on the Stockout Watch card: no inner card
+    // background, shadow or border.
+    const missedTip = TOOLTIPS['rm-hero:missed'] + (nServ === 1 && r.estimated_indicator ? ` Service: ${String(r.estimated_indicator)}${estMonths ? `, ${estMonths}` : ''}.` : '');
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
-        <div>${iconCard(t, { label: 'Commodities under 3 months of stock', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
-        ${missedCard}
+        <div class="rm-hero-tile" title="${esc(heroTip)}">${iconCard(t, { label: 'Commodities under 3 months of stock', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
+        <div class="rm-hero-tile" title="${esc(missedTip)}">${missedCard}</div>
       </div>`;
+    ctx.el.querySelectorAll<HTMLElement>('.rm-hero-tile').forEach(w => {
+      const c = w.firstElementChild as HTMLElement | null;
+      if (c) Object.assign(c.style, { background: 'transparent', boxShadow: 'none', border: '0', borderRadius: '0', padding: '0' });
+    });
     const btn = ctx.el.querySelector<HTMLButtonElement>('.rm-hero-out');
     if (btn) btn.onclick = () => ctx.host.focusWidget('rm-events');
     return () => { /* pure DOM */ };
