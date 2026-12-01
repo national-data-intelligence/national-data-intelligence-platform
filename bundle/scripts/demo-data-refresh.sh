@@ -180,7 +180,7 @@ UNION ALL
 SELECT 'mart', 'GA Malaria RDT months (control)', count(*)::text, count(DISTINCT month_id)::text, min(month_id), max(month_id), round(sum(soh_eom_avg)::numeric)::text
   FROM bi_supply.mart_supply_region_stock WHERE region_id = 'GA' AND commodity_name = 'Malaria RDT pf/pv'
 UNION ALL
-SELECT 'landing', 'BG MAL-RDT months', count(*)::text, count(DISTINCT period)::text, min(period), max(period), round(sum(value::numeric))::text
+SELECT 'landing', 'BG MAL-RDT values', count(*)::text, count(DISTINCT period)::text, min(period), max(period), round(sum(value::numeric))::text
   FROM dv WHERE code = 'MAL-RDT'
 UNION ALL
 SELECT 'mart', 'BG MAL-RDT months', count(*)::text, count(DISTINCT month_id)::text, min(month_id), max(month_id), round(sum(total_value)::numeric)::text
