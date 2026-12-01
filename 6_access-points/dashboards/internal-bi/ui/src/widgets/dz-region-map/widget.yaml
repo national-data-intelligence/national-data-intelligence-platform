@@ -1,5 +1,5 @@
 id: dz-region-map
-title: Incidence and response stock by region
+title: Reported incidence in covered woredas, by region
 kind: map
 requires:
   subject: PRG
