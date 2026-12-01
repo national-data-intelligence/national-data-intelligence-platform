@@ -1,12 +1,15 @@
 /**
- * Maternal and newborn service coverage, DHIS2 (Service §2).
+ * Maternal services as % of ANC1 visits, DHIS2 (Service §2).
  * DHIS2 monthly counts for ANC1, ANC4, skilled birth and PNC1, summed over the period window
- * and shown as % of ANC1. Separate counts, not a followed cohort of the same women.
+ * and shown as % of ANC1. Separate counts, not a followed cohort of the same women, and not
+ * population coverage: one line under the chart says so (it prevents the misreading); the
+ * facility-type reason sits behind the details control.
  * DATA CONTRACT: stage · visits:int · pct_of_anc1:num. reactsTo: geography · period.
  */
 import * as echarts from 'echarts';
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { fmtCount, numOrNull } from '../_shared/format';
+import { detailsHtml, bindDetails } from '../_shared/details';
 
 const def: WidgetDef = {
   id: 'sv-continuity-mnch',
@@ -16,8 +19,11 @@ const def: WidgetDef = {
     if (!rows || !rows.length) { ctx.empty('No maternal service data for the selected filters.'); return; }
     const t = ctx.theme;
     const data = rows.map(r => ({ stage: String(r.stage ?? '-'), pct: numOrNull(r.pct_of_anc1), visits: r.visits }));
+    ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
-      <div class="sv-cont-mount" style="height:100%;min-height:280px"></div>`;
+      <div class="sv-cont-mount" style="flex:1;min-height:260px"></div>
+      <div style="font-size:.72rem;color:${t.ink[3]};margin-top:.2rem">Ratios of separate monthly visit counts, not the same women followed and not population coverage.</div>
+      ${detailsHtml({ label: 'Why later services read lower', html: '<p>ANC1 is reported by every facility type including health posts; ANC4 from primary health care units up; skilled birth and PNC1 from health centres up. Part of the drop is the narrower set of facilities offering the later service.</p>' })}`;
     const chart = echarts.init(ctx.el.querySelector('.sv-cont-mount') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
@@ -38,7 +44,8 @@ const def: WidgetDef = {
     // bindResize in _shared/charts.ts.
     let ro: ResizeObserver | undefined;
     try { ro = new ResizeObserver(() => chart.resize()); ro.observe(chart.getDom()); } catch { /* window resize covers it */ }
-    return () => { window.removeEventListener('resize', onResize); ro?.disconnect(); chart.dispose(); };
+    const unbind = bindDetails(ctx.el);
+    return () => { unbind(); window.removeEventListener('resize', onResize); ro?.disconnect(); chart.dispose(); };
   },
 };
 export default def;

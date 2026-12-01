@@ -21,7 +21,8 @@
  *      same width-growth factor so map-like widgets grow proportionally (chart
  *      instances follow through their own ResizeObservers);
  *   4. shows a muted "N widgets hidden at this scope" note in the section
- *      header while anything is hidden.
+ *      header while anything is hidden and, when every widget of the section
+ *      is hidden, a line naming what the section covers.
  *
  * Each widget is mounted by looking its id up in the build-time registry and
  * calling its render(ctx). Data is REAL-or-EMPTY (dataHook) — never synthetic.
@@ -267,6 +268,12 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
   // the cell cleanly; row height is set by the tallest card in the row.
   grid.style.alignItems = 'stretch';
   band.appendChild(grid);
+  // When EVERY widget of the section is hidden at the current scope, the band
+  // says what it covers instead of standing empty (filled in applyLayout).
+  const coverEl = document.createElement('p');
+  coverEl.className = 'ps-cover-note';
+  coverEl.style.cssText = 'display:none;font-size:0.8rem;color:var(--ink-3);margin:0.2rem 0 0;padding-left:1.95rem';
+  band.appendChild(coverEl);
 
   // ── Cards + managed mounts ────────────────────────────────────────────────
   // The DECLARED span is the catalog contract; the EFFECTIVE span comes from
@@ -403,6 +410,12 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
     const n = hidden.filter(Boolean).length;
     noteEl.style.display = n ? '' : 'none';
     noteEl.textContent = n ? `${n} widget${n === 1 ? '' : 's'} hidden at this scope` : '';
+    const allHidden = n > 0 && n === widgets.length;
+    coverEl.style.display = allHidden ? '' : 'none';
+    coverEl.textContent = allHidden
+      ? `Not shown at the current filters. This section covers: ${widgets.map(w => String(w.title || w.id)
+        .replace(/^[A-Za-z][A-Za-z ]*?\s*·\s*/, '').trim()).join('; ')}.`
+      : '';
   };
 
   mount.appendChild(band);            // in the document BEFORE measuring

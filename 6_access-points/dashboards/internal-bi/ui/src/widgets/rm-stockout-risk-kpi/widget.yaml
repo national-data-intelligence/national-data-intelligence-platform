@@ -2,9 +2,8 @@ id: rm-stockout-risk-kpi
 title: Commodities projected out within 30 days
 kind: kpi
 # Hub projections come from the gateway fetcher (bi_supply forecast mart,
-# PRD/DC.STK). The national model cell reads the stockout_forecast batch
-# predictions through the gateway ML route (GET /api/ml/stockout_forecast/
-# predictions), which enforces PRG/DC.PRO itself.
+# PRD/DC.STK). The national model's count moved to the model detail of
+# rm-forecast.
 requires:
   subject: PRD
   verb: read

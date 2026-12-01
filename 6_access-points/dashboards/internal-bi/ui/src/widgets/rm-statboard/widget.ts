@@ -1,25 +1,23 @@
 /**
- * Commodity status cards + Facility Integrity (Resource §1).
- * answers.md Q3-rm-statboard. Four supply-readiness stat cards (Drugs & Supplies, Availability,
- * Stockout Rate, Inventory Value at Risk) plus a Facility Integrity strip (mapping coverage,
- * unmapped, active-but-silent) — the integrity strip promotes rm-facilities' latent value
- * (insight-notes TRANSFORM) and replaces the source-less workforce/equipment vanity cards.
- * Guardrail: silent ≠ closed; unmapped ≠ nonexistent (labelled).
- * Source: bi_supply.mart_resource_allocation + MFR/DQ (integrity).
+ * Commodity status cards (Resource, Current stock position), for the scope of
+ * the region filter (national with none), latest stock month. One line above
+ * the cards names the scope and month; a card carries a note only where its
+ * rule or its limit would otherwise be misread (gateway rm-statboard).
  *
- * DATA CONTRACT (mock: rm-statboard.json) — rows keyed by `kind`:
- *   kind='stat': label · value:num · unit:'percent'|'etb-m' · target:str · delta_text:str ·
- *                delta_good:bool · spark:int[]
- *   kind='integrity': label · value:num · unit:'percent'|'count'
- * reactsTo: geography · period · commodity.
+ * DATA CONTRACT, one row per card: kind ('adequacy'|'mos'|'stockout'|'wastage') ·
+ *   label · value (text: 'n / m' for unit 'ratio') · unit ('ratio'|'months'|'count') ·
+ *   note · data_month ('YYYY-MM').
+ * reactsTo: geography · programme · commodity.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { iconCard } from '../_shared/charts';
 import { moneyM } from '../_shared/reference';
-import { naHtml, numOrNull } from '../_shared/format';
+import { naHtml, numOrNull, fmtMonth } from '../_shared/format';
+import { regionName } from '../_shared/reference';
 
-// A NULL value renders as NA, never as 0.
+// A NULL value renders as NA, never as 0; a ratio ('26 / 34') stays text.
 const fmt = (raw: unknown, unit: string) => {
+  if (unit === 'ratio') return raw == null || raw === '' ? naHtml() : String(raw);
   const v = numOrNull(raw);
   if (v == null) return naHtml();
   return unit === 'percent' ? `${v}%` : unit === 'etb-m' ? moneyM(v)
@@ -28,7 +26,7 @@ const fmt = (raw: unknown, unit: string) => {
 
 const def: WidgetDef = {
   id: 'rm-statboard',
-  reactsTo: ['geography', 'period', 'commodity'],
+  reactsTo: ['geography', 'programme', 'commodity'],
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No resource statboard data for the selected filters.'); return; }
@@ -41,13 +39,19 @@ const def: WidgetDef = {
 
     // Icons keyed by the fetcher's kind, so a label rename keeps its icon.
     const ICON: Record<string, string> = {
-      availability: 'i-check-circle', mos: 'i-calendar', stockout: 'i-x-circle', wastage: 'i-pill',
+      adequacy: 'i-check-circle', availability: 'i-check-circle', mos: 'i-calendar', stockout: 'i-x-circle', wastage: 'i-pill',
     };
+    const note = (r: any) => r.note
+      ? `<div style="font-size:.7rem;line-height:1.3;color:${t.ink[3]}">${String(r.note)}</div>` : '';
     const card = (r: any) =>
-      iconCard(t, { label: String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] });
+      iconCard(t, { label: String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'], extra: note(r) });
+    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(String(ctx.filters.geography)) : '';
+    const month = rows[0]?.data_month ? fmtMonth(rows[0].data_month) : '';
+    const scopeLine = `${geo ? `${geo} hubs` : 'National'}${month ? `, ${month}` : ''}`;
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
+      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.5rem">${scopeLine}</div>
       <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:.8rem">${stats.map(card).join('')}</div>
       ${integ.length ? `<div style="margin-top:.8rem;padding-top:.7rem;border-top:1px solid ${t.line}">
         <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[3]};margin-bottom:.5rem">Facility Integrity</div>

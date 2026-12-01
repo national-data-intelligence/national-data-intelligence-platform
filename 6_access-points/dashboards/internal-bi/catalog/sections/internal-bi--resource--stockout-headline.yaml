@@ -13,7 +13,13 @@ widgets:
   col_span: 7
   row_span: 3
   ordering: 1
-- id: rm-stock-heatmap
+# The stockout episodes sit directly under the headline: its out-of-stock pill
+# opens the active episode row here.
+- id: rm-events
   col_span: 12
   row_span: 3
   ordering: 2
+- id: rm-stock-heatmap
+  col_span: 12
+  row_span: 3
+  ordering: 3

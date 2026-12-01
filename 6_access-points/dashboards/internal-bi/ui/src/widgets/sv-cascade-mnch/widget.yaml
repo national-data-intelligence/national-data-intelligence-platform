@@ -1,5 +1,5 @@
 id: sv-cascade-mnch
-title: MNCH, % of ANC1
+title: "MNCH visits as % of ANC1, not a cohort"
 kind: funnel
 requires:
   subject: PRG
