@@ -226,6 +226,20 @@
   default_sensitivity: default
   description: "A region's days without supply per commodity x month (hub days weighted by the hub's share)."
 - schema_name: bi_supply
+  table_name: mart_supply_outbreak_response
+  subject: PRD
+  data_class: DC.STK
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row per region, disease and response commodity: cases in the 4 weeks to the last complete week against the 4 weeks before, and the commodity's months of stock."
+- schema_name: bi_supply
+  table_name: mart_stockout_service_impact
+  subject: PRD
+  data_class: DC.STK
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row per region and stocked-out commodity over 12 months: days without stock and the estimated services missed (an estimate, from mart_service_demand_estimate)."
+- schema_name: bi_supply
   table_name: mart_supply_stockout_forecast
   subject: PRD
   data_class: DC.STK
