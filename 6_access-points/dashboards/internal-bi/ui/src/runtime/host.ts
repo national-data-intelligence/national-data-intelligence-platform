@@ -55,6 +55,8 @@ export const host: HostAPI = {
     const short = shortPageId(pageId);
     if (app && filters) {
       const slice = app._filtersByPage[short] || (app._filtersByPage[short] = { geography: 'all', period: 'all', programme: 'all' });
+      // A period set without a named month drops any month name left by an earlier link.
+      if ('period' in filters && !('period_month' in filters)) delete slice.period_month;
       Object.assign(slice, filters);
     }
     this.navigateToPage(pageId);

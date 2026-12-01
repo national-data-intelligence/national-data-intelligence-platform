@@ -94,7 +94,11 @@ const def: WidgetDef = {
       if (!a) return;
       e.preventDefault();
       const r = rows[Number(a.dataset.i)];
-      ctx.host.openPage('service', { geography: String(r.region_id), programme: String(r.programme_id), period: 'last_4wk' });
+      // period_month names the month on the Service period chip (an active episode runs in the latest month).
+      ctx.host.openPage('service', {
+        geography: String(r.region_id), programme: String(r.programme_id), period: 'last_4wk',
+        ...(r.episode_end_month ? { period_month: String(r.episode_end_month).slice(0, 7) } : {}),
+      });
     });
     ctx.el.querySelectorAll<HTMLElement>('[data-status]').forEach(b => {
       b.onclick = () => {

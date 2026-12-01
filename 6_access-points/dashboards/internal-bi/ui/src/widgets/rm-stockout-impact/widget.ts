@@ -77,8 +77,11 @@ const def: WidgetDef = {
       e.preventDefault();
       const r = rows[Number(a.dataset.i)];
       // The stockout month when it is the latest month; else the 12-month window.
-      const period = r.estimate_month && r.estimate_month === r.window_end ? 'last_4wk' : 'last_12mo';
-      ctx.host.openPage('service', { geography: String(r.region), programme: String(r.programme), period });
+      const latest = !!r.estimate_month && r.estimate_month === r.window_end;
+      ctx.host.openPage('service', {
+        geography: String(r.region), programme: String(r.programme), period: latest ? 'last_4wk' : 'last_12mo',
+        ...(latest ? { period_month: String(r.estimate_month).slice(0, 7) } : {}),
+      });
     });
     return bindDetails(ctx.el);
   },
