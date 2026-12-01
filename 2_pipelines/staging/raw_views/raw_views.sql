@@ -39,6 +39,15 @@ CREATE OR REPLACE VIEW raw_dhis2__data_elements AS
 CREATE OR REPLACE VIEW raw_dhis2__data_sets AS
     SELECT * FROM s3(nhdw_minio, url = 'http://seaweedfs-s3.nhdw.svc.cluster.local:8333/nhdw-raw/dhis2/data_sets/**/*.parquet', format = 'Parquet');
 
+-- dataSet org-unit assignment: dlt's child table of data_sets (joined to its
+-- parent row on _dlt_parent_id = _dlt_id in the staging model).
+CREATE OR REPLACE VIEW raw_dhis2__data_sets__organisation_units AS
+    SELECT * FROM s3(nhdw_minio, url = 'http://seaweedfs-s3.nhdw.svc.cluster.local:8333/nhdw-raw/dhis2/data_sets__organisation_units/**/*.parquet', format = 'Parquet');
+
+-- Received reports: full snapshot written by the data-value-sets ingest job.
+CREATE OR REPLACE VIEW raw_dhis2__complete_data_set_registrations AS
+    SELECT * FROM s3(nhdw_minio, url = 'http://seaweedfs-s3.nhdw.svc.cluster.local:8333/nhdw-raw/dhis2/complete_data_set_registrations/**/*.parquet', format = 'Parquet');
+
 CREATE OR REPLACE VIEW raw_dhis2__category_combos AS
     SELECT * FROM s3(nhdw_minio, url = 'http://seaweedfs-s3.nhdw.svc.cluster.local:8333/nhdw-raw/dhis2/category_combos/**/*.parquet', format = 'Parquet');
 

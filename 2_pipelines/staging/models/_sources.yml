@@ -26,6 +26,12 @@ sources:
         identifier: raw_dhis2__data_elements
       - name: dhis2__data_sets
         identifier: raw_dhis2__data_sets
+      - name: dhis2__data_sets__organisation_units
+        identifier: raw_dhis2__data_sets__organisation_units
+        description: "dataSet org-unit assignment (dlt child table of data_sets): the org units each dataSet expects a report from."
+      - name: dhis2__complete_data_set_registrations
+        identifier: raw_dhis2__complete_data_set_registrations
+        description: "DHIS2 completeDataSetRegistrations: one row per received report (full snapshot per ingest run)."
       - name: dhis2__category_combos
         identifier: raw_dhis2__category_combos
       - name: dhis2__category_option_combos
