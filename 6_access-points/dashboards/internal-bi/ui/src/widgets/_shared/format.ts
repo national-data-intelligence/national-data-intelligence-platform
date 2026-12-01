@@ -37,11 +37,15 @@ export const fmtPct = (v: unknown, digits = 1): string => {
   return n === null ? NA : `${n.toFixed(digits)}%`;
 };
 
+/** Fixed three-letter month names: the browser's en-GB short month gives
+ *  "Sept" beside "Jun" and "Dec", so the names are spelled out here. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 /** '2026-06-29' -> '29 Jun 2026' (UTC, so the day never shifts), or NA. */
 export const fmtDate = (v: unknown): string => {
   const d = isMissing(v) ? null : new Date(String(v));
   return d && !isNaN(d.getTime())
-    ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
     : NA;
 };
 
@@ -49,8 +53,7 @@ export const fmtDate = (v: unknown): string => {
 export const fmtMonth = (v: unknown): string => {
   const m = /^(\d{4})-(\d{2})/.exec(String(v ?? ''));
   if (!m) return NA;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
-    .toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return `${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
 };
 
 /** ISO week label that keeps the year: '2025-W28', '2025W28' or '2025-W8'

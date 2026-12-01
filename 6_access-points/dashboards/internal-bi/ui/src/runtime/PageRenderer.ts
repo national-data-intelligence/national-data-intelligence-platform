@@ -50,6 +50,11 @@ const SECTION_ICON: Record<string, string> = {
   'reported-vs-recorded': 'i-compare', 'operational-quality': 'i-check-circle',
 };
 
+/** Scope visibility with the per-widget fallback: a widget that declares
+ *  unsupportedFilters 'note' stays on the page and states its own scope. */
+const hiddenAtScope = (w: ResolvedWidget, state: ReturnType<typeof filterBus.get>): boolean =>
+  getWidgetDef(w.id)?.unsupportedFilters !== 'note' && isWidgetHiddenAtScope(w, state);
+
 /** Standard empty state — one visual language for "no real data" everywhere.
  *  Exported so the app-shell (detail views / modals) shows the same empty. */
 export function emptyState(el: HTMLElement, message?: string): void {
@@ -338,7 +343,7 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
     // The gate computes from the live bus (never cached section state), so the
     // widget's own reactsTo listener and the section's layout listener can run
     // in any order without racing.
-    const m = mountWidgetManaged(w, section, page, bodyEl, () => isWidgetHiddenAtScope(w, filterBus.get()));
+    const m = mountWidgetManaged(w, section, page, bodyEl, () => hiddenAtScope(w, filterBus.get()));
     mounted.push(m);
     teardowns.push(() => m.dispose());
   });
@@ -346,7 +351,7 @@ function renderSection(section: ResolvedSection, page: ResolvedPage, mount: HTML
   // ── Scope layout — visibility + reflow, applied without re-mounting ──────
   const applyLayout = () => {
     const state = filterBus.get();
-    const hidden = widgets.map(w => isWidgetHiddenAtScope(w, state));
+    const hidden = widgets.map(w => hiddenAtScope(w, state));
 
     // 1 · refresh 'ratio' baselines BEFORE any size change: a visible ratio
     //     card sitting at its declared span is at its natural size.
