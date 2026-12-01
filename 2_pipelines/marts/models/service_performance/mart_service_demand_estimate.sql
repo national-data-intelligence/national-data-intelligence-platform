@@ -47,6 +47,13 @@
     When two commodities enable one indicator (amlodipine and losartan for
     HTN-TX) the one with the most days out that month is applied
     (stockout_commodity), a conservative choice.
+
+    Types. Every numeric output has a fixed precision: delivered,
+    estimated_demand and est_missed_services numeric(14,1), days_out and
+    days_with_stock numeric(6,1). The Postgres connector of Trino skips an
+    unbounded numeric unless the session sets a decimal mapping, which only
+    the gateway does; fixed precision keeps the columns visible to every
+    client (SQL editor, exports).
 */
 WITH enabled AS (
     SELECT DISTINCT enables_indicator AS indicator_id
@@ -129,25 +136,25 @@ SELECT
     s.month_id,
     s.month_start,
     s.days_in_month,
-    s.delivered,
+    s.delivered::numeric(14,1)       AS delivered,
     s.facilities_reporting,
     s.stockout_applies,
     s.stockout_commodity,
     s.stockout_commodity_id,
     s.hubs_out,
-    s.days_out,
-    s.days_with_stock,
+    s.days_out::numeric(6,1)         AS days_out,
+    s.days_with_stock::numeric(6,1)  AS days_with_stock,
     s.duration_basis,
     s.estimate_status,
     (s.estimate_status = 'estimated') AS is_estimate,
-    CASE s.estimate_status
+    (CASE s.estimate_status
         WHEN 'no_stockout' THEN s.delivered
         WHEN 'estimated'   THEN ROUND(s.delivered * s.days_in_month / s.days_with_stock)
-    END AS estimated_demand,
-    CASE s.estimate_status
+    END)::numeric(14,1) AS estimated_demand,
+    (CASE s.estimate_status
         WHEN 'no_stockout' THEN 0
         WHEN 'estimated'   THEN ROUND(s.delivered * s.days_in_month / s.days_with_stock - s.delivered)
-    END AS est_missed_services,
+    END)::numeric(14,1) AS est_missed_services,
     CASE s.estimate_status
         WHEN 'no_stockout'
             THEN 'No hub stockout in the month: demand taken as the volume delivered.'

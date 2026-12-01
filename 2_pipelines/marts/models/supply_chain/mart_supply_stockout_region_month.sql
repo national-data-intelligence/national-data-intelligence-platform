@@ -75,9 +75,9 @@ SELECT
     MIN(o.days_in_month)  AS days_in_month,
     COUNT(*)              AS hubs_out_n,
     STRING_AGG(o.hub_name, ', ' ORDER BY o.hub_name) AS hubs_out,
-    SUM(o.days_out)       AS hub_days_out,
-    CASE WHEN COUNT(o.share) = COUNT(*)
-         THEN ROUND(SUM(o.days_out * o.share), 1) END AS weighted_days_out,
+    SUM(o.days_out)::numeric(6,1) AS hub_days_out,
+    (CASE WHEN COUNT(o.share) = COUNT(*)
+          THEN ROUND(SUM(o.days_out * o.share), 1) END)::numeric(6,1) AS weighted_days_out,
     CASE WHEN BOOL_AND(o.duration_basis = 'derived_from_demand')
          THEN 'derived_from_demand' ELSE 'inferred_month' END AS duration_basis,
     MAX(o.as_of_date)     AS as_of_date

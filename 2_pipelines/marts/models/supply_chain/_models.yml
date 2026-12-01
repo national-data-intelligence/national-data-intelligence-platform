@@ -131,7 +131,9 @@ models:
       requested, rounded to 0.1 (duration_basis derived_from_demand); when it
       closes at zero otherwise, the whole month (duration_basis
       inferred_month, an upper bound: the days were not measured); else 0.
-      days_in_month is the calendar month's length.
+      days_in_month is the calendar month's length. Numeric columns have a
+      fixed precision so every Trino client reads them: quantities
+      numeric(18,4), days numeric(6,1).
     columns:
       - name: hub_id
         tests: [not_null]
@@ -148,23 +150,27 @@ models:
       - name: is_out
         description: "Closing stock (soh summed over supply modes) <= 0 at the month end."
         tests: [not_null]
+      - name: soh
+        description: "Closing stock summed over supply modes, numeric(18,4)."
+      - name: amc
+        description: "12-month average consumption summed over supply modes, numeric(18,4)."
       - name: requested
-        description: "standard_quantity_requested summed over supply modes (the demand the hub was asked to serve)."
+        description: "standard_quantity_requested summed over supply modes (the demand the hub was asked to serve), numeric(18,4)."
       - name: issued
-        description: "standard_issued summed over supply modes."
+        description: "standard_issued summed over supply modes, numeric(18,4)."
       - name: duration_basis
         description: "derived_from_demand (days from requested and issued), inferred_month (month-end stock only, whole month counted), NULL when not out."
         tests:
           - accepted_values:
               values: [derived_from_demand, inferred_month]
       - name: days_out
-        description: "Days of the month without stock (0.1 day). Derived months: days_in_month x (requested - issued) / requested. Inferred months: days_in_month (upper bound)."
+        description: "Days of the month without stock (0.1 day), numeric(6,1). Derived months: days_in_month x (requested - issued) / requested. Inferred months: days_in_month (upper bound)."
         tests:
           - not_null
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND days_out <= days_in_month"
       - name: days_with_stock
-        description: "days_in_month - days_out."
+        description: "days_in_month - days_out, numeric(6,1)."
       - name: as_of_date
         description: "Latest HCMIS stock date in the warehouse."
     tests:
@@ -189,10 +195,10 @@ models:
       - name: month_id
         tests: [not_null]
       - name: hub_days_out
-        description: "Sum of the stocked-out hubs' own days without stock (unweighted)."
+        description: "Sum of the stocked-out hubs' own days without stock (unweighted), numeric(6,1)."
         tests: [not_null]
       - name: weighted_days_out
-        description: "The region's days without supply: hub days x hub share. NULL when a stocked-out hub had no consumption (share unknown)."
+        description: "The region's days without supply: hub days x hub share, numeric(6,1). NULL when a stocked-out hub had no consumption (share unknown)."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND weighted_days_out <= days_in_month OR weighted_days_out IS NULL"
