@@ -15,7 +15,7 @@ stands in for the DHIS2 REST client and records every request.
      registration per received report, and two runs are identical.
   4. --correction-delta, live path, against the recorder: the exact requests
      and counts, in dependency order; refused when the DHIS2 marker holds a
-     different scenario.
+     different scenario; nothing pushed when the markers show it was applied.
   5. --scenario-delta refuses (before any write) on a DHIS2 whose markers show
      the corrections have not been pushed.
 
@@ -307,6 +307,17 @@ class GeneratorContracts(unittest.TestCase):
             Recorder.markers = {"hmis": {"scenario": "bg-malaria-2026"}, "idsr": {"scenario": "bg-malaria-2026"}}
             rc, _ = run_main(se, ["--correction-delta", "--base", "http://offline"])
         self.assertIn("set NHDW_SCENARIO to match", str(rc))
+        self.assertFalse([c for c in Recorder.calls if c[0] in ("POST", "PUT")])
+
+    def test_4c_correction_delta_skips_when_applied(self):
+        with env():
+            se = load(SEED, "seed_cd_skip")
+            with_recorder(se)
+            Recorder.markers = {"hmis": {"scenario": None, "synth_version": 3, "pct_model": "bounded"},
+                                "idsr": {"scenario": None, "synth_version": 3, "reporting": {}}}
+            rc, log = run_main(se, ["--correction-delta", "--base", "http://offline"])
+        self.assertEqual(rc, 0)
+        self.assertIn("already applied", log)
         self.assertFalse([c for c in Recorder.calls if c[0] in ("POST", "PUT")])
 
     def test_5_scenario_delta_refuses_before_corrections(self):

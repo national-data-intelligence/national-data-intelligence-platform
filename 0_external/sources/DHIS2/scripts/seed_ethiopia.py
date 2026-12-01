@@ -40,8 +40,11 @@ reporting completeness) and as this one writes it, both with NHDW_SCENARIO as
 set, and pushes only the difference: the changed percentage values, the IDSR
 metadata change (zeroIsSignificant on the IDSR case elements), the explicit
 IDSR zeros, the deletes for deliberately missing IDSR reports, the IDSR
-complete data set registrations and the two dataStore markers. With
---dry-run DIR it writes the lists to DIR instead and contacts nothing.
+complete data set registrations and the two dataStore markers. Before any
+write it reads the two markers: it refuses when they name another scenario
+and pushes nothing when they show the corrections already applied (--force
+pushes again). With --dry-run DIR it writes the lists to DIR instead and
+contacts nothing.
 """
 from __future__ import annotations
 
@@ -1044,11 +1047,19 @@ def correction_delta(args, seed, scenario, regions, zones, woredas, facilities,
     # Both runs carry NHDW_SCENARIO; it must be the scenario DHIS2 holds, or
     # an explicit zero could overwrite a scenario case count. Read-only.
     want = scenario["name"] if scenario else None
-    for k in ("hmis", "idsr"):
-        held = get_marker(api, k).get("scenario")
-        if held != want:
-            raise SystemExit(f"DHIS2 marker {MARKER_NAMESPACE}/{k} has scenario {held!r}, "
+    held = {k: get_marker(api, k) for k in ("hmis", "idsr")}
+    for k, m in held.items():
+        if m.get("scenario") != want:
+            raise SystemExit(f"DHIS2 marker {MARKER_NAMESPACE}/{k} has scenario {m.get('scenario')!r}, "
                              f"this run {want!r}: set NHDW_SCENARIO to match; nothing pushed")
+    # Already applied (both markers say so): nothing to push unless --force.
+    # A run that failed part-way writes no marker, so it is simply repeated.
+    hmis_done = PCT_MODEL == "legacy" or held["hmis"].get("pct_model") == PCT_MODEL
+    idsr_done = not completeness or "reporting" in held["idsr"]
+    if hmis_done and idsr_done and not args.force:
+        log("DHIS2 markers show these corrections are already applied; nothing pushed "
+            "(--force pushes them again)")
+        return 0
     BATCH = 5000
     hv = [v for v, _ in hmis_delta]
     for batch in chunks(hv, BATCH):
@@ -1092,6 +1103,8 @@ def main() -> int:
     ap.add_argument("--correction-delta", action="store_true",
                     help="push only what this generator changes against the earlier one "
                          "(percentages, IDSR zeros, missing reports, registrations), plus the markers")
+    ap.add_argument("--force", action="store_true",
+                    help="with --correction-delta: push even when the markers show it was applied")
     args = ap.parse_args()
     if args.scenario_delta and args.correction_delta:
         ap.error("--scenario-delta and --correction-delta are separate runs")
