@@ -383,10 +383,14 @@ def log(msg: str) -> None:
 
 def import_count(summary) -> dict:
     """The importCount of a dataValueSets or registrations ImportSummary (2.40
-    wraps it in a WebMessage `response`). Logged per batch, so a caller can
-    compare what DHIS2 accepted with what a dry run said would be sent."""
-    summary = summary or {}
-    return summary.get("response", summary).get("importCount", {})
+    wraps it in a WebMessage `response`), plus the number of conflicts. Logged
+    per batch, so a caller can compare what DHIS2 accepted with what a dry run
+    said would be sent. DHIS2 2.40 counts a value it already holds unchanged as
+    ignored with no conflict; a rejected value is ignored with a conflict."""
+    summary = (summary or {}).get("response", summary or {})
+    out = dict(summary.get("importCount", {}))
+    out["conflicts"] = len(summary.get("conflicts") or [])
+    return out
 
 
 def upsert(api: Dhis2, resource: str, uid: str, payload: dict) -> str:
@@ -949,8 +953,7 @@ def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
     iv = [v for v, _ in idsr_delta]
     for batch in chunks(iv, BATCH):
         summary = idsr_api.post_datavalues(batch)
-        ic = summary.get("response", summary).get("importCount", {})
-        log(f"pushed {len(batch)} IDSR dataValues: {ic}")
+        log(f"pushed {len(batch)} IDSR dataValues: {import_count(summary)}")
     put_marker(api, "hmis", hmis_mark)
     idsr_on_mod.put_marker(idsr_api, "idsr", idsr_mark)
     log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
@@ -1097,11 +1100,10 @@ def correction_delta(args, seed, scenario, regions, zones, woredas, facilities,
                                   ("IDSR deletes", idsr_deletes, "DELETE")):
         for batch in chunks(vals, BATCH):
             summary = idsr_api.post_datavalues(batch, strategy)
-            log(f"pushed {len(batch)} {label}: {summary.get('response', summary).get('importCount', {})}")
+            log(f"pushed {len(batch)} {label}: {import_count(summary)}")
     for batch in chunks(regs, BATCH):
         summary = idsr_api.post_registrations(batch)
-        log(f"pushed {len(batch)} IDSR registrations: "
-            f"{summary.get('response', summary).get('importCount', {})}")
+        log(f"pushed {len(batch)} IDSR registrations: {import_count(summary)}")
     put_marker(api, "hmis", hmis_mark)
     idsr_new_mod.put_marker(idsr_api, "idsr", idsr_mark)
     log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
