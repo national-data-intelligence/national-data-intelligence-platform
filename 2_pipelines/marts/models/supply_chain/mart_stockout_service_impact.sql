@@ -37,6 +37,21 @@
     est_missed_services NULL: the estimate is derived or absent, never
     guessed. Clearly an ESTIMATE; consumers must label it so.
     facilities_affected stays out entirely (supply has no facility grain).
+
+    service_link_status says why an estimate is present or absent, so a NULL
+    is never shown without its reason:
+      mapped                the commodity enables a service indicator and the
+                            region reported that indicator in the window
+      no_service_indicator  the commodity has no service indicator in the
+                            commodity_reference seed (no DHIS2 indicator
+                            counts the service it enables)
+      no_service_volume     the commodity is mapped to an indicator, but the
+                            region reported no volume for it in the window
+      no_hub_share          mapped with volume, but a stocked-out hub had no
+                            consumption in the window, so its share of the
+                            region's supply is unknown
+      no_reference          the commodity is not in the commodity_reference seed
+    service_link_note is the same reason in words, for display.
 */
 WITH item AS (
     SELECT h.hk_hcmis_item, sat.full_item_name AS commodity_name
@@ -160,7 +175,25 @@ SELECT
     CASE WHEN v.monthly_volume IS NOT NULL AND v.monthly_volume > 0
          THEN ROUND(100.0 * (v.monthly_volume / 30.0 * e.weighted_days_out_12m)
                     / (v.monthly_volume * 12), 1)
-         ELSE NULL END AS service_disruption_pct
+         ELSE NULL END AS service_disruption_pct,
+    CASE
+        WHEN cr.commodity_id IS NULL                  THEN 'no_reference'
+        WHEN COALESCE(cr.enables_indicator, '') = ''  THEN 'no_service_indicator'
+        WHEN v.monthly_volume IS NULL                 THEN 'no_service_volume'
+        WHEN e.weighted_days_out_12m IS NULL          THEN 'no_hub_share'
+        ELSE 'mapped'
+    END AS service_link_status,
+    CASE
+        WHEN cr.commodity_id IS NULL
+            THEN 'Commodity not in the commodity reference'
+        WHEN COALESCE(cr.enables_indicator, '') = ''
+            THEN 'No service indicator in DHIS2 for this commodity'
+        WHEN v.monthly_volume IS NULL
+            THEN 'No ' || cr.enables_indicator || ' volume reported in the region in the window'
+        WHEN e.weighted_days_out_12m IS NULL
+            THEN 'Stocked-out hub had no consumption in the window; its share of the region is unknown'
+        ELSE 'Estimated from ' || cr.enables_indicator || ' volume'
+    END AS service_link_note
 FROM events e
 CROSS JOIN bounds b
 LEFT JOIN {{ ref('commodity_reference') }} cr

@@ -27,6 +27,10 @@
     sat_dhis2_period_resolved. The BV spine does not apply (facility ×
     indicator × monthly vs this mart's woreda × disease × weekly grain).
 
+    programme_id: the IDSR response-domain programme of the disease, the same
+    disease to programme map as mart_idsr_disease_weekly (tested equal), so the
+    dz-signal-chart widget can follow the Programme filter.
+
     Grain: (woreda_uid, disease_code, year, week) — unique, tested.
     Consumed by: ml-runner feature_spec queries (the bundle/seed-pack/app/ml packages).
     (NB: no slash-star sequences in this header — Postgres block comments nest.)
@@ -172,7 +176,18 @@ SELECT
     c.rainfall_mm,
     c.temp_celsius,
     c.humidity_pct,
-    p.population
+    p.population,
+    -- Same disease to programme map as mart_idsr_disease_weekly; keep the two
+    -- in sync (tests/idsr_programme_map_consistent.sql).
+    CASE g.disease_code
+        WHEN 'MAL'  THEN 'MALARIA'
+        WHEN 'TB'   THEN 'TB'
+        WHEN 'MEN'  THEN 'EPI'  WHEN 'MEA' THEN 'EPI'
+        WHEN 'YF'   THEN 'EPI'  WHEN 'NNT' THEN 'EPI'
+        WHEN 'CHOL' THEN 'WASH' WHEN 'TYPH' THEN 'WASH'
+        WHEN 'DENG' THEN 'VBD'  WHEN 'RELF' THEN 'VBD'
+        ELSE 'OTHER'
+    END AS programme_id
 FROM grid g
 LEFT JOIN weekly_facts f
        ON  f.hk_dhis2_org_unit = g.hk_dhis2_org_unit

@@ -98,7 +98,10 @@ models:
       soh/amc), from HCMIS hub stock events allocated through the
       epss_hub_catchment seed (hubs serve multi-region catchments — CE/SW
       have no hub of their own). Backs rm-stock-heatmap and the readiness
-      leg of dz-region-map. Covers all 14 regions.
+      leg of dz-region-map. Covers all 14 regions. A hub's stock and
+      consumption are the SUM over its supply modes at the month's latest
+      stock date (each mode row is its own stock account), as in the events
+      and forecast marts; then the catchment weights apply.
     columns:
       - name: month_id
         tests: [not_null]
@@ -106,6 +109,15 @@ models:
         tests: [not_null]
       - name: region_id
         tests: [not_null]
+      - name: soh_eom_avg
+        description: "Region's catchment-weighted end-of-month stock on hand: sum over hubs of weight x (sum over supply modes)."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 OR soh_eom_avg IS NULL"
+      - name: amc
+        description: "Region's catchment-weighted average monthly consumption, summed over supply modes like soh_eom_avg."
+      - name: mos
+        description: "Months of stock = soh_eom_avg / amc."
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [month_id, commodity_name, region_id]
@@ -138,7 +150,9 @@ models:
       response-commodity stock (catchment-blended latest-month mos), joined
       through disease_response_map. commodity NULL = no tracked
       countermeasure (honest absence). act_score ranks by cases × supply
-      severity. Backs rm-act-week.
+      severity. Backs rm-act-week. The 4-week windows end at the anchor
+      week of mart_idsr_reference_week (last complete week of the reference
+      period); the partial week after it is in neither window.
     columns:
       - name: region_id
         tests: [not_null]
@@ -156,6 +170,9 @@ models:
               values: [stockout, critical, tight, ok, no_countermeasure, no_stock_data]
       - name: act_score
         tests: [not_null]
+      - name: anchor_week_start
+        description: "Last week of the current 4-week window (the anchor week)."
+        tests: [not_null]
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [region_id, disease_code, commodity_id]
@@ -167,14 +184,45 @@ models:
       the woreda with the most recent cases, and a priority band from the
       rules written in the model header (Immediate, This week, Monitor) with a
       generated reason. Backs the Overview's Priority concerns and the
-      priority reason on rm-act-week.
+      priority reason on rm-act-week. Case counts are anchored on the last
+      complete week of the reference period (mart_idsr_reference_week); the
+      partial week after it is carried apart (cases_partial_week) and never
+      enters the rule. Stock is a monthly observation (stock_month).
     columns:
       - name: region_id
         tests: [not_null]
       - name: disease_code
         tests: [not_null]
       - name: cases_4w
+        description: "Region x disease cases in the anchor week and the 3 weeks before it."
         tests: [not_null]
+      - name: cases_prior_4w
+        description: "Region x disease cases in the 4 weeks before the current window."
+      - name: as_of_week
+        description: "The anchor week (same as anchor_week_start); kept for existing readers."
+        tests: [not_null]
+      - name: reference_period_end
+        description: "Last day of the reference period."
+        tests: [not_null]
+      - name: anchor_week_start
+        description: "Monday of the last complete week of the reference period."
+        tests: [not_null]
+      - name: anchor_week_end
+        description: "Sunday of the anchor week."
+        tests: [not_null]
+      - name: cases_anchor_week
+        description: "Region x disease cases in the anchor week."
+        tests: [not_null]
+      - name: partial_week_start
+        description: "Monday of the partial week after the anchor (ends after the reference period end); NULL when there is none."
+      - name: partial_week_days_in_period
+        description: "Days of the partial week inside the reference period."
+      - name: cases_partial_week
+        description: "Region x disease cases in the partial week; display only, never in a comparison. NULL when there is no partial week."
+      - name: stock_month
+        description: "Month of the stock observation (monthly)."
+      - name: hotspot_woreda_name
+        description: "Woreda with the most cases in the current 4-week window (display name from the DHIS2 org unit)."
       - name: priority_band
         tests:
           - not_null
@@ -220,7 +268,19 @@ models:
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR est_missed_services IS NULL"
+      - name: service_link_status
+        description: "Why an estimate is present or absent: mapped, no_service_indicator (no DHIS2 indicator for the commodity's service), no_service_volume, no_hub_share, no_reference."
+        tests:
+          - not_null
+          - accepted_values:
+              values: [mapped, no_service_indicator, no_service_volume, no_hub_share, no_reference]
+      - name: service_link_note
+        description: "service_link_status in words, for display."
+        tests: [not_null]
     tests:
+      # an estimate exists exactly when the commodity is mapped
+      - dbt_utils.expression_is_true:
+          expression: "(est_missed_services IS NOT NULL) = (service_link_status = 'mapped')"
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [region_id, commodity_name]
 
@@ -238,22 +298,33 @@ models:
       - name: commodity_name
         tests: [not_null]
       - name: amc
-        description: "12-month moving average consumption."
+        description: "National 12-month moving average consumption: sum of amc12 over every hub and supply mode at the month's latest stock date."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR amc IS NULL"
       - name: soh_eom_avg
-        description: "Stock on hand, averaged across env/mode/day rows in the month."
+        description: "National end-of-month stock on hand: sum over every hub and supply mode at the month's latest stock date (the name is kept for existing readers)."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR soh_eom_avg IS NULL"
       - name: stockout_days
-        description: "Days in the month with at least one zero-SOH stock event nationwide."
+        description: "Days in the month with at least one zero-SOH stock event nationwide. At the monthly grain of the feed this is 0 or 1; not a duration."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND stockout_days <= 31"
       - name: mos
         description: "Months of supply at month end. NULL when amc is 0/NULL."
+      - name: received
+        description: "Units received in the month (HCMIS quantity column)."
+      - name: wastage_units
+        description: "Units expired plus damaged in the month (HCMIS quantity columns)."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 OR wastage_units IS NULL"
+      - name: received_amount
+        description: "Received in the HCMIS Amount column (value, not units)."
+      - name: wastage_amount
+        description: "Expired plus damaged in the HCMIS Amount columns (value, not units)."
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [month_id, commodity_name]

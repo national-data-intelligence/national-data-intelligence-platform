@@ -53,3 +53,28 @@ models:
       # A step counted in people on treatment is never compared with step 1.
       - dbt_utils.expression_is_true:
           expression: "retention_pct_vs_entry IS NULL OR value_unit = 'annual_count'"
+
+  - name: mart_reported_vs_recorded
+    description: |
+      DHIS2-reported vs EMR-recorded comparison, month x region x indicator,
+      both sides as a per-reporting-facility monthly rate (the demo EMR
+      facilities are a separate fixture, not members of the DHIS2 org tree, so
+      the grain is region). programme_id is the indicator's programme as
+      mart_hmis_indicator_coverage carries it, so the Reported vs Recorded
+      widgets can follow the Programme filter. Backs sv-agreement-donut and
+      sv-data-trust-table.
+    columns:
+      - name: month_id
+        tests: [not_null]
+      - name: region_id
+        tests: [not_null]
+      - name: indicator_id
+        tests: [not_null]
+      - name: programme_id
+        description: "Programme of the indicator (v_programme_resolution through mart_hmis_indicator_coverage)."
+        tests: [not_null]
+      - name: agreement_pct
+        description: "Smaller rate as a percentage of the larger one, per row."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [month_id, region_id, indicator_id]

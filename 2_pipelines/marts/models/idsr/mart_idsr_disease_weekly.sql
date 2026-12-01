@@ -25,6 +25,11 @@
 
     Consumed by: Internal BI · Disease Surveillance §1–§3; the EWARS/EARS/outbreak
     models (2_pipelines/ml/inference/seed_models.py); mart_idsr_climate_drivers.
+
+    Reference period: week_end, is_partial_week and days_in_reference_period
+    come from mart_idsr_reference_week. A week that ends after the reference
+    period end (the week of 29 June 2026 against a 30 June end) is kept and
+    flagged is_partial_week; complete-week summaries and comparisons leave it out.
 */
 WITH ou AS (                                   -- woreda org-units (level 4)
     -- region_id decoded from the woreda code: the BV geography hub carries
@@ -105,6 +110,11 @@ SELECT
         ELSE disease_code
     END AS disease_label,
     COALESCE(new_cases, 0)::bigint AS new_cases,
-    COALESCE(deaths, 0)::bigint    AS deaths
+    COALESCE(deaths, 0)::bigint    AS deaths,
+    (week_start + 6)                                    AS week_end,
+    (week_start + 6) > rw.reference_period_end          AS is_partial_week,
+    GREATEST(0, LEAST(7, rw.reference_period_end - week_start + 1))::int
+                                                        AS days_in_reference_period
 FROM pivoted
+CROSS JOIN {{ ref('mart_idsr_reference_week') }} rw
 WHERE COALESCE(new_cases, 0) > 0 OR COALESCE(deaths, 0) > 0
