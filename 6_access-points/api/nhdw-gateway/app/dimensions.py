@@ -69,3 +69,22 @@ def columns_for(dimension: str) -> list[str]:
     Unknown key falls back to [dimension] — matches the prior `.get(dim, [dim])`
     behaviour so callers need no None-handling."""
     return DIM_COLUMNS.get(dimension, [dimension])
+
+
+def unmapped_scope(row_filter: dict | None, mart_columns: set[str]) -> list[str]:
+    """Scope dimensions in an OPA row_filter that have no column in the mart, so
+    the generic row filter (reports, exports) could not apply them. Callers
+    refuse the request when this is non-empty instead of returning unscoped
+    rows. Only the scope DIMENSIONS count; plain UI dims are not obligations."""
+    gaps: list[str] = []
+    for dim in DIMENSIONS:
+        if not (row_filter or {}).get(dim):
+            continue
+        if not any(c in mart_columns for c in columns_for(dim)):
+            gaps.append(dim)
+    return gaps
+
+
+# The message a caller sees when a mart cannot be limited to their scope.
+# It names no dimension, column or mart.
+SCOPE_REFUSAL_MESSAGE_MART = "This data cannot be limited to your data scope."

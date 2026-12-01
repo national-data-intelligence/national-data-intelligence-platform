@@ -73,6 +73,35 @@ test_scope_row_filter if {
 	d.obligations.row_filter.geography == ["OR"]
 }
 
+# DC.CAT reads (PRG members=all in r-dec.yaml) still carry the caller's scope:
+# the policy has no national-context carve-out, and the gateway refuses a
+# widget that cannot apply the row_filter. Exempting DC.CAT here would turn
+# that refusal into a silent national read, so it needs a recorded decision.
+_read_dc_cat(role, ctx) := {
+	"user": {"role": role, "idp_trust": "high"},
+	"action": {"verb": "read"},
+	"resource": {"subject": "PRG", "granularity": "aggregate", "data_class": "DC.CAT", "sensitivity": "default"},
+	"context": object.union({"purpose_of_use": "public-health"}, ctx),
+}
+
+test_scope_row_filter_dc_cat_region if {
+	d := decide with input as _read_dc_cat("R-RHB-OROMIA", {"geographies": ["OR"]})
+	d.allow
+	d.obligations.row_filter == {"geography": ["OR"]}
+}
+
+test_scope_row_filter_dc_cat_programme if {
+	d := decide with input as _read_dc_cat("R-PD-HIV", {"programs": ["HIV"]})
+	d.allow
+	d.obligations.row_filter == {"programme": ["HIV"]}
+}
+
+test_scope_row_filter_dc_cat_unscoped_empty if {
+	d := decide with input as _read_dc_cat("R-DEC", {})
+	d.allow
+	d.obligations.row_filter == {}
+}
+
 # ── column masking (masked_columns obligation) ─────────────────────────────
 # The PEP sends the relation's CLASSIFIED columns; the policy returns the
 # subset the caller may not see clear. bi_supply.mart_ct_nodes fixture:
