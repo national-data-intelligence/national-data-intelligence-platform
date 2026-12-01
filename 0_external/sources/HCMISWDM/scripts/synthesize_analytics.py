@@ -119,14 +119,16 @@ DEFAULT_SEED = "20260624"  # entity-model random_seed
 SEED = os.environ.get("SYNTH_RANDOM_SEED", DEFAULT_SEED).strip() or DEFAULT_SEED
 
 # Synthesis-contract version (v5: optional demonstration scenario + Scenario
-# column in dbo.SynthMeta; history window anchored on periods.json). BUMP whenever synthesize.py or this script changes
+# column in dbo.SynthMeta; history window anchored on periods.json. v6:
+# StandardQuantityRequested carries the demand without noise; synthesize.py
+# vaccine history bounded by periods.json). BUMP whenever synthesize.py or this script changes
 # WHAT it writes (values, distributions, schema) OR the shared entity model they
 # read changes shape (v3: woreda zone-key fix — Vaccine.Institution woreda ids).
 # Stamped into dbo.SynthMeta at the end of a successful run;
 # bundle/scripts/sources-up.sh re-synthesizes when a restored .bak carries a
 # different (or no) version, so a stale packed .bak can never again mask a
 # synthesizer fix (2026-07-10 supply-utopia regression).
-SYNTH_VERSION = 5
+SYNTH_VERSION = 6
 try:
     random.seed(int(SEED))
 except ValueError:
@@ -722,8 +724,16 @@ def gen_fact_data() -> list[str]:
 
 
 def _fact_row(product_id: int, env_id: int, date_key: int, fy: int, row: dict) -> str:
-    """One Fact.DailyRecord INSERT. Draws random.randint for the requested
-    quantity exactly once per row, in emission order, as before."""
+    """One Fact.DailyRecord INSERT.
+
+    StandardQuantityRequested is the demand the generator issued against: the
+    baseline issue quantity, or the scenario's demand where a scenario applies
+    (summed over the supply modes it equals the hub's demand). So
+    30 x (requested - issued) / requested over a hub's modes gives the days the
+    hub was without stock in that month (0 when every request was met). The
+    random draw that used to be added to it as noise is still taken, once per
+    row in emission order, so every other value in the run stays the same."""
+    random.randint(0, 1000)   # kept, not used: see the docstring
     mode_id, amc12, soh = row["mode_id"], row["amc12"], row["soh"]
     standard_issued, expired, damaged = row["issued"], row["expired"], row["damaged"]
     received = row["received"]
@@ -752,7 +762,7 @@ def _fact_row(product_id: int, env_id: int, date_key: int, fy: int, row: dict) -
         f"{facility_issued * 5}, {center_hub_issued}, "
         f"{center_hub_issued * 5}, {expired}, {expired * 5}, "
         f"{damaged}, {damaged * 5}, {received}, {received * 5}, "
-        f"'{status}', {row['requested'] + random.randint(0, 1000)}, "
+        f"'{status}', {row['requested']}, "
         f"'FY{fy % 100:02d}');"
     )
 

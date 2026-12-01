@@ -62,6 +62,16 @@ g_demo=$(awk '/^ *group:/{print $2; exit}' "$R/.github/workflows/demo-data-refre
 has bundle/scripts/demo-data-refresh.sh '^APPLY=0$' "demo-data-refresh.sh is a dry run unless --apply"
 has bundle/scripts/demo-data-refresh.sh "without the backup step" "a data-writing refresh refuses to run without backups"
 
+echo "── synthetic inputs end with the reference period (periods.json)"
+absent 0_external/sources/HCMISWDM/scripts/synthesize.py 'date\.today()' "HCMIS vaccine history is not dated from the run date"
+absent 0_external/sources/HCMISWDM/scripts/synthesize_analytics.py "row\['requested'\] + random" "HCMIS requested quantity carries the demand, not noise"
+ref_end=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["days"][-1]["day_id"])' \
+  "$R/bundle/seeds/entity-model/_build/periods.json" 2>/dev/null)
+[ -n "$ref_end" ] && grep -q "DATE '$ref_end'" "$R/3_storage/postgres/init/30_demo_patient_phi.sql" \
+  && ok "the demo EMR fixture ends with periods.json ($ref_end)" \
+  || no "the demo EMR fixture does not end with periods.json (${ref_end:-unreadable})"
+has bundle/scripts/demo-data-refresh.sh "no vaccine row after" "the refresh checks the vaccine dry run before loading it"
+
 echo
 echo "  $P passed, $F failed"
 [ "$F" -eq 0 ]
