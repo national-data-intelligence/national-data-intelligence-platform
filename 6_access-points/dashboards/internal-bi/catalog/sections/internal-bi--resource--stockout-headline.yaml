@@ -1,7 +1,6 @@
 id: internal-bi/resource/stockout-headline
 page_id: internal-bi/resource
-title: Stockout Headline
-eyebrow: Commodity availability
+title: Current stock position
 ordering: 10
 columns: 12
 dense: true
@@ -14,3 +13,7 @@ widgets:
   col_span: 7
   row_span: 3
   ordering: 1
+- id: rm-stock-heatmap
+  col_span: 12
+  row_span: 3
+  ordering: 2

@@ -2,13 +2,22 @@
  *  DW-unique by construction: only the warehouse sees every feed side by
  *  side. Completeness graded against the HLR §3.2.4 reporting norms
  *  (≥90 ok / 80–90 watch / <80 poor); sources without a computed metric show
- *  an honest "no metric" state, never a fabricated score. */
+ *  an honest "no metric" state, never a fabricated score.
+ *  Each tile is the source's latest period, reports received over reports
+ *  expected, pooled in the gateway. A source with no expected count reads
+ *  "Not measured"; the hover title gives the counts and the period. */
 import type { WidgetDef } from '../../runtime/types';
+import { fmtCount } from '../_shared/format';
 
-const CHIP: Record<string, string> = {
-  ok: 'var(--good)', watch: 'var(--watch)', poor: 'var(--alert)',
-  no_metric: 'var(--ink-4, #9ca3af)',
-};
+
+// Source system → its own recognisable logo where it has one (DHIS2, and IDSR
+// which is reported through DHIS2; EthioEMR runs on OpenMRS and carries its
+// mark); ministry systems without a public logo (MFR, HCMIS, eLMIS) show the
+// Ministry of Health emblem.
+const SOURCE_LOGO: [RegExp, string][] = [
+  [/dhis|idsr/i, 'dhis2.png'], [/emr/i, 'ethioemr.png'],
+];
+const logoFor = (src: string) => `/static/assets/sources/${SOURCE_LOGO.find(([re]) => re.test(src))?.[1] ?? 'moh.png'}`;
 
 const def: WidgetDef = {
   id: 'ov-source-pulse',
@@ -17,25 +26,31 @@ const def: WidgetDef = {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No source-quality rows in the current scope.'); return; }
     const wrap = document.createElement('div');
-    wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:2px;';
+    wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:2px;';
     for (const r of rows) {
       const status = String(r.status ?? 'no_metric');
-      const color = CHIP[status] ?? CHIP.no_metric;
-      const compl = r.completeness_pct == null ? '—' : `${Number(r.completeness_pct).toFixed(1)}%`;
-      const reports = r.reports_received == null ? '' :
-        `${Number(r.reports_received).toLocaleString()} / ${Number(r.reports_expected ?? 0).toLocaleString()} reports`;
+      const t = ctx.theme;
+      const color = status === 'ok' ? t.status.good : status === 'watch' ? t.status.watch
+        : status === 'poor' ? t.status.alert : t.navy['500'];
+      const measured = r.completeness_pct != null;
+      const compl = measured ? `${Number(r.completeness_pct).toFixed(1)}%` : 'Not measured';
+      const src = String(r.source);
       const tile = document.createElement('div');
-      // Borderless soft card (owner: cards never have borders; the status colour
-      // moves from a left-accent border to a small dot).
-      tile.style.cssText =
-        'border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 5px 16px rgba(15,23,42,.045);' +
-        'padding:12px 14px;display:flex;flex-direction:column;gap:3px;background:var(--paper);';
-      tile.innerHTML =
-        `<span style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3,#667085);display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:${color};flex:none"></span>${String(r.source)}</span>` +
-        `<span style="font-size:22px;font-weight:650;color:${status === 'no_metric' ? 'var(--ink-3,#667085)' : 'var(--ink)'};">${compl}</span>` +
-        `<span style="font-size:11px;color:var(--ink-3,#667085);">${reports}</span>` +
-        `<span style="font-size:11px;color:var(--ink-4,#9ca3af);">latest ${String(r.latest_period ?? '—')}, ` +
-        `<span style="color:${color};font-weight:600;">${status.replace('_', ' ')}</span></span>`;
+      tile.title = [
+        measured ? `${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected reports`
+                 : 'No expected-report count for this source',
+        r.latest_period ? `Latest period ${r.latest_period}` : '',
+      ].filter(Boolean).join('\n');
+      tile.style.cssText = `background:${t.paper};border-radius:14px;padding:.9rem 1rem;box-shadow:var(--shadow-1);display:flex;align-items:center;gap:.8rem;min-height:92px;min-width:0;box-sizing:border-box`;
+      tile.innerHTML = `
+        <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:26px;height:26px;object-fit:contain;flex-shrink:0">
+        <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0">
+          <div style="display:flex;align-items:flex-start;gap:.4rem;font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.2;color:${t.ink[3]}">
+            <span style="width:7px;height:7px;margin-top:.2em;border-radius:50%;background:${color};flex-shrink:0" title="${status.replace('_', ' ')}"></span>
+            <span>${src.replace(/([/-])/g, '$1<wbr>')}</span>
+          </div>
+          <div style="${measured ? 'font-size:1.1rem;font-weight:700;letter-spacing:-.01em' : 'font-size:.82rem;font-weight:600'};line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${compl}</div>
+        </div>`;
       wrap.appendChild(tile);
     }
     ctx.el.appendChild(wrap);

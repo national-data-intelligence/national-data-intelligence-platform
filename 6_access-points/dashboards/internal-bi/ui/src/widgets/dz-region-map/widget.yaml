@@ -1,5 +1,5 @@
 id: dz-region-map
-title: Burden & Readiness Map
+title: Incidence and response stock by region
 kind: map
 requires:
   subject: PRG

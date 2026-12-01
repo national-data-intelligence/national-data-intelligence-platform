@@ -23,6 +23,21 @@ This script populates:
     Fact.Inventory       — Environment × Mode × Month inventory snapshots
 
 Run AFTER scripts/synthesize.py.
+
+Demonstration scenario: NHDW_SCENARIO=<name> applies the scenario's demand
+uplift (0_external/sources/scenarios/<name>.json) to the named hub x commodity
+rows after the baseline month is drawn. Receipts stay as planned unless the
+scenario delays a shipment, issues follow demand until the hub runs dry, and
+every row keeps
+opening + received - issued - expired - damaged = closing. Nothing else moves.
+The scenario name is stamped into dbo.SynthMeta.Scenario.
+
+The history window ends at the last month of periods.json (SYNTH_AS_OF=YYYY-MM-DD
+overrides it), not at the wall clock: a run in a later month used to drop the
+oldest months and shift every hub's series.
+
+Dry run: --dry-run DIR writes the SQL and a scenario check to DIR; no docker,
+no database.
 """
 
 from __future__ import annotations
@@ -103,21 +118,22 @@ if ENV_FILE.exists():
 DEFAULT_SEED = "20260624"  # entity-model random_seed
 SEED = os.environ.get("SYNTH_RANDOM_SEED", DEFAULT_SEED).strip() or DEFAULT_SEED
 
-# Synthesis-contract version — BUMP whenever synthesize.py or this script changes
+# Synthesis-contract version (v5: optional demonstration scenario + Scenario
+# column in dbo.SynthMeta; history window anchored on periods.json). BUMP whenever synthesize.py or this script changes
 # WHAT it writes (values, distributions, schema) OR the shared entity model they
 # read changes shape (v3: woreda zone-key fix — Vaccine.Institution woreda ids).
 # Stamped into dbo.SynthMeta at the end of a successful run;
 # bundle/scripts/sources-up.sh re-synthesizes when a restored .bak carries a
 # different (or no) version, so a stale packed .bak can never again mask a
 # synthesizer fix (2026-07-10 supply-utopia regression).
-SYNTH_VERSION = 4
+SYNTH_VERSION = 5
 try:
     random.seed(int(SEED))
 except ValueError:
     random.seed(SEED)
 
 CONTAINER = "hcmiswdm-sqlserver"
-SA_PASSWORD = os.environ["HCMISWDM_SA_PASSWORD"]
+SA_PASSWORD = os.environ.get("HCMISWDM_SA_PASSWORD", "")  # required only to load
 DB = os.environ.get("HCMISWDM_DATABASE", "HCMISWDM")
 YEARS_HISTORY = int(os.environ.get("SYNTH_YEARS_HISTORY", "3"))
 # Cap for Fact.DailyRecord. With 19 hubs × 35 commodities × 3 modes × 36 months
@@ -136,6 +152,28 @@ PROGRAMMES = _load("programmes.json")        # 8 programmes
 ALL_COMMODITIES = _load("commodities.json")  # 35 commodities
 PERIODS = _load("periods.json")              # days/weeks/months/quarters
 REGIONS = _load("regions.json")              # 14 regions
+
+# Demonstration scenario (off unless NHDW_SCENARIO names one).
+SCENARIO_DIR = ROOT.parent / "scenarios"
+
+
+def load_scenario():
+    """The scenario named by NHDW_SCENARIO, or None (the default)."""
+    name = os.environ.get("NHDW_SCENARIO", "").strip()
+    if not name or name.lower() in ("none", "off"):
+        return None
+    spec = SCENARIO_DIR / f"{name}.json"
+    if not spec.is_file():
+        raise SystemExit(f"NHDW_SCENARIO={name}: no scenario file at {spec}")
+    sc = json.loads(spec.read_text())
+    if sc.get("name") != name:
+        raise SystemExit(f"{spec}: name {sc.get('name')!r} does not match NHDW_SCENARIO={name}")
+    return sc
+
+
+SCENARIO = load_scenario()
+# Filled by gen_fact_data: what the scenario did to each hub x commodity month.
+SCENARIO_CHECK: dict[str, dict] = {}
 
 # EPI commodities (mirror of Vaccine.Item).
 EPI_VACCINES = [c for c in ALL_COMMODITIES if c.get("programme") == "EPI"]
@@ -534,6 +572,17 @@ def gen_commodity_reference() -> list[str]:
     return out
 
 
+def _history_end() -> date:
+    """First day after the synthetic history: the month after the last
+    periods.json month (2026-06 -> 2026-07-01), or SYNTH_AS_OF."""
+    pinned = os.environ.get("SYNTH_AS_OF", "").strip()
+    if pinned:
+        return date.fromisoformat(pinned)
+    last = max(m["month_id"] for m in PERIODS.get("months", []))
+    y, mo = (int(x) for x in last.split("-"))
+    return date(y + 1, 1, 1) if mo == 12 else date(y, mo + 1, 1)
+
+
 def _month_eoms() -> list[date]:
     """End-of-month dates for the last YEARS_HISTORY years, drawn from
     periods.json so we use the same months everyone else does.
@@ -543,7 +592,7 @@ def _month_eoms() -> list[date]:
     """
     eoms: list[date] = []
     seen: set[str] = set()
-    today = date.today()
+    today = _history_end()
     cutoff = date(today.year - YEARS_HISTORY, today.month, 1)
     months = PERIODS.get("months", [])
     for m in months:
@@ -615,16 +664,33 @@ def gen_fact_data() -> list[str]:
     profiles: dict[tuple[int, int], tuple] = {}
     prev_soh: dict[tuple[int, int, int], int] = {}
 
+    # Scenario lookup: (env_id, product_id) -> {month_id: demand uplift}.
+    scen_uplift: dict[tuple[int, int], dict[str, float]] = {}
+    scen_receipts: dict[tuple[int, int, str], float] = {}   # delayed shipments
+    if SCENARIO and SCENARIO.get("hcmis"):
+        h = SCENARIO["hcmis"]
+        env_of = {hub["id"]: i for i, hub in enumerate(EPSS_HUBS, start=1)}
+        prod_of = {c["id"]: i for i, c in enumerate(ALL_COMMODITIES, start=1)}
+        for cid in h["commodities"]:
+            scen_uplift[(env_of[h["hub"]], prod_of[cid])] = {
+                k: float(v) for k, v in h["demand_uplift"].items()}
+        for d in h.get("delayed_receipts", []):
+            scen_receipts[(env_of[h["hub"]], prod_of[d["commodity"]], d["month"])] = float(d["received_share"])
+    scen_close: dict[tuple[int, int, int], int] = {}   # scenario closing stock
+    scen_extra: dict[tuple[int, int, int], int] = {}   # scenario issues above baseline
+
     emitted = 0
     for mi, eom in enumerate(eoms):
         date_key = int(eom.strftime("%Y%m%d"))
         fy = eom.year if eom.month < 7 else eom.year + 1
+        month_id = eom.strftime("%Y-%m")
         for env_id in range(1, n_envs + 1):
             for product_id in range(1, n_products + 1):
                 key = (env_id, product_id)
                 if key not in profiles:
                     profiles[key] = _profile(env_id, product_id)
                 base, amc, out_months, phase, r = profiles[key]
+                rows = []
                 for mode_id, _, _ in MODES:
                     season = 1.0 + 0.25 * _math.sin(phase + mi / 12.0 * 6.28)
                     target_mos = 0.0 if mi in out_months else max(
@@ -632,44 +698,135 @@ def gen_fact_data() -> list[str]:
                     amc12 = max(1, int(amc * r.uniform(0.9, 1.1)))
                     soh = int(target_mos * amc12)
                     standard_issued = max(0, int(amc12 * r.uniform(0.8, 1.1)))
-                    facility_issued = int(standard_issued * 0.6)
-                    center_hub_issued = standard_issued - facility_issued
                     expired = r.randint(0, max(1, soh // 60))
                     damaged = r.randint(0, max(1, soh // 200))
                     pkey = (env_id, product_id, mode_id)
-                    received = max(0, soh - prev_soh.get(pkey, soh)
+                    opening = prev_soh.get(pkey, soh)
+                    received = max(0, soh - opening
                                    + standard_issued + expired + damaged)
                     prev_soh[pkey] = soh
-                    mos12 = round(soh / amc12, 2) if amc12 else 0
-                    if mos12 < 3:
-                        status = "Stock Out"
-                    elif mos12 < 6:
-                        status = "Below Min"
-                    elif mos12 > 18:
-                        status = "Above Max"
-                    else:
-                        status = "OK"
-                    out.append(
-                        f"INSERT INTO Fact.DailyRecord "
-                        f"(ItemID, EnvironmentID, ModeID, DateID, MOS12, AMC12, SOH, "
-                        f"SOHAmount, StandardIssued, AmountStandardIssued, "
-                        f"FacilityIssued, AmountFacilityIssued, CenterHubIssued, "
-                        f"AmountCenterHubIssued, Expired, AmountExpired, Damaged, "
-                        f"AmountDamaged, Received, AmountReceived, StockStatus, "
-                        f"StandardQuantityRequested, FiscalYear) VALUES "
-                        f"({product_id}, {env_id}, {mode_id}, {date_key}, {mos12}, "
-                        f"{amc12}, {soh}, {soh}, {standard_issued}, "
-                        f"{standard_issued * 5}, {facility_issued}, "
-                        f"{facility_issued * 5}, {center_hub_issued}, "
-                        f"{center_hub_issued * 5}, {expired}, {expired * 5}, "
-                        f"{damaged}, {damaged * 5}, {received}, {received * 5}, "
-                        f"'{status}', {standard_issued + random.randint(0, 1000)}, "
-                        f"'FY{fy % 100:02d}');"
-                    )
+                    rows.append({"mode_id": mode_id, "amc12": amc12, "soh": soh,
+                                 "issued": standard_issued, "requested": standard_issued,
+                                 "expired": expired, "damaged": damaged,
+                                 "received": received, "opening": opening})
+                uplift = scen_uplift.get(key, {}).get(month_id)
+                if uplift is not None:
+                    _apply_scenario(rows, key, month_id, uplift, scen_close, scen_extra,
+                                    scen_receipts.get(key + (month_id,), 1.0))
+                for row in rows:
+                    out.append(_fact_row(product_id, env_id, date_key, fy, row))
                     emitted += 1
                     if emitted >= FACT_DAILY_CAP:
                         return out
     return out
+
+
+def _fact_row(product_id: int, env_id: int, date_key: int, fy: int, row: dict) -> str:
+    """One Fact.DailyRecord INSERT. Draws random.randint for the requested
+    quantity exactly once per row, in emission order, as before."""
+    mode_id, amc12, soh = row["mode_id"], row["amc12"], row["soh"]
+    standard_issued, expired, damaged = row["issued"], row["expired"], row["damaged"]
+    received = row["received"]
+    facility_issued = int(standard_issued * 0.6)
+    center_hub_issued = standard_issued - facility_issued
+    mos12 = round(soh / amc12, 2) if amc12 else 0
+    if mos12 < 3:
+        status = "Stock Out"
+    elif mos12 < 6:
+        status = "Below Min"
+    elif mos12 > 18:
+        status = "Above Max"
+    else:
+        status = "OK"
+    return (
+        f"INSERT INTO Fact.DailyRecord "
+        f"(ItemID, EnvironmentID, ModeID, DateID, MOS12, AMC12, SOH, "
+        f"SOHAmount, StandardIssued, AmountStandardIssued, "
+        f"FacilityIssued, AmountFacilityIssued, CenterHubIssued, "
+        f"AmountCenterHubIssued, Expired, AmountExpired, Damaged, "
+        f"AmountDamaged, Received, AmountReceived, StockStatus, "
+        f"StandardQuantityRequested, FiscalYear) VALUES "
+        f"({product_id}, {env_id}, {mode_id}, {date_key}, {mos12}, "
+        f"{amc12}, {soh}, {soh}, {standard_issued}, "
+        f"{standard_issued * 5}, {facility_issued}, "
+        f"{facility_issued * 5}, {center_hub_issued}, "
+        f"{center_hub_issued * 5}, {expired}, {expired * 5}, "
+        f"{damaged}, {damaged * 5}, {received}, {received * 5}, "
+        f"'{status}', {row['requested'] + random.randint(0, 1000)}, "
+        f"'FY{fy % 100:02d}');"
+    )
+
+
+def _apply_scenario(rows: list[dict], key: tuple[int, int], month_id: str,
+                    uplift: float, scen_close: dict, scen_extra: dict,
+                    received_share: float = 1.0) -> None:
+    """Rewrite one hub x commodity month (all supply modes) for the scenario.
+
+    Demand = baseline issues x uplift. Receipts, expiries and damages stay as
+    drawn (the resupply plan does not react within the month), except that a
+    delayed shipment scales the month's receipts by received_share. Opening stock is
+    the scenario's own closing of the month before. The hub issues what is asked
+    until it runs dry: if demand exceeds what the hub has, every mode closes at
+    zero together (a hub stockout shows in all modes or none). AMC12 carries the
+    extra issues spread over its 12 months."""
+    for row in rows:
+        pkey = key + (row["mode_id"],)
+        row["opening"] = scen_close.get(pkey, row["opening"])
+        row["received"] = int(row["received"] * received_share)
+        row["demand"] = int(round(row["issued"] * uplift))
+        row["available"] = row["opening"] + row["received"] - row["expired"] - row["damaged"]
+        if row["available"] < 0:          # never write off more than is there
+            cut = -row["available"]
+            d = min(cut, row["damaged"]); row["damaged"] -= d; cut -= d
+            row["expired"] -= min(cut, row["expired"])
+            row["available"] = row["opening"] + row["received"] - row["expired"] - row["damaged"]
+    demand = sum(r["demand"] for r in rows)
+    available = sum(r["available"] for r in rows)
+    closing = max(0, available - demand)
+    if closing == 0:
+        closings = [0] * len(rows)
+    elif all(r["available"] >= r["demand"] for r in rows):
+        closings = [r["available"] - r["demand"] for r in rows]
+    else:  # spread the hub's remaining stock by what each mode had
+        closings = [closing * r["available"] // available for r in rows]
+        closings[max(range(len(rows)), key=lambda i: rows[i]["available"])] += closing - sum(closings)
+    base_issued = 0
+    for row, c in zip(rows, closings):
+        pkey = key + (row["mode_id"],)
+        base_issued += row["issued"]
+        issued = row["available"] - c
+        scen_extra[pkey] = scen_extra.get(pkey, 0) + issued - row["issued"]
+        row["amc12"] = max(1, row["amc12"] + int(round(scen_extra[pkey] / 12)))
+        row["issued"], row["soh"], row["requested"] = issued, c, row["demand"]
+        scen_close[pkey] = c
+    issued_total = sum(r["issued"] for r in rows)
+    hub = EPSS_HUBS[key[0] - 1]["id"]
+    cid = ALL_COMMODITIES[key[1] - 1]["id"]
+    SCENARIO_CHECK[f"{hub}|{cid}|{month_id}"] = {
+        "uplift": uplift, "baseline_issued": base_issued, "demand": demand,
+        "opening": sum(r["opening"] for r in rows),
+        "received": sum(r["received"] for r in rows),
+        "expired_damaged": sum(r["expired"] + r["damaged"] for r in rows),
+        "received_share": received_share,
+        "issued": issued_total, "closing": sum(closings),
+        "amc12": sum(r["amc12"] for r in rows),
+        "days_without_stock": round(30 * (1 - issued_total / demand), 1) if demand > issued_total else 0.0,
+    }
+
+
+def scenario_stock_check() -> dict:
+    """Run the fact synthesis in memory and return what the scenario did per
+    hub|commodity|month (days_without_stock included). Lets another generator
+    derive its numbers from this balance instead of a stored constant."""
+    import random as _r
+    state = _r.getstate()          # leave the caller's global stream untouched
+    try:
+        _r.seed(int(SEED) if SEED.isdigit() else SEED)
+        SCENARIO_CHECK.clear()
+        gen_fact_data()
+        return dict(SCENARIO_CHECK)
+    finally:
+        _r.setstate(state)
 
 
 def gen_fact_inventory() -> list[str]:
@@ -714,11 +871,17 @@ def _synth_profile() -> str:
 
 
 def main() -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="HCMIS WDM analytics synthesis")
+    ap.add_argument("--dry-run", metavar="DIR",
+                    help="write the SQL and the scenario check to DIR; no docker, no database")
+    args = ap.parse_args()
     print(f"==> Loading shared entity model from {SHARED_BUILD}")
     print(f"    hubs={len(EPSS_HUBS)}  programmes={len(PROGRAMMES)}  "
           f"commodities={len(ALL_COMMODITIES)}  epi={len(EPI_VACCINES)}  "
           f"suppliers={len(SUPPLIER_NAMES)}  seed={SEED}")
-    print(f"    fact_daily_cap={FACT_DAILY_CAP}  years_history={YEARS_HISTORY}")
+    print(f"    fact_daily_cap={FACT_DAILY_CAP}  years_history={YEARS_HISTORY}  "
+          f"history_end={_history_end()}  scenario={SCENARIO['name'] if SCENARIO else None}")
 
     print("==> Generating SQL for dimensions + commodity + facts...")
     # NOTE: no global BEGIN TRANSACTION — the ~80k INSERTs ran as ONE batch in ONE
@@ -768,8 +931,15 @@ def main() -> int:
         "(SynthVersion INT NOT NULL, StampedAt DATETIME NOT NULL, Profile NVARCHAR(32) NULL);",
         "IF COL_LENGTH('dbo.SynthMeta','Profile') IS NULL "
         "ALTER TABLE dbo.SynthMeta ADD Profile NVARCHAR(32) NULL;",
-        f"INSERT INTO dbo.SynthMeta (SynthVersion, StampedAt, Profile) "
-        f"VALUES ({SYNTH_VERSION}, GETDATE(), '{_synth_profile()}');",
+        "IF COL_LENGTH('dbo.SynthMeta','Scenario') IS NULL "
+        "ALTER TABLE dbo.SynthMeta ADD Scenario NVARCHAR(64) NULL;",
+        # new batch: an existing table's added column is only visible to a
+        # batch compiled after the ALTER ran
+        "GO",
+        "SET NOCOUNT ON;",
+        f"INSERT INTO dbo.SynthMeta (SynthVersion, StampedAt, Profile, Scenario) "
+        f"VALUES ({SYNTH_VERSION}, GETDATE(), '{_synth_profile()}', "
+        f"{chr(39) + q(SCENARIO['name']) + chr(39) if SCENARIO else 'NULL'});",
     ])
 
     # Chunk into bounded sqlcmd batches: a GO every BATCH_STMTS statements lets
@@ -787,6 +957,18 @@ def main() -> int:
             batched.append("SET NOCOUNT ON;")
             since_go = 0
     lines = batched
+
+    for k, v in SCENARIO_CHECK.items():
+        print(f"    scenario {k}: {v}")
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        sql_file = out / "hcmiswdm_analytics_seed.sql"
+        sql_file.write_text("\n".join(lines), encoding="utf-8")
+        (out / "scenario_check.json").write_text(json.dumps(SCENARIO_CHECK, indent=2) + "\n")
+        print(f"==> dry run: wrote {sql_file} (nothing loaded)")
+        return 0
+    if not SA_PASSWORD:
+        raise SystemExit("HCMISWDM_SA_PASSWORD is not set (normally read from ../.env)")
 
     sql_file = Path("/tmp/hcmiswdm_analytics_seed.sql")
     sql_file.write_text("\n".join(lines), encoding="utf-8")

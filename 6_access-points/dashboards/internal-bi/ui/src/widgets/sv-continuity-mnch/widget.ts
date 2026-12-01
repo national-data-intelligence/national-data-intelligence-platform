@@ -1,35 +1,30 @@
 /**
- * Continuity of Care — Maternal & Newborn retention pathway (Service §2).
- * answers.md Q3-sv-continuity-mnch · insight-notes: true cohort leakage beside the aggregate funnel
- * (the same woman who had ANC1 but no ANC4). Guardrail G2: EMR-active facilities ONLY — not national
- * truth (stated in the card title + scope tag). Source: EMR (cohort) + MFR.
- * DATA CONTRACT (mock: sv-continuity-mnch.json): stage · retention_pct:int · scope:str.
- * reactsTo: geography · programme · period.
+ * Maternal and newborn service coverage, DHIS2 (Service §2).
+ * DHIS2 monthly counts for ANC1, ANC4, skilled birth and PNC1, summed over the period window
+ * and shown as % of ANC1. Separate counts, not a followed cohort of the same women.
+ * DATA CONTRACT: stage · visits:int · pct_of_anc1:num. reactsTo: geography · period.
  */
 import * as echarts from 'echarts';
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
+import { fmtCount, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'sv-continuity-mnch',
-  reactsTo: ['geography', 'programme', 'period'],
+  reactsTo: ['geography', 'period'],
   async render(ctx: WidgetCtx) {
     const rows = await ctx.fetchData();
-    if (!rows || !rows.length) { ctx.empty('No EMR cohort records for the selected filters.'); return; }
+    if (!rows || !rows.length) { ctx.empty('No maternal service data for the selected filters.'); return; }
     const t = ctx.theme;
-    const data = rows.map(r => ({ stage: String(r.stage ?? '-'), pct: Number(r.retention_pct ?? 0) }));
+    const data = rows.map(r => ({ stage: String(r.stage ?? '-'), pct: numOrNull(r.pct_of_anc1), visits: r.visits }));
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Share of the maternal and newborn cohort retained at each step, from first contact through postnatal care, so leakage between stages is visible.</p>
-      <div style="display:flex;justify-content:flex-end;margin-bottom:.4rem">
-        <span style="font-size:.7rem;font-weight:600;color:${t.status.info};background:var(--info-50);border-radius:999px;padding:.15rem .55rem">EMR-active facilities</span>
-      </div>
-      <div class="sv-cont-mount" style="height:280px"></div>`;
+      <div class="sv-cont-mount" style="height:100%;min-height:280px"></div>`;
     const chart = echarts.init(ctx.el.querySelector('.sv-cont-mount') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
       grid: { left: 36, right: 16, top: 24, bottom: 28 },
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (p: any) => `${p[0].name}<br/><b>${p[0].value}%</b> retained` },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (p: any) => `${p[0].name}<br/><b>${p[0].value}%</b> of ANC1<br/>${fmtCount(data[p[0].dataIndex]?.visits)} visits` },
       xAxis: { type: 'category', data: data.map(d => d.stage), axisLabel: { fontSize: 10, color: t.ink[2], interval: 0 }, axisTick: { show: false } },
-      yAxis: { type: 'value', max: 100, axisLabel: { fontSize: 9, color: t.ink[3], formatter: '{value}%' }, splitLine: { show: false } },
+      yAxis: { type: 'value', max: 100, name: '% of ANC1', nameTextStyle: { fontSize: 9, color: t.ink[3] }, axisLabel: { fontSize: 9, color: t.ink[3], formatter: '{value}%' }, splitLine: { show: false } },
       series: [{
         type: 'bar', barWidth: '54%',
         data: data.map((d, i) => ({ value: d.pct, itemStyle: { color: t.amber(data.length > 1 ? i / (data.length - 1) : 0), borderRadius: [4, 4, 0, 0] } })),

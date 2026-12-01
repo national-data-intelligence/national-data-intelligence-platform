@@ -48,6 +48,17 @@ export const host: HostAPI = {
     // Tell React (useBiApp store) to re-gate the page frame.
     import('../biApp').then(m => m.notify?.());
   },
+  openPage(pageId, filters) {
+    // Filters are page-scoped (biApp._filtersByPage), so the target page's slice
+    // is set before navigating; dimensions the caller does not name stay as they are.
+    const app = getBiApp();
+    const short = shortPageId(pageId);
+    if (app && filters) {
+      const slice = app._filtersByPage[short] || (app._filtersByPage[short] = { geography: 'all', period: 'all', programme: 'all' });
+      Object.assign(slice, filters);
+    }
+    this.navigateToPage(pageId);
+  },
   focusWidget(widgetId) {
     const tryFocus = () => {
       const el = document.querySelector<HTMLElement>(`[data-widget-id="${widgetId}"]`);

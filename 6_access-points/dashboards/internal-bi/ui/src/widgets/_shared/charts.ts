@@ -8,6 +8,7 @@
 import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
+import { naHtml } from './format';
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -16,7 +17,7 @@ export const ALARM_RAMP = ['#EAF7F0', '#A7E0C4', '#F5D98A', '#F19A3E', '#EF4444'
 export const alarmBandColor = (p: number): string =>
   p < 0.2 ? '#A7E0C4' : p < 0.5 ? '#F5D98A' : p < 0.8 ? '#F19A3E' : '#EF4444';
 /** Stock ramp — low = red (stockout risk), high = green (healthy). Cool palette. */
-export const STOCK_RAMP = ['#EF4444', '#F19A3E', '#F5D98A', '#A7E0C4', '#22A06B'];
+export const STOCK_RAMP = ['#E39A9F', '#EDBF8F', '#F2E2B0', '#C2DECB', '#86BFA0'];
 
 /** Wire an echarts instance to container resize + return its disposer. */
 function bindResize(chart: echarts.ECharts): () => void {
@@ -184,14 +185,14 @@ export function funnelCascade(el: HTMLElement, data: { name: string; pct: number
     return `<div style="position:relative;height:${segH.toFixed(1)}px">
         <div style="position:absolute;inset:0;background:${col};clip-path:${clip}"></div>
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
-          <span style="font-size:12px;font-weight:600;color:${ink(col)};white-space:nowrap;font-family:${theme.fontSans}">${d.name} ${Math.round(d.pct)}</span>
+          <span style="font-size:11px;font-weight:600;color:${ink(col)};white-space:nowrap;font-family:${theme.fontSans}">${d.name} ${Math.round(d.pct)}</span>
         </div>
       </div>`;
   }).join('');
 
   el.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:${H + 56}px">
-      <div style="width:74%;display:flex;flex-direction:column;gap:${gap}px">${segs}</div>
+      <div style="width:94%;display:flex;flex-direction:column;gap:${gap}px">${segs}</div>
     </div>`;
   return () => { /* pure DOM */ };
 }
@@ -239,10 +240,10 @@ export function paginatedTable(
     // Optional conditional styling → merged into the <td>'s style attribute.
     const extra = col.cellClass ? col.cellClass(v, r, index) : '';
     const sa = extra ? ` style="${extra}"` : '';
-    if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : '-'}</td>`;
+    if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : naHtml()}</td>`;
     if (col.format === 'pill') {
       const tok = col.tone?.[String(v)] ?? pillClass(v);
-      return `<td${sa}><span class="pill ${tok}">${v != null ? v : '-'}</span></td>`;
+      return v != null ? `<td${sa}><span class="pill ${tok}">${v}</span></td>` : `<td${sa}>${naHtml()}</td>`;
     }
     if (col.format === 'link') {
       const raw = col.href ? r[col.href] : v;
@@ -252,7 +253,7 @@ export function paginatedTable(
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
         : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
     }
-    return `<td${sa}>${v != null ? v : '-'}</td>`;
+    return `<td${sa}>${v != null && v !== '' ? v : naHtml()}</td>`;
   };
   const draw = () => {
     let view = rows.slice();
@@ -320,6 +321,27 @@ export function paginatedTable(
   return () => { /* pure DOM, nothing to dispose */ };
 }
 
+// ── Icon card (owner 2026-10-22): title top, value beneath, icon chip right, centred ──
+/** One stand-alone stat card in the house rule, for widgets that lay out their own grid.
+ *  `extra` is optional markup under the value (e.g. a status pill). */
+export function iconCard(theme: Theme, o: { label: string; value: string; icon?: string; color?: string; extra?: string; big?: boolean }): string {
+  const col = o.color || theme.navy['600'];
+  const m = /^#?([0-9a-f]{6})$/i.exec(col); const n = m ? parseInt(m[1], 16) : 0;
+  const tint = m ? `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},0.13)` : col;
+  const isText = !/^[0-9.,\s%+\-/—]+[KMB%a-z ]*$/.test(String(o.value).trim());
+  const val = isText
+    ? `font-size:1.05rem;font-weight:700;line-height:1.2;color:${theme.ink[0]}`
+    : `font-size:${o.big ? '2.2rem' : '1.85rem'};font-weight:800;letter-spacing:-.03em;line-height:1.05;color:${theme.ink[0]};font-variant-numeric:tabular-nums`;
+  return `<div style="background:${theme.paper};border-radius:16px;padding:1rem 1.15rem;box-shadow:var(--shadow-1);display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-width:0;height:100%;box-sizing:border-box">
+    <div style="display:flex;flex-direction:column;gap:.35rem;min-width:0">
+      <div style="font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.25;color:${theme.ink[3]}">${o.label}</div>
+      <div style="${val}">${o.value}</div>
+      ${o.extra ?? ''}
+    </div>
+    ${o.icon ? `<span style="display:inline-grid;place-items:center;width:42px;height:42px;border-radius:11px;background:${tint};color:${col};flex-shrink:0"><svg class="ico" aria-hidden="true" style="width:22px;height:22px"><use href="#${o.icon}"/></svg></span>` : ''}
+  </div>`;
+}
+
 // ── KPI strip (DOM tiles) ──────────────────────────────────────────────
 export interface KpiCell {
   label: string; value: string;
@@ -331,7 +353,60 @@ export interface KpiCell {
   icon?: string;                   // optional sprite id (e.g. 'i-shield-check') → colored chip + label row
   iconColor?: string;              // accent for the chip (defaults to a slate navy)
 }
+
 export function kpiStrip(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3): () => void {
+  const tint = (hex: string, a: number) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
+    const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  };
+  const clamp = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  const escAttr = (v: string) => String(v).replace(/"/g, '&quot;');
+  // Track count follows the ACTUAL card count (capped at `cols`) so a strip that
+  // renders fewer tiles than its target still fills the row symmetrically instead
+  // of left-aligning with empty columns on the right.
+  const trackCols = Math.min(cols, Math.max(1, cells.length));
+  // Row symmetry across the WHOLE strip (owner 2026-07-07): if ANY tile carries a
+  // sub / delta / foot row, EVERY tile renders that row (empty where absent) so
+  // labels, values and captions all fall on the same horizontal line.
+  const hasSub = cells.some(c => c.sub);
+  const hasDelta = cells.some(c => c.delta);
+  const hasFoot = cells.some(c => c.foot || c.note);
+  el.innerHTML =
+    `<div style="display:grid;grid-template-columns:repeat(${trackCols},minmax(0,1fr));gap:.7rem;height:100%">` +
+    cells.map(c => {
+      const ic = c.iconColor || theme.navy['600'];
+      // Card layout (owner 2026-10-22): title at the top, value beneath it, icon chip on
+      // the right, centred vertically. Every title reserves two lines so the values of a
+      // strip sit on one line whether or not a title wraps.
+      const narrow = trackCols >= 5;
+      const lbl = `<div style="font-size:${narrow ? '.66rem' : '.7rem'};font-weight:600;text-transform:uppercase;letter-spacing:${narrow ? '.02em' : '.06em'};line-height:1.25;min-height:2.5em;color:${theme.ink[3]};display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="${escAttr(c.label)}">${c.label}</div>`;
+      const chipBox = c.icon
+        ? `<span style="display:inline-grid;place-items:center;width:${narrow ? 32 : 40}px;height:${narrow ? 32 : 40}px;border-radius:${narrow ? 9 : 10}px;background:${tint(ic, 0.13)};color:${ic};flex-shrink:0"><svg class="ico" aria-hidden="true" style="width:${narrow ? 17 : 21}px;height:${narrow ? 17 : 21}px"><use href="#${c.icon}"/></svg></span>`
+        : '';
+      // Normalised value row: numbers keep the large kpi-val size; long TEXT values
+      // (e.g. a woreda name) step down and clamp to one line — no giant wrapping text.
+      const isText = !/^[0-9.,\s%+\-/]+[KMB%]?$/.test(String(c.value).trim());
+      const valStyle = isText
+        ? 'font-size:.98rem;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;align-content:center'
+        : narrow ? 'line-height:34px' : 'font-size:2.15rem;font-weight:800;letter-spacing:-.02em;line-height:40px';
+      return `
+      <div class="kpi kpi-${c.status || 'info'}" style="flex-direction:row;align-items:center;justify-content:space-between;gap:${narrow ? '.5rem' : '.75rem'}">
+      <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;flex:1;align-self:flex-start">
+        ${lbl}
+        <div class="kpi-val" style="height:${narrow ? 34 : 40}px;${valStyle}" title="${escAttr(String(c.value))}">${c.value}</div>
+        ${hasSub ? `<div style="height:16px;font-size:.73rem;color:${theme.ink[2]};${clamp}" title="${escAttr(c.sub || '')}">${c.sub || ''}</div>` : ''}
+        ${hasDelta ? `<div class="kpi-delta ${c.deltaDir || ''}" style="height:16px;${clamp}">${c.delta || ''}</div>` : ''}
+        ${hasFoot ? `<div class="kpi-tgt" style="margin-top:auto;height:24px;${clamp}" title="${escAttr(c.foot || c.note || '')}">${c.foot || c.note || ''}</div>` : ''}
+      </div>
+      ${chipBox}
+      </div>`;
+    }).join('') + `</div>`;
+  return () => {};
+}
+
+/** The Service Performance headline keeps the live layout: icon chip and label on one
+ *  row, value beneath (owner decision 2026-11-29). */
+export function kpiStripIconHead(el: HTMLElement, cells: KpiCell[], theme: Theme, cols = 3): () => void {
   const tint = (hex: string, a: number) => {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
     const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
@@ -618,17 +693,21 @@ export function stackedBar(
   el: HTMLElement,
   spec: { categories: string[]; series: { name: string; data: number[]; color: string }[] },
   theme: Theme,
+  // Many categories: a smaller row and the legend on top, where a wrapping
+  // legend cannot run into the value axis. Defaults keep the original layout.
+  opts: { rowHeight?: number; barWidth?: number; legendTop?: boolean } = {},
 ): () => void {
-  const host = document.createElement('div'); host.style.width = '100%'; host.style.height = `${Math.max(340, spec.categories.length * 40 + 90)}px`; el.appendChild(host);
+  const rowH = opts.rowHeight ?? 40, top = opts.legendTop ? 44 : 12;
+  const host = document.createElement('div'); host.style.width = '100%'; host.style.height = `${Math.max(340, spec.categories.length * rowH + 90)}px`; el.appendChild(host);
   const chart = echarts.init(host);
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
-    legend: { bottom: 2, left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
-    grid: { left: 110, right: 28, top: 12, bottom: 40 },
+    legend: { ...(opts.legendTop ? { top: 0 } : { bottom: 2 }), left: 'center', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: theme.ink[1] } },
+    grid: { left: 110, right: 28, top, bottom: opts.legendTop ? 24 : 40 },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     xAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     yAxis: { type: 'category', data: spec.categories, axisLabel: { fontSize: 10.5, color: theme.ink[1] }, axisLine: { show: false }, axisTick: { show: false } },
-    series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: 20 })),
+    series: spec.series.map(s => ({ name: s.name, type: 'bar', stack: 'total', data: s.data, itemStyle: { color: s.color }, barWidth: opts.barWidth ?? 20 })),
   });
   return bindResize(chart);
 }
@@ -702,12 +781,12 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
   for (let i = 0; i < s.alarm.length; i++) { if (s.alarm[i] && s0 < 0) s0 = i; else if (!s.alarm[i] && s0 >= 0) { intervals.push([s0, i - 1]); s0 = -1; } }
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);
   const markAreaData = intervals.map(([a, b]) => [{ xAxis: w[a] }, { xAxis: w[b] }]);
-  const legendNames = ['Observed', 'Expected', 'Alarm threshold'];
-  if (opts.showCI) legendNames.push('95% CI');
+  const legendNames = ['Observed', 'Expected', 'Alarm threshold, mean + 3 SD'];
+  if (opts.showCI) legendNames.push('Expected range, mean ± 1.96 SD');
   if (opts.showAlarms) legendNames.push('Alarm-flagged week');
   const ci = opts.showCI ? [
     { name: 'CI lo', type: 'line', symbol: 'none', data: bandLo, lineStyle: { opacity: 0 }, stack: 'ci', tooltip: { show: false } },
-    { name: '95% CI', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
+    { name: 'Expected range, mean ± 1.96 SD', type: 'line', symbol: 'none', data: bandSpread, lineStyle: { opacity: 0 }, stack: 'ci', areaStyle: { color: 'rgba(71,85,105,0.16)' }, itemStyle: { color: 'rgba(71,85,105,0.45)' }, tooltip: { show: false } },
   ] : [];
   const al = opts.showAlarms ? [{ name: 'Alarm-flagged week', type: 'scatter', data: alarmPoints, symbolSize: 8, itemStyle: { color: '#9F1239', borderColor: theme.paper, borderWidth: 1 }, z: 12 }] : [];
   chart.setOption({
@@ -719,7 +798,7 @@ export function timeSeriesBand(el: HTMLElement, s: SignalSeries, theme: Theme, o
     yAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     series: [
       ...ci,
-      { name: 'Alarm threshold', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
+      { name: 'Alarm threshold, mean + 3 SD', type: 'line', symbol: 'none', data: s.threshold, lineStyle: { color: '#B45309', width: 1.3, type: 'dashed' }, itemStyle: { color: '#B45309' }, z: 4 },
       { name: 'Expected', type: 'line', symbol: 'none', smooth: true, data: s.predicted, lineStyle: { color: theme.navy['600'], width: 1.5, type: 'dashed' }, itemStyle: { color: theme.navy['600'] } },
       { name: 'Observed', type: 'line', symbol: 'none', smooth: true, data: s.observed, lineStyle: { color: '#1E293B', width: 2.2 }, itemStyle: { color: '#1E293B' }, z: 6, markArea: markAreaData.length ? { silent: true, itemStyle: { color: 'rgba(159,18,57,0.06)' }, data: markAreaData } : undefined },
       ...al,

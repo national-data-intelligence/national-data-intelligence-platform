@@ -1,0 +1,71 @@
+{
+  "name": "bg-malaria-2026",
+  "label": "Synthetic demonstration scenario: malaria surge in one Benishangul-Gumuz woreda, May to June 2026",
+  "synthetic": true,
+  "enable_with": "NHDW_SCENARIO=bg-malaria-2026",
+  "story": [
+    "Above-average belg rains in Benishangul-Gumuz (climate weeks 13 to 16) are followed by a malaria surge in undulu Woreda from the week of 2026-05-25 to the week of 2026-06-29.",
+    "Region-wide malaria demand on the Assosa hub (ASSA, the only hub serving BG) rises with the cases, and the June Malaria RDT resupply to ASSA arrives late (July), so RDT runs out in mid-June; Artemether-Lumefantrine falls to between 1 and 3 months of stock.",
+    "HMIS malaria testing in BG follows the cases up and is cut in June by the share of days the hub had no RDT, taken from the HCMIS generator's own stock balance."
+  ],
+  "idsr": {
+    "disease": "MAL",
+    "year": 2026,
+    "woreda": "WOR-BG-222259",
+    "first_week": 22,
+    "last_week": 27,
+    "center_week": 26,
+    "magnitude": 6.0,
+    "width_weeks": 3
+  },
+  "hcmis": {
+    "hub": "ASSA",
+    "commodities": [
+      "MAL-RDT",
+      "MAL-AL"
+    ],
+    "demand_uplift": {
+      "2026-05": 1.198,
+      "2026-06": 2.667
+    },
+    "delayed_receipts": [
+      {
+        "commodity": "MAL-RDT",
+        "month": "2026-06",
+        "received_share": 0.0,
+        "arrives": "2026-07",
+        "reason": "The June RDT shipment from EPSS Central to Assosa was dispatched late and arrives in July, after the data window."
+      }
+    ]
+  },
+  "hmis": {
+    "region": "ET-BG",
+    "woreda": "WOR-BG-222259",
+    "case_uplift": {
+      "2026-05": 1.595,
+      "2026-06": 6.002
+    },
+    "case_indicators": [
+      "MAL-SUSP",
+      "MAL-RDT",
+      "MAL-CONF",
+      "MAL-TX-AL"
+    ],
+    "testing_indicators": [
+      "MAL-RDT",
+      "MAL-CONF",
+      "MAL-TX-AL"
+    ],
+    "testing_follows": {
+      "hub": "ASSA",
+      "commodity": "MAL-RDT"
+    }
+  },
+  "derivation": [
+    "idsr: extra expected cases in the woreda = baseline expected cases x magnitude x bump(week, center_week, width_weeks), the same outbreak shape the IDSR generator uses for its region-wide OUTBREAKS list; drawn from the scenario's own random stream.",
+    "hcmis.demand_uplift: expected BG malaria cases with the scenario / without it, per calendar month (the three BG IDSR woredas, ISO weeks split across months by days).",
+    "hcmis.delayed_receipts: that month's receipts for the commodity are multiplied by received_share; the hub issues what it has, and every row keeps opening + received - issued - expired - damaged = closing.",
+    "hmis.case_uplift: the same expected case ratio for the surge woreda alone.",
+    "hmis.testing_follows: for each month the HCMIS generator's balance leaves the hub without that commodity, the testing indicators are multiplied by 1 - days_without_stock / 30 (computed by running the HCMIS generator's scenario, not a stored constant)."
+  ]
+}

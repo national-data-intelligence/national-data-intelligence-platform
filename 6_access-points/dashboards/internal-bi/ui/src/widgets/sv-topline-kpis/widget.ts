@@ -1,16 +1,18 @@
 /**
  * Service top-line KPIs (Service §0).
- * answers.md Q3-sv-topline-kpis. Verification Ratio (matched EMR events / DHIS2 reported, EMR-active),
- * Stockout-Attributable Service Loss, Effective Coverage (quality-adjusted), True Cohort Retention.
- * Guardrail G2: EMR-derived reads are EMR-active scope, not national — stated in subtitles.
- * Source: EMR + DHIS2 + Supply + MFR.
+ * Tile 1 is "Indicators meeting target": met / eligible from the gateway's M6
+ * measure (same rows as the indicator scorecard), with the window's months as
+ * its subtitle. Tiles 2-4: reporting completeness, facilities reporting,
+ * indicators tracked.
  *
- * DATA CONTRACT (mock: sv-topline-kpis.json) — one row per tile:
- *   metric · value:num · unit:'percent'|'count' · subtitle · delta_text · target_text · icon
+ * DATA CONTRACT, one row per tile:
+ *   metric · value (number, or 'n / m' text when unit is 'ratio', or null) ·
+ *   unit:'percent'|'count'|'ratio' · subtitle · delta_text · target_text · icon
  * reactsTo: geography · programme · period.
  */
 import type { WidgetDef } from '../../runtime/types';
-import { kpiStrip, type KpiCell } from '../_shared/charts';
+import { kpiStripIconHead, type KpiCell } from '../_shared/charts';
+import { NA, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'sv-topline-kpis',
@@ -26,7 +28,11 @@ const def: WidgetDef = {
     const accents = [t.status.info, t.status.alert, t.status.watch, t.status.good];
     const cells: KpiCell[] = rows.map((r, i) => {
       const unit = String(r.unit ?? 'count');
-      const val = unit === 'percent' ? `${Number(r.value ?? 0)}%` : Number(r.value ?? 0).toLocaleString();
+      // 'n / m' stays text; a missing value (no indicator with a target in scope) shows NA.
+      const n = numOrNull(r.value);
+      const val = unit === 'ratio' ? (r.value == null || r.value === '' ? NA : String(r.value))
+        : n === null ? NA
+        : unit === 'percent' ? `${n}%` : n.toLocaleString();
       const dt = String(r.delta_text ?? '');
       const raw = String(r.icon ?? '');
       return {
@@ -40,7 +46,7 @@ const def: WidgetDef = {
         iconColor: accents[i % accents.length],
       };
     });
-    return kpiStrip(ctx.el, cells, t, 4);
+    return kpiStripIconHead(ctx.el, cells, t, 4);
   },
 };
 export default def;

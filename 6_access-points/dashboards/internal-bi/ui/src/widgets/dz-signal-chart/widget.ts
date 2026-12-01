@@ -1,5 +1,7 @@
-/** EWARS alarm signal — bi_idsr.mart_ml_disease_input (+ml). Observed vs model
- *  mean, 95% band, alarm threshold + flags, per week for the FOCAL disease.
+/** Observed and expected cases: bi_idsr.mart_ml_disease_input (+ml). Observed vs
+ *  model mean with its expected range (mean ± 1.96 SD), alarm threshold (mean + 3 SD)
+ *  and alarm flags, per week for the FOCAL disease. Range, threshold and flag are the
+ *  scope's own (gateway aggregation), not sums of woreda bounds.
  *  The fetcher returns all diseases × weeks for the geo scope; the widget picks
  *  the focal disease (the globally-locked disease, else highest current risk). */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
@@ -10,7 +12,7 @@ const MODEL_OPTS = [
   { id: 'ears_c1', label: 'EARS C1 (endemic channel)' },
   { id: 'farrington', label: 'Farrington flexible' },
   { id: 'seasonal_naive', label: 'Seasonal-naive' },
-  { id: 'ewars_csd', label: 'EWARS-CSD (climate-driven)' },
+  { id: 'ewars_csd', label: 'Climate-adjusted detector' },
 ];
 
 /** Pick the focal disease's series from the flat rows. */
@@ -36,7 +38,8 @@ function pickSeries(rows: Record<string, any>[], programme: string): { label: st
     lwr: rs.map(r => { const v = num(r.pred_cases_lwr95); return v == null ? null : Math.max(0, v); }),
     upr: rs.map(r => num(r.pred_cases_upr95)),
     threshold: rs.map(r => num(r.alarm_threshold)),
-    alarm: rs.map(r => (r.alarm_flag != null ? !!+r.alarm_flag : +(r.alarm_prob ?? 0) >= 0.5)),
+    // A week without an observation has no scope flag; it is not an alarm.
+    alarm: rs.map(r => r.alarm_flag != null && !!+r.alarm_flag),
   };
   return { label, series };
 }
@@ -54,7 +57,7 @@ const def: WidgetDef = {
         <select class="dz-sig-model">${MODEL_OPTS.map(m => `<option value="${m.id}">${m.label}</option>`).join('')}</select>
         <span class="lc-spacer"></span>
         <span class="lc-toggle active" data-tog="alarms"><svg class="ico ico-sm"><use href="#i-alert"/></svg> Mark alarms</span>
-        <span class="lc-toggle active" data-tog="ci">95% CI band</span>
+        <span class="lc-toggle active" data-tog="ci">Expected range, mean ± 1.96 SD</span>
       </div>
       <div class="dz-sig-mount"></div>
       <div class="dz-sig-cap text-xs muted mt-sm"></div>`;

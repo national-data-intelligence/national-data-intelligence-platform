@@ -1,14 +1,25 @@
 /**
- * Days to Stockout Timeline (Resource §4).
- * answers.md Q3-rm-forecast · insight-notes: KEEP — model-backed, decision-ready; add model
- * freshness. days_left = SOH / forecast ADC, with a 14-day floor and 30-day horizon. Guardrail G5:
- * stamp last successful model run; never show stale forecast as current.
- * Source: bi_supply + model (stockout_forecast).
- * DATA CONTRACT (mock: rm-forecast.json): commodity · days_left:int · floor_days:int · horizon_days:int
+ * Hub stock: days of cover remaining (Resource, Upcoming supply risks).
+ * One bar per hub x commodity with stock left, soonest first, from
+ * bi_supply.mart_supply_stockout_forecast (days_left = SOH / 12-month AMC x 30).
+ * Pairs already at zero stock are excluded in the gateway (they are the hero's
+ * out-of-stock count). The gateway caps the rows at 12; n_pairs is the true
+ * number of pairs with stock, so the line above the chart states both. The
+ * forecast is per hub, so a region filter keeps the hubs serving that region
+ * (gateway, epss_hub_catchment) and the line says so.
+ * DATA CONTRACT: commodity · hub · days_left:int · as_of · n_pairs:int · floor_days · horizon_days
  * reactsTo: geography · commodity.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { lollipop } from '../_shared/charts';
+import { numOrNull } from '../_shared/format';
+import { regionName } from '../_shared/reference';
+
+const asOfText = (v: unknown): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+};
+const hubShort = (h: unknown) => String(h ?? '').replace(/^EPSS\s+/i, '').replace(/\s+Hub$/i, '');
 
 const def: WidgetDef = {
   id: 'rm-forecast',
@@ -17,16 +28,20 @@ const def: WidgetDef = {
     const rows = await ctx.fetchData();
     if (!rows || !rows.length) { ctx.empty('No days-to-stockout forecast for the selected filters.'); return; }
     const t = ctx.theme;
-    const data = rows.map(r => ({ name: String(r.commodity ?? '-'), value: Number(r.days_left ?? 0) }))
-      .sort((a, b) => a.value - b.value).slice(0, 12);
-    const horizon = Number(rows[0]?.horizon_days ?? 30);
+    // The same commodity can appear once per hub, so each bar names its hub.
+    const data = rows.filter(r => numOrNull(r.days_left) != null).map(r => ({
+      name: r.hub ? `${String(r.commodity ?? '-')}, ${hubShort(r.hub)}` : String(r.commodity ?? '-'),
+      value: Number(r.days_left),
+    })).sort((a, b) => a.value - b.value);
+    if (!data.length) { ctx.empty('No days-to-stockout forecast for the selected filters.'); return; }
+    const total = numOrNull(rows[0]?.n_pairs);
+    const asOf = asOfText(rows[0]?.as_of);
+    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(ctx.filters.geography) : '';
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Commodities ordered by projected days until stockout, soonest first, from the latest forecast run.</p>
-      <div style="text-align:right;font-size:.72rem;color:${t.ink[3]};margin-bottom:.2rem">Batch, updated 2 days ago</div>
-      <div class="rm-fc-mount"></div>
-      <div style="font-size:.7rem;color:${t.ink[4]};margin-top:.35rem">14-day floor, ${horizon}-day horizon</div>`;
+      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.2rem">Soonest ${data.length}${total ? ` of ${total.toLocaleString()}` : ''} hub-commodity pairs${geo ? ` at hubs serving ${geo}` : ''}${asOf ? `, stock as of ${asOf}` : ''}</div>
+      <div class="rm-fc-mount"></div>`;
     const mount = ctx.el.querySelector('.rm-fc-mount') as HTMLElement;
-    return lollipop(mount, data, t, { xMax: Math.max(horizon + 4, ...data.map(d => d.value)) });
+    return lollipop(mount, data, t, { xMax: Math.max(5, Math.ceil(Math.max(...data.map(d => d.value)) * 1.15)) });
   },
 };
 export default def;

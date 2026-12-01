@@ -11,6 +11,23 @@ assigned to every facility, (5) ~50k synth dataValues over 36 months.
 Idempotent: UIDs are deterministic SHA-256 hashes of the shared IDs, so
 re-runs no-op for metadata; dataValueSets upserts on (DE, period, OU).
 Stdlib only — urllib, json, hashlib, random, base64, argparse, datetime.
+
+Demonstration scenario: NHDW_SCENARIO=<name> rescales the malaria values the
+scenario names (0_external/sources/scenarios/<name>.json) after the baseline
+facility-month is drawn, so the random stream and every other value are the
+same as without it. It only changes values that the baseline already reports
+(no new keys), so re-running without the scenario restores the baseline. The
+scenario name and SYNTH_VERSION are recorded in the DHIS2 dataStore
+(namespace nhdw-synth, key hmis).
+
+Dry run: --dry-run DIR writes the dataValues (and markers) this seed and the
+chained IDSR seed would push to DIR. Nothing is sent anywhere.
+
+Scenario delta: --scenario-delta (with NHDW_SCENARIO set) builds the HMIS and
+IDSR values twice in memory, without and with the scenario, and pushes ONLY the
+values that differ plus the two dataStore markers. No metadata, no deletes;
+every pushed value is printed (org unit, period, data element, old -> new).
+With --dry-run DIR it writes that list to DIR/scenario_delta.csv instead.
 """
 from __future__ import annotations
 
@@ -92,6 +109,12 @@ ENTITY_MODEL = REPO_ROOT / "bundle" / "seeds" / "entity-model" / "entity-model.y
 DEFAULT_BASE = os.environ.get("DHIS2_BASE_URL", "http://127.0.0.1:8080")
 DEFAULT_USER = os.environ.get("DHIS2_ADMIN_USER", "admin")
 DEFAULT_PASS = os.environ.get("DHIS2_ADMIN_PASSWORD", "district")
+
+SCENARIO_DIR = ROOT.parent / "scenarios"
+# Marker version stamped into the DHIS2 dataStore (nhdw-synth/hmis). 1 was the
+# seeder before it carried a marker; 2 adds the optional scenario.
+SYNTH_VERSION = 2
+MARKER_NAMESPACE = "nhdw-synth"
 
 DATASET_CODE = "HMIS_MONTHLY"
 DATASET_NAME = "HMIS Monthly"
@@ -454,6 +477,82 @@ def build_dataset(de_uids, cc_uid, facility_uids, required_attr_uids=None):
     return uid, payload
 
 
+# --- Demonstration scenario ----------------------------------------------
+def load_scenario():
+    """The scenario named by NHDW_SCENARIO, or None (the default)."""
+    name = os.environ.get("NHDW_SCENARIO", "").strip()
+    if not name or name.lower() in ("none", "off"):
+        return None
+    spec = SCENARIO_DIR / f"{name}.json"
+    if not spec.is_file():
+        raise SystemExit(f"NHDW_SCENARIO={name}: no scenario file at {spec}")
+    sc = json.loads(spec.read_text())
+    if sc.get("name") != name:
+        raise SystemExit(f"{spec}: name {sc.get('name')!r} does not match NHDW_SCENARIO={name}")
+    return sc
+
+
+def testing_available_share(scenario) -> dict:
+    """{month_id: 1 - days_without_stock / 30} for the hub x commodity the
+    scenario's testing follows, taken from the HCMIS generator's own stock
+    balance (loaded and run in memory: nothing is written or loaded)."""
+    h = (scenario or {}).get("hmis") or {}
+    follows = h.get("testing_follows")
+    if not follows:
+        return {}
+    import importlib.util
+    path = ROOT.parent / "HCMISWDM" / "scripts" / "synthesize_analytics.py"
+    spec = importlib.util.spec_from_file_location("synthesize_analytics", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = {}
+    for k, v in mod.scenario_stock_check().items():
+        hub, cid, month_id = k.split("|")
+        if hub == follows["hub"] and cid == follows["commodity"] and v["days_without_stock"] > 0:
+            out[month_id] = round(1 - v["days_without_stock"] / 30, 4)
+    return out
+
+
+def scenario_factors(scenario, fac: dict, month_id: str) -> dict:
+    """{indicator_id: multiplier} for one facility-month (empty when untouched).
+    case_uplift scales the surge woreda's malaria counts with its cases;
+    scenario["_testing_share"] (from testing_available_share) cuts the region's
+    testing and what follows from it (confirmed, treated) by the share of days
+    the hub had no RDT."""
+    h = (scenario or {}).get("hmis")
+    if not h or fac.get("region_id") != h["region"]:
+        return {}
+    out: dict[str, float] = {}
+    if fac.get("woreda_id") == h["woreda"] and month_id in h["case_uplift"]:
+        for iid in h["case_indicators"]:
+            out[iid] = out.get(iid, 1.0) * float(h["case_uplift"][month_id])
+    share = scenario.get("_testing_share", {})
+    if month_id in share:
+        for iid in h["testing_indicators"]:
+            out[iid] = out.get(iid, 1.0) * float(share[month_id])
+    return out
+
+
+def marker(scenario) -> dict:
+    m = {"generator": "seed_ethiopia", "synth_version": SYNTH_VERSION,
+         "scenario": scenario["name"] if scenario else None,
+         "synthetic": True}
+    if scenario and scenario.get("_testing_share"):
+        m["testing_available_share"] = scenario["_testing_share"]
+    return m
+
+
+def put_marker(api: "Dhis2", key: str, payload: dict) -> None:
+    """Create or replace one dataStore entry (PUT updates, POST creates)."""
+    path = f"/api/dataStore/{MARKER_NAMESPACE}/{key}"
+    try:
+        api._req("PUT", path, body=payload)
+    except RuntimeError as e:
+        if "-> 404" not in str(e):
+            raise
+        api._req("POST", path, body=payload)
+
+
 # --- Data values ----------------------------------------------------------
 def synth_value(rng: random.Random, ind: dict, fac: dict, month_idx: int,
                 gregorian_month: int) -> float:
@@ -489,7 +588,7 @@ def synth_value(rng: random.Random, ind: dict, fac: dict, month_idx: int,
 
 
 def gen_data_values(rng, indicators, facilities, months, fac_uid, ind_uid,
-                    cap: int):
+                    cap: int, scenario=None):
     """Yield {dataElement,period,orgUnit,value} dicts up to `cap`.
 
     Facility-month SUBMISSION model (see the Reporting model block above):
@@ -589,6 +688,12 @@ def gen_data_values(rng, indicators, facilities, months, fac_uid, ind_uid,
                 else:
                     v = synth_value(rng, ind, f, m_idx, gm)
                 vals[iid] = v
+            # Scenario: rescale AFTER the whole facility-month is drawn, so no
+            # draw (funnel binomials included) sees a changed value. Equal
+            # factors along MAL-RDT > MAL-CONF > MAL-TX-AL keep the funnel order.
+            for iid, k in scenario_factors(scenario, f, m["month_id"]).items():
+                if iid in vals:
+                    vals[iid] = float(max(0, int(round(vals[iid] * k))))
             # FUNNEL-COHERENT omission: element omission must not desync a
             # cascade. If a funnel PARENT is omitted this month, its
             # descendants are omitted too — a facility can't report "20 on
@@ -616,6 +721,122 @@ def gen_data_values(rng, indicators, facilities, months, fac_uid, ind_uid,
                     return
 
 
+# --- Dry run --------------------------------------------------------------
+def dry_run(out_dir, rng, scenario, regions, zones, woredas, facilities,
+            indicators, months, cap) -> int:
+    """Write the dataValues main() would push, then the chained IDSR seed's,
+    to out_dir. UIDs are the same deterministic ones the live run uses."""
+    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    _, _, fac_uid = build_orgunits(regions, zones, woredas, facilities)
+    ind_uid = {i["id"]: make_uid("de", i["id"]) for i in indicators}
+    n = 0
+    with open(out / "hmis_datavalues.csv", "w") as fh:
+        fh.write("dataElement,period,orgUnit,value\n")
+        for dv in gen_data_values(rng, indicators, facilities, months,
+                                  fac_uid, ind_uid, cap, scenario):
+            fh.write(f'{dv["dataElement"]},{dv["period"]},{dv["orgUnit"]},{dv["value"]}\n')
+            n += 1
+    (out / "hmis_marker.json").write_text(json.dumps(marker(scenario), indent=2) + "\n")
+    log(f"dry run: {n} HMIS dataValues -> {out}")
+    import importlib.util
+    _idsr = ROOT.parent / "IDSR" / "seed_idsr_dhis2.py"
+    _spec = importlib.util.spec_from_file_location("seed_idsr_dhis2", _idsr)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    return _mod.dry_run(out)
+
+
+# --- Scenario delta -------------------------------------------------------
+def _load_idsr():
+    """A FRESH copy of the IDSR seeder module (its RNG starts from its seed)."""
+    import importlib.util
+    path = ROOT.parent / "IDSR" / "seed_idsr_dhis2.py"
+    spec = importlib.util.spec_from_file_location("seed_idsr_dhis2", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _diff(off: list, on: list, label: str) -> list:
+    """Values in `on` that are new or different from `off`, in push order.
+    Refuses if the scenario would need a value REMOVED (delta never deletes)."""
+    before = {(v["dataElement"], v["period"], v["orgUnit"]): v["value"] for v in off}
+    after = {(v["dataElement"], v["period"], v["orgUnit"]) for v in on}
+    gone = [k for k in before if k not in after]
+    if gone:
+        raise SystemExit(f"{label}: scenario removes {len(gone)} value(s); delta mode never deletes")
+    return [(v, before.get((v["dataElement"], v["period"], v["orgUnit"])))
+            for v in on
+            if before.get((v["dataElement"], v["period"], v["orgUnit"])) != v["value"]]
+
+
+def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
+                   indicators, months) -> int:
+    if not scenario:
+        raise SystemExit("--scenario-delta needs NHDW_SCENARIO=<name>")
+    # HMIS: the same generator path, run twice from the same seed.
+    _, _, fac_uid = build_orgunits(regions, zones, woredas, facilities)
+    ind_uid = {i["id"]: make_uid("de", i["id"]) for i in indicators}
+    hmis_off = list(gen_data_values(random.Random(seed), indicators, facilities, months,
+                                    fac_uid, ind_uid, args.cap, None))
+    hmis_on = list(gen_data_values(random.Random(seed), indicators, facilities, months,
+                                   fac_uid, ind_uid, args.cap, scenario))
+    hmis_delta = _diff(hmis_off, hmis_on, "HMIS")
+    # IDSR: two fresh module copies, so each RNG starts from its seed.
+    idsr_off_mod, idsr_on_mod = _load_idsr(), _load_idsr()
+    idsr_api = None
+    if args.dry_run:
+        wor = idsr_off_mod.woredas_from_build()
+    else:
+        idsr_api = idsr_off_mod.Dhis2(args.base, args.user, args.password)
+        wor = idsr_off_mod.fetch_woredas(idsr_api)          # read-only GET
+    idsr_delta = _diff(idsr_off_mod.build_values(wor, idsr_off_mod.element_ids(), None),
+                       idsr_on_mod.build_values(wor, idsr_on_mod.element_ids(), scenario),
+                       "IDSR")
+    # Readable names for the list.
+    ou_name = {fac_uid[f["facility_id"]]: f["facility_id"] for f in facilities}
+    ou_name.update({u: c for lst in wor.values() for u, c in lst})
+    de_name = {u: i for i, u in ind_uid.items()}
+    de_name.update({u: f"IDSR-{dz}-{m}" for (dz, m), u in idsr_off_mod.element_ids().items()})
+    rows = [("HMIS", v, old) for v, old in hmis_delta] + [("IDSR", v, old) for v, old in idsr_delta]
+    log(f"scenario delta {scenario['name']}: {len(hmis_delta)} HMIS + {len(idsr_delta)} IDSR values")
+    lines = ["source,orgUnit,orgUnitCode,period,dataElement,dataElementCode,old,new"]
+    for src, v, old in rows:
+        lines.append(f'{src},{v["orgUnit"]},{ou_name.get(v["orgUnit"], "")},{v["period"]},'
+                     f'{v["dataElement"]},{de_name.get(v["dataElement"], "")},'
+                     f'{"" if old is None else old},{v["value"]}')
+        log(f"  {src} {ou_name.get(v['orgUnit'], v['orgUnit'])} {v['period']} "
+            f"{de_name.get(v['dataElement'], v['dataElement'])}: "
+            f"{'(none)' if old is None else old} -> {v['value']}")
+    hmis_mark = marker(scenario)
+    idsr_mark = idsr_on_mod.marker(scenario)
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        (out / "scenario_delta.csv").write_text("\n".join(lines) + "\n")
+        (out / "hmis_marker.json").write_text(json.dumps(hmis_mark, indent=2) + "\n")
+        (out / "idsr_marker.json").write_text(json.dumps(idsr_mark, indent=2) + "\n")
+        log(f"dry run: delta written to {out / 'scenario_delta.csv'} (nothing pushed)")
+        return 0
+    # Live: the same calls, auth and import strategy the full seed uses.
+    api = Dhis2(args.base, args.user, args.password)
+    api.ping()
+    BATCH = 5000
+    hv = [v for v, _ in hmis_delta]
+    for batch in chunks(hv, BATCH):
+        api.post("/api/dataValueSets", {"dataValues": batch},
+                 importStrategy="CREATE_AND_UPDATE", dryRun="false")
+    log(f"pushed {len(hv)} HMIS dataValues")
+    iv = [v for v, _ in idsr_delta]
+    for batch in chunks(iv, BATCH):
+        summary = idsr_api.post_datavalues(batch)
+        ic = summary.get("response", summary).get("importCount", {})
+        log(f"pushed {len(batch)} IDSR dataValues: {ic}")
+    put_marker(api, "hmis", hmis_mark)
+    idsr_on_mod.put_marker(idsr_api, "idsr", idsr_mark)
+    log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
+    return 0
+
+
 # --- Main -----------------------------------------------------------------
 def main() -> int:
     ap = argparse.ArgumentParser(description="Seed DHIS2 with NHDW Ethiopia model")
@@ -626,7 +847,12 @@ def main() -> int:
                     help="Only push metadata; skip generating dataValues.")
     ap.add_argument("--cap", type=int, default=DATAVALUE_CAP,
                     help="Max dataValues to push (default 50000).")
+    ap.add_argument("--dry-run", metavar="DIR",
+                    help="write the HMIS and IDSR dataValues and markers to DIR; contact nothing")
+    ap.add_argument("--scenario-delta", action="store_true",
+                    help="push only the HMIS + IDSR values the scenario changes, plus the markers")
     args = ap.parse_args()
+    scenario = load_scenario()
 
     seed = load_random_seed()
     rng = random.Random(seed)
@@ -647,6 +873,17 @@ def main() -> int:
     log(f"loaded: {len(regions)} regions, {len(zones)} zones, "
         f"{len(woredas)} woredas, {len(facilities)} facilities, "
         f"{len(indicators)} indicators, {len(months)} months")
+    if scenario:
+        scenario["_testing_share"] = testing_available_share(scenario)
+        log(f"scenario {scenario['name']} enabled; testing share from the HCMIS "
+            f"balance: {scenario['_testing_share']}")
+
+    if args.scenario_delta:
+        return scenario_delta(args, seed, scenario, regions, zones, woredas,
+                              facilities, indicators, months)
+    if args.dry_run:
+        return dry_run(args.dry_run, rng, scenario, regions, zones, woredas,
+                       facilities, indicators, months, args.cap)
 
     api = Dhis2(args.base, args.user, args.password)
     api.ping()
@@ -719,7 +956,7 @@ def main() -> int:
     buf = []
     BATCH = 5000
     for dv in gen_data_values(rng, indicators, facilities, months,
-                              fac_uid, ind_uid, args.cap):
+                              fac_uid, ind_uid, args.cap, scenario):
         buf.append(dv)
         if len(buf) >= BATCH:
             api.post("/api/dataValueSets",
@@ -737,6 +974,8 @@ def main() -> int:
         pushed += len(buf)
 
     log(f"pushed {pushed} dataValues total.")
+    put_marker(api, "hmis", marker(scenario))
+    log(f"marker {MARKER_NAMESPACE}/hmis: {marker(scenario)}")
 
     # Step 6 — IDSR weekly disease surveillance. IDSR is DHIS2 data (Ethiopia
     # reports weekly surveillance THROUGH DHIS2), so it is seeded HERE as part of

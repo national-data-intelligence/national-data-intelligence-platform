@@ -1,16 +1,22 @@
 /**
- * Cold-Chain & Safety (Resource §3).
- * answers.md Q3-rm-cold-chain · insight-notes: KEEP AND EXTEND (conditional on a backing source) —
- * cold-chain integrity linked to immunization safety. Guardrail: supporting card, not an alarm
- * without investigation; do not render an empty lineage as live (G5).
- * Source: bi_supply (cold-chain) + DHIS2 (immunization) + AEFI source.
+ * Cold-Chain & Safety (Resource, History and supporting evidence).
+ * Two measured national values for the latest month, from DHIS2 EPI reporting
+ * (bi_hmis.mart_epi_cold_chain_safety): temperature excursions and AEFI
+ * reports (mild + serious). No batch or recipient feed exists, so no batch or
+ * recipient cards; AEFI reports are counted in the same month, not linked to
+ * the excursions.
  *
- * DATA CONTRACT (mock: rm-cold-chain.json) — single row:
- *   temperature_excursions:int · affected_batches:int · recipients_exposed:int ·
- *   linked_aefi_events:int · batch_notes:str
+ * DATA CONTRACT, single row: month_id:'YYYY-MM' · temperature_excursions:int · aefi_reports:int
  * reactsTo: geography · period.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
+import { iconCard } from '../_shared/charts';
+import { naHtml, numOrNull } from '../_shared/format';
+
+const monthName = (v: unknown): string => {
+  const m = /^(\d{4})-(\d{2})/.exec(String(v ?? ''));
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+};
 
 const def: WidgetDef = {
   id: 'rm-cold-chain',
@@ -19,27 +25,16 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No cold-chain safety data for the selected filters.'); return; }
     const t = ctx.theme;
-    // Shared card DNA — matched to the Overview Headline stat cards (paper surface, soft shadow,
-    // radius 16, even padding, colored icon chip on one top row). Four distinct on-palette accents.
-    const tint = (hex: string, a: number) => {
-      const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
-      const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-    };
+    const month = monthName(r.month_id);
+    const extra = month ? `<div style="font-size:.72rem;color:${t.ink[3]}">${month}</div>` : '';
+    const val = (v: unknown) => (numOrNull(v) == null ? naHtml() : Number(v).toLocaleString());
     const tiles = [
-      { v: Number(r.temperature_excursions ?? 0), icon: 'i-thermo', col: t.status.watch, label: 'Temperature excursions', sub: 'logged this quarter' },
-      { v: Number(r.affected_batches ?? 0), icon: 'i-package', col: t.navy['600'], label: 'Affected batches', sub: String(r.batch_notes ?? '') },
-      { v: Number(r.recipients_exposed ?? 0), icon: 'i-users', col: t.status.info, label: 'Recipients exposed', sub: 'doses, FHIR-linked' },
-      { v: Number(r.linked_aefi_events ?? 0), icon: 'i-syringe', col: t.status.alert, label: 'Linked AEFI events', sub: 'mild and serious' },
+      { v: r.temperature_excursions, icon: 'i-thermo', col: t.status.watch, label: 'Temperature excursions, latest month' },
+      { v: r.aefi_reports, icon: 'i-syringe', col: t.status.alert, label: 'AEFI reports, latest month' },
     ];
     ctx.el.innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:1rem;height:100%">
-        ${tiles.map(x => `<div style="background:${t.paper};border-radius:16px;padding:1rem 1.1rem;box-shadow:var(--shadow-1);display:flex;flex-direction:column;justify-content:center;gap:.35rem;min-width:0">
-          <div style="display:flex;align-items:center;gap:.55rem">
-            <span style="display:inline-grid;place-items:center;width:32px;height:32px;border-radius:8px;background:${tint(x.col, 0.12)};color:${x.col};flex-shrink:0"><svg class="ico" aria-hidden="true"><use href="#${x.icon}"/></svg></span>
-            <span style="font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:${t.ink[3]}">${x.label}</span>
-          </div>
-          <div style="font-size:1.9rem;font-weight:800;letter-spacing:-.03em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1;margin-top:.1rem">${x.v.toLocaleString()}</div>
-          <div style="font-size:.72rem;color:${t.ink[3]}">${x.sub}</div></div>`).join('')}
+      <div style="display:grid;grid-template-columns:1fr;grid-auto-rows:1fr;gap:1rem;height:100%">
+        ${tiles.map(x => iconCard(t, { label: x.label, value: val(x.v), icon: x.icon, color: x.col, extra })).join('')}
       </div>`;
     return () => { /* pure DOM */ };
   },

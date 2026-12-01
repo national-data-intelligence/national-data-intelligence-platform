@@ -39,11 +39,16 @@ objstore_creds || { warn "object-store credentials not readable"; exit 1; }
 objstore_pf 19000
 objstore_alias
 
+# NHDW_ML_ONLY="ears,outbreak": limit this run to the named packages (mirror,
+# train, predict, drift) so a retrain of some models never touches the others.
+# Unset = every package, as before.
+ONLY=",${NHDW_ML_ONLY:-},"
 MODELS=()
 for dir in "$SEEDS"/*/; do
   name=$(basename "$dir")
   [ "$name" = "_template" ] && continue
   [ -f "$dir/manifest.yaml" ] || continue
+  [ "$ONLY" = ",," ] || [[ "$ONLY" == *",$name,"* ]] || continue
   MODELS+=("$name")
   "$MC" --config-dir "$OS_MC_CFG" mirror --quiet --overwrite "$dir" "L/nhdw-artifacts/ml-packages/$name/current" \
     && ok "package $name → ml-packages/$name/current/" \

@@ -1,27 +1,29 @@
 /**
- * rm-stockout-risk-kpi — Commodities at stockout risk (ML-model serving tile).
+ * rm-stockout-risk-kpi: Upcoming supply risks strip.
  *
- * The model→BI serving seam of the ML lifecycle: train → predict-batch
- * (ops_ml.ml_predictions) → this KPI. It reads the `stockout_forecast` model's
- * latest batch predictions STRAIGHT from the governed gateway ML endpoint
- * (GET /api/ml/stockout_forecast/predictions, class PRG/DC.PRO — analysts &
- * decision-makers), via fetchEntity. No mart and no gateway fetcher: the ML
- * route is already OPA-gated, so binding to the model is just the path segment.
+ * One definition of "projected out" for the section (M4, gateway fetcher on
+ * bi_supply.mart_supply_stockout_forecast): hub x commodity pairs with stock
+ * left whose projected days of cover fall within the stockout_forecast model
+ * horizon (30 days), and the distinct commodities among them. The soonest pair
+ * comes from the same rows rm-forecast charts. A region filter keeps the hubs
+ * serving that region (gateway, epss_hub_catchment); the national model cell
+ * stays national and says so.
  *
- * Each prediction row is one commodity (the flat forecast schema stores
- * district = commodity_name) carrying attrs.projected_days_remaining from the
- * Holt-Winters consumption forecast. The headline counts commodities whose
- * projected cover falls inside the replenishment HORIZON. Everything is
- * real-or-empty: a denied/empty read renders the standard empty state — never a
- * fabricated number.
+ * The national ML model (GET /api/ml/stockout_forecast/predictions, via
+ * fetchEntity) is shown beside it under the same 30-day horizon. Its rows are
+ * one per commodity at national level, so it can read lower than the hub count:
+ * a single hub can run short while national stock still covers it.
+ * Everything is real-or-empty: a denied/empty read leaves that cell out.
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { kpiStrip, type KpiCell } from '../_shared/charts';
+import { NA, numOrNull } from '../_shared/format';
+import { regionName } from '../_shared/reference';
 
 const MODEL = 'stockout_forecast';
-// One procurement/replenishment cycle. Stated in the tile so the count is never
-// ambiguous; the model itself emits projected days-of-cover per commodity.
-const HORIZON_DAYS = 90;
+// The model horizon (bundle/seed-pack/app/ml/stockout_forecast/params.yaml);
+// the gateway's M4 uses the same value and returns it as horizon_days.
+const HORIZON_DAYS = 30;
 
 /** projected days-of-cover for a prediction row (jsonb attrs → number). */
 function daysLeft(r: Record<string, any>): number {
@@ -29,54 +31,73 @@ function daysLeft(r: Record<string, any>): number {
   return Number.isFinite(v) ? v : Infinity;
 }
 
+const hubShort = (h: unknown) => String(h ?? '').replace(/^EPSS\s+/i, '').replace(/\s+Hub$/i, '');
+
 const def: WidgetDef = {
   id: 'rm-stockout-risk-kpi',
-  // The ML endpoint returns the latest batch run for the whole commodity set;
-  // it is not geography/period sliced, so this tile does not react to the bar.
-  reactsTo: [],
+  reactsTo: ['geography', 'commodity'],
   async render(ctx: WidgetCtx) {
-    const rows = await ctx.fetchEntity(`/gw/ml/${MODEL}/predictions`, { limit: '500' });
-    if (!rows || rows.length === 0) {
-      ctx.empty('No stockout forecast available yet — run the stockout_forecast '
-        + 'batch prediction to populate this.');
-      return;
+    const [hubRows, mlRows] = await Promise.all([
+      ctx.fetchData(),
+      ctx.fetchEntity(`/gw/ml/${MODEL}/predictions`, { limit: '500' }),
+    ]);
+    const p = hubRows?.[0];
+    const t = ctx.theme;
+    const horizon = numOrNull(p?.horizon_days) ?? HORIZON_DAYS;
+    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(ctx.filters.geography) : '';
+    const cells: KpiCell[] = [];
+
+    if (p) {
+      const pairs = numOrNull(p.pairs_30d);
+      const comms = numOrNull(p.commodities_30d);
+      const withStock = numOrNull(p.pairs_with_stock);
+      const commTotal = numOrNull(p.commodities_total);
+      cells.push({
+        icon: 'i-alert',
+        iconColor: t.navy['600'],
+        label: `Commodities out within ${horizon} days`,
+        value: comms == null ? NA : String(comms),
+        status: comms ? 'alert' : 'good',
+        foot: `${geo ? `At hubs serving ${geo}` : 'At one or more hubs'}${commTotal ? `, of ${commTotal}` : ''}`,
+      });
+      cells.push({
+        icon: 'i-package',
+        iconColor: t.navy['600'],
+        label: `Hub-commodity pairs out in ${horizon} days`,
+        value: pairs == null ? NA : pairs.toLocaleString(),
+        status: pairs ? 'alert' : 'good',
+        foot: `${withStock ? `Of ${withStock.toLocaleString()} with stock` : ''}${geo ? `${withStock ? ', ' : ''}hubs serving ${geo}` : ''}`,
+      });
+      const soonDays = numOrNull(p.soonest_days);
+      cells.push({
+        icon: 'i-clock',
+        iconColor: t.navy['600'],
+        label: 'Soonest to run out',
+        value: String(p.soonest_commodity ?? NA),
+        sub: p.soonest_commodity
+          ? `${p.soonest_hub ? `${hubShort(p.soonest_hub)} hub, ` : ''}${soonDays == null ? 'cover unknown' : `${soonDays} days of cover`}`
+          : undefined,
+        status: 'watch',
+      });
     }
 
-    const total = rows.length;
-    const atRisk = rows.filter(r => daysLeft(r) < HORIZON_DAYS).length;
-    const soonest = rows.reduce((a, b) => (daysLeft(b) < daysLeft(a) ? b : a));
-    const soonestDays = daysLeft(soonest);
-    const t = ctx.theme;
-
-    const cells: KpiCell[] = [
-      {
-        icon: 'i-alert',
-        iconColor: atRisk > 0 ? t.status.alert : t.status.good,
-        label: 'Commodities at stockout risk',
+    // The model rows are one per commodity (district = commodity name), so a
+    // picked commodity narrows them the same way it narrows the hub rows.
+    const pick = ctx.filters.commodity && ctx.filters.commodity !== 'all' ? String(ctx.filters.commodity) : null;
+    const ml = (mlRows ?? []).filter(r => !pick || String(r.district) === pick);
+    if (ml.length) {
+      const atRisk = ml.filter(r => daysLeft(r) <= horizon).length;
+      cells.push({
+        icon: 'i-chart-line',
+        iconColor: t.navy['600'],
+        label: `National model, out in ${horizon} days`,
         value: String(atRisk),
         status: atRisk > 0 ? 'alert' : 'good',
-        foot: `within ${HORIZON_DAYS} days · ${MODEL} @champion`,
-      },
-      {
-        icon: 'i-package',
-        iconColor: t.status.watch,
-        label: 'Soonest to run out',
-        value: (soonest.district as string) || '—',
-        sub: Number.isFinite(soonestDays)
-          ? `${Math.round(soonestDays)} days of cover left`
-          : 'cover unknown',
-        status: 'watch',
-      },
-      {
-        icon: 'i-info',
-        iconColor: t.status.info,
-        label: 'Commodities forecast',
-        value: String(total),
-        status: 'info',
-        foot: 'latest batch run',
-      },
-    ];
-    return kpiStrip(ctx.el, cells, t, 3);
+        foot: `Of ${ml.length} commodities`,
+      });
+    }
+    if (!cells.length) { ctx.empty('No stockout projection available for the selected filters.'); return; }
+    return kpiStrip(ctx.el, cells, t, 4);
   },
 };
 export default def;

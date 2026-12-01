@@ -327,6 +327,9 @@ code, pre { font-family: var(--font-mono); font-size: 0.85em; background: #f1f5f
 .kpi-tgt { font-size: 0.68rem; color: var(--ink-4); margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid rgba(15,23,42,0.05); }
 
 /* ═══ Status pill ═══ */
+/* A value the data does not have (widgets/_shared/format.ts naHtml). */
+.na { color: var(--ink-3, #667085); cursor: help; }
+
 .pill {
   display: inline-flex; align-items: center; gap: 0.35rem;
   padding: 0.18rem 0.55rem;

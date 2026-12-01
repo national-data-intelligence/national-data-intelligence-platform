@@ -178,7 +178,7 @@ def _fallback_manifest(key: str) -> dict[str, Any]:
         "key": key, "label": "Default", "_fallback": True,
         "country": {"name": "", "official_name": "", "adjective": "", "iso2": "", "iso3": ""},
         "ministry": {"abbr": "", "name": "Ministry of Health", "native_name": ""},
-        "platform": {"name": "National Health Data Warehouse", "abbr": "NHDW",
+        "platform": {"name": "Data Intelligence Platform", "abbr": "Palladium",
                      "native_name": ""},
         "geography": {"levels": [
             {"code": "admin1", "singular": "Region", "plural": "Regions"},

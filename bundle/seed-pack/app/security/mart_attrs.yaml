@@ -146,8 +146,22 @@
   granularity: aggregate
   default_sensitivity: default
   description: "Per-source completeness/validity + reporting-timeliness metrics."
+- schema_name: bi_quality
+  table_name: mart_registry_linkage
+  subject: PRG
+  data_class: DC.PRF
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row per MFR facility: whether a DHIS2 facility org unit resolves to it (registry linkage)."
 
 # ── Supply chain (bi_supply) ────────────────────────────────────────────
+- schema_name: bi_supply
+  table_name: mart_priority_concern
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row per region and disease: recent cases, the response commodity with the fewest months of stock, a priority band from written rules and its reason."
 - schema_name: bi_supply
   table_name: mart_resource_allocation
   subject: PRD

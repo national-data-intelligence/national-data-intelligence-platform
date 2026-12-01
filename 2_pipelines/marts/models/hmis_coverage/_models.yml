@@ -51,10 +51,16 @@ models:
     description: |
       Month × national EPI safety surveillance — cold-chain temperature
       excursions + AEFI (mild/serious), from the DHIS2 monthly dataValues.
-      Backs rm-cold-chain (honest 2-KPI safety strip).
+      A measure is NULL for a month with no value for its indicator (not 0);
+      aefi_total is NULL unless both AEFI parts are reported. Backs
+      rm-cold-chain (honest 2-KPI safety strip).
     columns:
       - name: month_id
         tests: [not_null, unique]
+      - name: aefi_total
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "= aefi_mild + aefi_serious OR aefi_total IS NULL"
   - name: mart_hmis_indicator_coverage
     description: |
       HMIS reporting completeness at (region × woreda × programme × indicator

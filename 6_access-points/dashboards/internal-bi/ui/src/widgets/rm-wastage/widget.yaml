@@ -1,5 +1,5 @@
 id: rm-wastage
-title: Wastage & Consistency
+title: "Wastage, % of received units"
 kind: treemap
 requires:
   subject: PRD

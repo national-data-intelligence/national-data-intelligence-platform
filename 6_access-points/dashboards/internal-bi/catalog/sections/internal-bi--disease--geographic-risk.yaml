@@ -1,8 +1,7 @@
 id: internal-bi/disease/geographic-risk
 page_id: internal-bi/disease
-title: Geographic Risk
-description: "Where disease burden and response readiness concentrate by region. Click a region to see its worst-affected woredas."
-ordering: 20
+title: Risks and context
+ordering: 30
 columns: 12
 dense: true
 widgets:
@@ -10,3 +9,11 @@ widgets:
   col_span: 12
   row_span: 4
   ordering: 0
+- id: dz-climate-ts
+  col_span: 7
+  row_span: 2
+  ordering: 1
+- id: dz-climate-corr
+  col_span: 5
+  row_span: 2
+  ordering: 2

@@ -1,5 +1,5 @@
 id: rm-stock-heatmap
-title: "National Stock Distribution"
+title: "Months of stock by region"
 kind: heatmap
 requires:
   subject: PRD

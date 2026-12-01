@@ -267,6 +267,26 @@ if [ "$changed_input" = "all" ] || touched "7_security/opa/" || touched "bundle/
   grep -E "✓|PASS" "$RUNTMP"/ci-opa.log | tail -4
 fi
 
+# A deployment left on a hand-imported tag (a hotfix image) keeps that tag
+# through a restart, so the image built above would never run and the merged
+# code would not reach the cluster. Point every container that runs the same
+# image repository at the tag just built, so live always runs what develop holds.
+for c in "${COMPONENTS[@]}"; do
+  IFS='|' read -r prefix image dockerfile context deploy <<<"$c"
+  case " ${BUILT[*]} " in *" $image "*) ;; *) continue ;; esac
+  pairs="$(kubectl -n "$NS" get "deploy/$deploy" \
+    -o jsonpath='{range .spec.template.spec.containers[*]}{.name}={.image}{"\n"}{end}' 2>/dev/null || true)"
+  while IFS='=' read -r cname cimage; do
+    [ -n "$cname" ] || continue
+    if [ "${cimage%:*}" = "${image%:*}" ] && [ "$cimage" != "$image" ]; then
+      log "deploy/$deploy container $cname ran $cimage; pointing it at $image"
+      if ! kubectl -n "$NS" set image "deploy/$deploy" "$cname=$image" >/dev/null; then
+        echo "  ✗ could not point deploy/$deploy at $image"; exit 1
+      fi
+    fi
+  done <<<"$pairs"
+done
+
 # restart rebuilt workloads (+ the gateway on a reseed, so it reloads the
 # catalog/RBAC caches) now that the policy matches the code
 if [ "$RESEED" = 1 ] || [ "$changed_input" = "all" ]; then
