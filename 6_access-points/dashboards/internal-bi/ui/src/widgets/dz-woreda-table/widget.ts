@@ -51,8 +51,10 @@ const def: WidgetDef = {
       { id: 'change', label: 'Change' },
       { id: 'incidence', label: `Incidence per 100,000, last ${weeks}` },
       { id: 'deaths', label: 'Deaths' },
-      { id: 'stock', label: 'Region commodities with 1+ month of stock', format: 'pct' },
-      { id: 'reporting', label: 'Reporting completeness', format: 'pct' },
+      // Percent cells start under their column titles like every other column
+      // (the shared percent format right-aligns them away from the title).
+      { id: 'stock', label: 'Region commodities with 1+ month of stock', format: 'pct', cellClass: () => 'text-align:left' },
+      { id: 'reporting', label: 'Reporting completeness', format: 'pct', cellClass: () => 'text-align:left' },
     ];
 
     ctx.el.innerHTML = `
