@@ -1,15 +1,19 @@
 /**
  * Stockout Watch: headline for the Resource page (Current stock position).
+ * The card keeps the live layout: the headline tile across the top (value, the
+ * commodity total and month, and two status pills), then the estimated
+ * services missed tile. The unsupported Services exposed tile is removed
+ * (owner decision).
  * Scope follows the region filter: with none it is national, with a region it
  * is that region (stock summed over the hubs serving it, catchment share).
  *
  * Headline: commodities under 3 months of stock in the scope, of those with a
  * months-of-stock value, latest stock month (gateway rm-hero, region stock mart).
  * Out of stock now: hub x commodity pairs at zero stock at the hubs serving the
- * scope (M3), with the active episode behind it (days without stock, start,
- * as-of date). The pill opens the episode row in the table below.
- * Estimated services missed: shown only when the estimate covers one service
- * indicator; unlike services are never added into one number.
+ * scope (M3); the active episode behind it (days without stock, start, as-of
+ * date) is in the pill's hover text, and the pill opens the episode table.
+ * Estimated services missed: the gateway returns a figure only when the
+ * estimate covers one service indicator; unlike services are never added.
  *
  * DATA CONTRACT (single row): commodities_at_risk · commodities_total ·
  *   commodity_region_pairs · total_region_pairs · regions_in_scope · data_month ·
@@ -39,90 +43,70 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No stockout headline data for the selected filters.'); return; }
     const t = ctx.theme;
+    // Shared card DNA, as on the Overview Headline stat cards: paper surface,
+    // soft shadow, radius 16, even padding, no border.
     const tint = (hex: string, a: number) => {
       const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
       const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
     };
-    const pillStyle = (col: string) => `display:inline-flex;align-items:center;gap:.3rem;align-self:flex-start;max-width:100%;padding:.15rem .55rem;border-radius:999px;background:${tint(col, 0.10)};color:${col};font-size:.8rem;font-weight:700;border:0;font-family:inherit;text-align:left`;
-    const dot = '<span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor;flex-shrink:0"></span>';
-    const clip = '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">';
+    const pill = (col: string, text: string, tip: string, cls = '') => `<span${cls ? ` class="${cls}" role="button" tabindex="0"` : ''} data-tip-text="${esc(tip)}" style="display:inline-flex;align-items:center;gap:.3rem;align-self:flex-start;padding:.15rem .5rem;border-radius:999px;background:${tint(col, 0.10)};color:${col};font-size:.8rem;font-weight:700${cls ? ';cursor:pointer' : ''}">
+      <span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor"></span>${text}</span>`;
 
     const atRisk = numOrNull(r.commodities_at_risk);
     const total = numOrNull(r.commodities_total);
     const month = monthName(r.data_month);
+    const national = !ctx.filters.geography || ctx.filters.geography === 'all';
 
-    // One status chip: out of stock now, with the active episode behind it. A
-    // button: it opens the episode in the table under this card. The days and
-    // dates are in its hover text.
+    // Out of stock now (M3), kept apart from the projections. The episode
+    // behind it (days without stock, start and as-of date) is in the hover text.
     const outPairs = numOrNull(r.pairs_out);
+    const outMonth = monthName(r.out_as_of);
+    const outText = `Out of stock now: ${outPairs == null ? NA : outPairs.toLocaleString()} hub-commodity pairs`
+      + (outMonth && outMonth !== month ? `, ${outMonth}` : '');
     const days = numOrNull(r.active_days_out);
     const derived = r.active_basis === 'derived_from_demand';
-    const asOf = r.active_as_of ? fmtDate(r.active_as_of) : '';
-    let outPill = '';
-    if (outPairs) {
-      const what = r.active_commodity ? `${esc(r.active_commodity)} at ${esc(hubShort(r.active_hub))}` : `${outPairs.toLocaleString()} hub-commodity pairs`;
-      const more = outPairs > 1 ? ` and ${(outPairs - 1).toLocaleString()} more` : '';
-      const dur = days == null ? '' : derived
-        ? ` ${fmtNum(days)} days without stock to ${asOf}.`
-        : ' Days without stock not measured.';
-      const title = `${TOOLTIPS['rm-hero:out-of-stock']} Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: ${r.out_where ?? ''}.`
-        + dur + (derived && r.active_start_date ? ` Out from ${fmtDate(r.active_start_date)}.` : '');
-      outPill = `<button type="button" class="rm-hero-out" data-tip-text="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}${clip}Out of stock now: ${what}${more}</span></button>`;
-    } else {
-      outPill = `<span data-tip-text="${esc(TOOLTIPS['rm-hero:out-of-stock'])}" style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
-    }
-    // The commodity total, the month and the region-commodity pairs go in the
-    // hover text of the headline, not under it.
+    const episode = !outPairs || !r.active_commodity ? ''
+      : ` ${String(r.active_commodity)} at ${hubShort(r.active_hub)}`
+        + (days == null ? '.' : derived
+          ? `: ${fmtNum(days)} days without stock${r.active_start_date ? ` from ${fmtDate(r.active_start_date)}` : ''}${r.active_as_of ? ` to ${fmtDate(r.active_as_of)}` : ''}.`
+          : ': days without stock not measured.');
+    const outTip = `${TOOLTIPS['rm-hero:out-of-stock']} Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: `
+      + (outPairs ? String(r.out_where ?? '') : 'none') + '.' + episode;
     const pairs = numOrNull(r.commodity_region_pairs);
     const pairsTotal = numOrNull(r.total_region_pairs);
-    const heroTip = TOOLTIPS['rm-hero:under-3m']
-      + (atRisk != null && total ? ` ${atRisk.toLocaleString()} of ${total.toLocaleString()} commodities${month ? `, ${month}` : ''}.` : '')
-      + (pairs != null && pairsTotal ? ` ${pairs.toLocaleString()} of ${pairsTotal.toLocaleString()} region and commodity pairs are under 3 months.` : '');
-    const extra = `<div style="display:flex;min-width:0">${outPill}</div>`;
+    const pills = [
+      pill(outPairs ? t.status.alert : t.ink[3], outText, outTip, outPairs ? 'rm-hero-out' : ''),
+      pairs == null || !pairsTotal ? ''
+        : pill(t.status.watch, `${pairs.toLocaleString()} of ${pairsTotal.toLocaleString()} region-commodity pairs under 3 months`,
+          `Region and commodity pairs with under 3 months of stock${month ? `, ${month}` : ''}. Source: EPSS hub stock records (HCMIS).`),
+    ].join('');
+    const extra = `<div style="font-size:.8rem;color:${t.ink[3]}">${total ? `of ${total.toLocaleString()} commodities` : ''}${total && month ? ', ' : ''}${month}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:.35rem">${pills}</div>`;
 
-    // Missed services: one service indicator only, never a sum of unlike services.
-    const nServ = numOrNull(r.estimated_services) ?? 0;
+    // Estimated services missed: one service indicator only. With several
+    // services the gateway returns no total, so the dash shows.
     const missed = numOrNull(r.estimated_missed);
+    const missedTo = monthName(r.missed_window_end);
     const m1 = monthName(r.estimate_first_month), m2 = monthName(r.estimate_last_month);
     const estMonths = m1 && m2 ? (m1 === m2 ? m1 : `${m1} to ${m2}`) : '';
-    const missedTo = monthName(r.missed_window_end);
-    const liveLabel = missedTo ? `Estimated services missed, last 12 months to ${missedTo}` : 'Estimated services missed';
-    let missedCard = '';
-    if (nServ === 1 && missed != null) {
-      const ind = String(r.estimated_indicator ?? '');
-      missedCard = iconCard(t, {
-        label: `Estimated services missed, ${esc(ind)}${estMonths ? `, ${estMonths}` : ''}`,
-        value: fmtCount(missed),
-        icon: 'i-trend-down', color: t.navy['600'],
-      });
-    } else if (nServ > 1) {
-      missedCard = iconCard(t, {
-        label: liveLabel,
-        value: `${nServ} services`,
-        icon: 'i-trend-down', color: t.navy['600'],
-      });
-    } else {
-      missedCard = iconCard(t, {
-        label: liveLabel,
-        value: naHtml(),
-        icon: 'i-trend-down', color: t.navy['600'],
-      });
-    }
+    const nServ = numOrNull(r.estimated_services) ?? 0;
+    const missedTip = TOOLTIPS['rm-hero:missed']
+      + (missed != null && r.estimated_indicator ? ` Service: ${String(r.estimated_indicator)}${estMonths ? `, ${estMonths}` : ''}.` : '')
+      + (missed == null && nServ > 1 ? ` The estimate covers ${nServ} different services, which are not added into one number.` : '');
+    const heroTip = TOOLTIPS['rm-hero:under-3m'];
 
-    // The metrics sit straight on the Stockout Watch card: no inner card
-    // background, shadow or border.
-    const missedTip = TOOLTIPS['rm-hero:missed'] + (nServ === 1 && r.estimated_indicator ? ` Service: ${String(r.estimated_indicator)}${estMonths ? `, ${estMonths}` : ''}.` : '');
     ctx.el.innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
-        <div class="rm-hero-tile" data-tip-text="${esc(heroTip)}">${iconCard(t, { label: 'Commodities under 3 months of stock', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
-        <div class="rm-hero-tile" data-tip-text="${esc(missedTip)}">${missedCard}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
+        <div style="grid-column:1 / -1" data-tip-text="${esc(heroTip)}">${iconCard(t, { label: national ? 'Commodities under 3 months, national' : 'Commodities under 3 months', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
+        <div style="grid-column:1 / -1;min-width:0" data-tip-text="${esc(missedTip)}">${iconCard(t, { label: missedTo ? `Estimated services missed, last 12 months to ${missedTo}` : 'Estimated services missed', value: missed == null ? naHtml() : fmtCount(missed), icon: 'i-trend-down', color: t.navy['600'] })}</div>
       </div>`;
-    ctx.el.querySelectorAll<HTMLElement>('.rm-hero-tile').forEach(w => {
-      const c = w.firstElementChild as HTMLElement | null;
-      if (c) Object.assign(c.style, { background: 'transparent', boxShadow: 'none', border: '0', borderRadius: '0', padding: '0' });
-    });
-    const btn = ctx.el.querySelector<HTMLButtonElement>('.rm-hero-out');
-    if (btn) btn.onclick = () => ctx.host.focusWidget('rm-events');
+    // The out-of-stock pill opens the episode table (keyboard and touch too).
+    const out = ctx.el.querySelector<HTMLElement>('.rm-hero-out');
+    if (out) {
+      const go = (e: Event) => { e.stopPropagation(); ctx.host.focusWidget('rm-events'); };
+      out.onclick = go;
+      out.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } };
+    }
     return () => { /* pure DOM */ };
   },
 };

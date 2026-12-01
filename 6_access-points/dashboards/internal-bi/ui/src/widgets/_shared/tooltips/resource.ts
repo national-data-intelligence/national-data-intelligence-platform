@@ -11,7 +11,7 @@ export const TOOLTIPS: Record<string, string> = {
   'rm-statboard:adequacy': 'Commodities with 3 or more months of stock, out of the commodities with a months-of-stock value, in the latest stock month. Source: EPSS hub stock records (HCMIS).',
   'rm-statboard:mos': 'Average months of stock across commodities in the latest stock month. An average can hide a shortage at a single hub. Source: EPSS hub stock records (HCMIS).',
   'rm-statboard:stockout': 'Commodities with less than 1 month of stock left in the latest stock month. Source: EPSS hub stock records (HCMIS).',
-  'rm-statboard:wastage': 'Units reported expired or damaged in the latest month, for the whole country. There is no breakdown by region. Source: EPSS hub stock records (HCMIS).',
+  'rm-statboard:wastage': 'Units reported expired or damaged in the latest month, for the whole country. There is no breakdown by region, so with a region picked it shows a dash. Source: EPSS hub stock records (HCMIS).',
 
   'rm-events': 'Each row is one stockout episode of a commodity at a hub. Days out are measured from requested and issued quantities where those exist, otherwise from month-end stock. Source: EPSS hub stock records (HCMIS).',
   'rm-stock-heatmap': 'Months of stock left for each commodity in each region, in the latest stock month. Red is low stock, green is healthy. Source: EPSS hub stock records (HCMIS).',
@@ -34,7 +34,7 @@ export const TOOLTIPS: Record<string, string> = {
   'rm-stockout-impact': 'Tests or services estimated as not delivered during stockouts, by commodity and region, over the last 12 months. Worked out from the services delivered on days with stock. Source: DHIS2 and EPSS hub stock records.',
 
   // History and supporting evidence
-  'rm-wastage': 'Units expired or damaged as a share of units received, by commodity, over the selected period, for the whole country. Source: EPSS stock records (HCMIS).',
+  'rm-wastage': 'Units expired or damaged as a share of units received, by commodity, over the selected period, for the whole country. Tile colour runs from green for the lowest rate shown to red for the highest. Source: EPSS stock records (HCMIS).',
   'rm-wastage:high': 'High wastage: 10% or more of received units expired or damaged.',
   'rm-wastage:moderate': 'Moderate wastage: from 3% to under 10% of received units expired or damaged.',
   'rm-wastage:low': 'Low wastage: under 3% of received units expired or damaged.',
