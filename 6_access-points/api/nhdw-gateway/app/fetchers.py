@@ -1713,7 +1713,7 @@ FETCHERS["ov-act-first-woredas"] = Fetcher(
     subject="PRG", data_class="DC.PRO", geo_col="region_id", prog_col="programme_id",
     sql=lambda t, w: (
         f"WITH r AS (SELECT c.*, row_number() OVER (ORDER BY c.priority_order, c.worst_mos NULLS LAST, "
-        f"c.cases_4w DESC, c.region_id, c.disease_code) AS rank FROM {t}{w} c) "
+        f"c.cases_4w DESC, c.region_id, c.disease_code) AS rank FROM (SELECT * FROM {t}{w}) c) "
         f"SELECT CAST(rank AS integer) AS rank, priority_band, region_id, disease_code, disease_label, programme_id, "
         f"hotspot_woreda_name, CAST(hotspot_cases_4w AS bigint) AS hotspot_cases_4w, "
         f"CAST(cases_4w AS bigint) AS cases_4w, CAST(cases_prior_4w AS bigint) AS cases_prior_4w, "

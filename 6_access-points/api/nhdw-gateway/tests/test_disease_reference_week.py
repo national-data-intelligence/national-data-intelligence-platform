@@ -17,6 +17,8 @@ week and honour the filters they advertise.
      mart_source_health and never reads the IDSR case column
   7. ov-trust-silent counts facilities without a linked HCMIS record
   8. ov-disease-snapshot and ov-act-first-woredas return the partial week apart
+  9. a region or programme filter never lands between a table and its alias
+     (every registered fetcher; ov-act-first-woredas failed under a region)
 
 No database or Trino: the SQL is captured from an in-process stand-in.
 
@@ -27,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import re
 from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -136,6 +139,20 @@ async def main() -> None:
     for wid in ("ov-disease-snapshot", "ov-act-first-woredas", "ov-brief", "dz-kpi-strip"):
         sql = await sql_for(wid, {"model": "ears"} if wid == "ov-disease-snapshot" else {})
         check(f"{wid}: returns the partial week's count", "cases_partial_week" in sql)
+
+    print("9. scope filters keep the SQL valid")
+    keywords = {"AND", "OR", "GROUP", "ORDER", "UNION", "LIMIT", "HAVING", "WINDOW", "EXCEPT",
+                "INTERSECT", "FETCH", "OFFSET", "THEN", "ELSE", "END", "WHEN", "AS", "IS", "FROM"}
+    after_in = re.compile(r"IN \('[^']*'\)\s+([A-Za-z_]\w*)")
+    bad = []
+    for wid in sorted(fetchers.FETCHERS):
+        for ui in ({"geography": "GA"}, {"programme": "MALARIA"}):
+            try:
+                sql = await sql_for(wid, {}, ui)
+            except Exception:   # noqa: BLE001  (a fetcher that needs other params is out of scope here)
+                continue
+            bad += [f"{wid}/{next(iter(ui))}: {m}" for m in after_in.findall(sql) if m.upper() not in keywords]
+    check("no fetcher puts a filter between a table and its alias", not bad, "; ".join(bad[:5]))
 
     if FAILS:
         print(f"FAIL: {len(FAILS)} check(s)")
