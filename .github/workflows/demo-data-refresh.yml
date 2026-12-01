@@ -25,6 +25,10 @@ on:
         type: string
         required: true
         default: all
+      ml_only:
+        description: 'For the ml step: comma list of model packages to retrain (empty = all)'
+        required: false
+        default: 'ears,outbreak,seasonal,ewars_lite'
       dry_run:
         description: 'Dry run: print the plan and run read-only checks only'
         type: boolean
@@ -123,6 +127,7 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
           STEPS: ${{ inputs.steps }}
           DRY_RUN: ${{ inputs.dry_run }}
+          ML_ONLY: ${{ inputs.ml_only }}
         run: |
           args=(--scenario="$SCENARIO" --steps="$STEPS")
           [ "$DRY_RUN" = "true" ] || args+=(--apply)

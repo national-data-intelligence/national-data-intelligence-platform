@@ -417,7 +417,7 @@ print_plan() {
     dbt)        info "dbt         one at a time, each waited on (name:budget seconds):"
                 info "              $(printf '%s ' "${DBT_CHAIN[@]/ /:}")" ;;
     verify)     info "verify      scenario counts per layer vs the baseline; GA control rows must be unchanged" ;;
-    ml)         info "ml          bash bundle/scripts/seed-ml.sh --retrain (Phase 4)" ;;
+    ml)         info "ml          NHDW_ML_ONLY=${ML_ONLY:-all} bash bundle/scripts/seed-ml.sh --retrain (Phase 4)" ;;
   esac; done
 }
 
@@ -615,7 +615,7 @@ step_verify() {
 step_ml() {
   log "== ml (seed-ml.sh --retrain) =="
   WRITES_STARTED=1
-  bash "$REPO/bundle/scripts/seed-ml.sh" --retrain 2>&1 | stamp
+  NHDW_ML_ONLY="${ML_ONLY:-}" bash "$REPO/bundle/scripts/seed-ml.sh" --retrain 2>&1 | stamp
   [ "${PIPESTATUS[0]}" = 0 ] || die "seed-ml.sh failed"
 }
 
