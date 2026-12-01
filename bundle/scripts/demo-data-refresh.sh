@@ -23,7 +23,9 @@
 #               starts climate-api) from the stacks home, then a health check
 #   generators  the scenario generators through their own entry points, with
 #               NHDW_SCENARIO set (DHIS2 seed_ethiopia.py --scenario-delta, HMIS and
-#               IDSR values the scenario changes; HCMISWDM synthesize_analytics.py only)
+#               IDSR values the scenario changes; HCMISWDM synthesize.py and
+#               synthesize_analytics.py after their dry runs pass; the warehouse
+#               demo EMR fixture), all ending with the periods.json reference period
 #   ingest      rerun only dhis2-ingest-dvs, hcmiswdm-ingest, climate-ingest
 #   dbt         ch-raw-views -> dbt-staging -> bridge-sync -> dbt-vault ->
 #               dbt-marts -> mdm-matcher (job logs kept in the run folder)
@@ -61,6 +63,10 @@ SQLCMD=/opt/mssql-tools18/bin/sqlcmd
 INGEST_WAIT="${INGEST_WAIT:-1500}"
 
 SCENARIO="${NHDW_SCENARIO:-bg-malaria-2026}"
+# The reference period's last day: every generator ends its data there.
+PERIODS_JSON="$REPO/bundle/seeds/entity-model/_build/periods.json"
+EMR_FIXTURE="$REPO/3_storage/postgres/init/30_demo_patient_phi.sql"
+REF_END="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["days"][-1]["day_id"])' "$PERIODS_JSON" 2>/dev/null)"
 STEPS_ARG="all"
 APPLY=0
 WITH_ML=0
@@ -72,7 +78,7 @@ DEFAULT_STEPS="preflight,backup,climate,generators,ingest,dbt,verify"
 INGEST_JOBS=(dhis2-ingest-dvs hcmiswdm-ingest climate-ingest)
 DBT_CHAIN=("ch-raw-views 420" "dbt-staging 1200" "bridge-sync 1800" "dbt-vault 2400" "dbt-marts 2400" "mdm-matcher 420")
 
-usage() { sed -n '2,52p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,54p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 for a in "$@"; do case "$a" in
   --scenario=*)    SCENARIO="${a#--scenario=}" ;;
   --steps=*)       STEPS_ARG="${a#--steps=}" ;;
@@ -155,7 +161,15 @@ assa AS (
   FROM nhdw_landing.stg_hcmiswdm__fact_dailyrecord f
   JOIN nhdw_landing.stg_hcmiswdm__dim_environment e ON e.environment_id = f.environment_id
   JOIN nhdw_landing.stg_hcmiswdm__dim_item i ON i.item_id = f.item_id
-  WHERE e.environment_code = 'ASSA' AND i.full_item_name = 'Malaria RDT pf/pv')
+  WHERE e.environment_code = 'ASSA' AND i.full_item_name = 'Malaria RDT pf/pv'),
+assa_last AS (   -- the latest month, all supply modes summed
+  SELECT f.date_id, sum(f.standard_quantity_requested) AS requested, sum(f.standard_issued) AS issued, count(*) AS n
+  FROM nhdw_landing.stg_hcmiswdm__fact_dailyrecord f
+  JOIN nhdw_landing.stg_hcmiswdm__dim_environment e ON e.environment_id = f.environment_id
+  JOIN nhdw_landing.stg_hcmiswdm__dim_item i ON i.item_id = f.item_id
+  WHERE e.environment_code = 'ASSA' AND i.full_item_name = 'Malaria RDT pf/pv'
+    AND f.date_id = (SELECT max(date_id) FROM nhdw_landing.stg_hcmiswdm__fact_dailyrecord)
+  GROUP BY f.date_id)
 SELECT 'layer', 'check', 'rows', 'periods', 'first', 'last', 'total'
 UNION ALL
 SELECT 'landing', 'BG IDSR malaria weeks', count(*)::text, count(DISTINCT period)::text,
@@ -173,6 +187,17 @@ UNION ALL
 SELECT 'landing', 'ASSA Malaria RDT months', count(*)::text, count(DISTINCT date_id / 100)::text,
        min((date_id / 100)::text), max((date_id / 100)::text), round(sum(soh::numeric))::text
   FROM assa
+UNION ALL
+SELECT 'landing', 'ASSA Malaria RDT days without stock, latest month', n::text, '1', (date_id / 100)::text, (date_id / 100)::text,
+       CASE WHEN requested > issued THEN round(30 * (requested - issued) / requested, 1) ELSE 0 END::text
+  FROM assa_last
+UNION ALL
+SELECT 'landing', 'HCMIS vaccine weekly records', count(*)::text, count(DISTINCT date)::text, min(date)::text, max(date)::text, ''
+  FROM nhdw_landing.stg_hcmiswdm__vaccine_dailyrecord
+UNION ALL
+SELECT 'landing', 'EMR fixture encounters', count(*)::text, count(DISTINCT date_trunc('month', encounter_date))::text,
+       min(encounter_date)::text, max(encounter_date)::text, ''
+  FROM nhdw_landing.demo_patient_phi
 UNION ALL
 SELECT 'mart', 'BG Malaria RDT months', count(*)::text, count(DISTINCT month_id)::text, min(month_id), max(month_id), round(sum(soh_eom_avg)::numeric)::text
   FROM bi_supply.mart_supply_region_stock WHERE region_id = 'BG' AND commodity_name = 'Malaria RDT pf/pv'
@@ -363,6 +388,23 @@ for r in json.load(sys.stdin).get("workflow_runs", []):
     grep -q NHDW_SCENARIO "$SRC/$g" 2>/dev/null && gscn="$gscn $g"
   done
   [ -z "$gmiss" ] && pass "generator entry points present" || fail "generator entry points missing:$gmiss"
+
+  # every supply-lane input ends with the reference period, not the wall clock
+  if [[ "$REF_END" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    pass "reference period ends $REF_END (periods.json)"
+  else
+    fail "could not read the reference period end from $PERIODS_JSON"
+  fi
+  if grep -q 'date\.today()' "$SRC/HCMISWDM/scripts/synthesize.py" || ! grep -q '_history_end()' "$SRC/HCMISWDM/scripts/synthesize.py"; then
+    fail "HCMISWDM synthesize.py still dates the vaccine history from the run date"
+  else
+    pass "HCMISWDM synthesize.py ends the vaccine history with periods.json"
+  fi
+  if [ -n "$REF_END" ] && grep -q "DATE '$REF_END'" "$EMR_FIXTURE" && ! grep -q 'now()::date' "$EMR_FIXTURE"; then
+    pass "the demo EMR fixture ends $REF_END"
+  else
+    fail "the demo EMR fixture ($EMR_FIXTURE) does not end with the reference period $REF_END"
+  fi
   if [ -n "$gscn" ]; then
     pass "generators that read NHDW_SCENARIO:$gscn"
   elif want generators; then
@@ -410,13 +452,17 @@ print_plan() {
     generators) info "generators  NHDW_SCENARIO=$SCENARIO NHDW_PROFILE=et-v3:"
                 info "              climate CSV for the IDSR coupling: generate_climate.py in the checkout, must equal the served CSV"
                 info "              (cd 0_external/sources/DHIS2 && python3 scripts/seed_ethiopia.py --scenario-delta)   only the changed values"
-                info "              (cd 0_external/sources/HCMISWDM && python3 scripts/synthesize_analytics.py)   analytics tables only"
+                info "              HCMISWDM dry runs into the run folder: no vaccine row after $REF_END, scenario check kept"
+                info "              (cd 0_external/sources/HCMISWDM && python3 scripts/synthesize.py)   vaccine tables, one transaction"
+                info "              (cd 0_external/sources/HCMISWDM && python3 scripts/synthesize_analytics.py)   analytics tables"
+                info "              psql nhdw_vault < 3_storage/postgres/init/30_demo_patient_phi.sql   demo EMR fixture (truncate + insert)"
                 info "              print the SynthMeta markers after" ;;
     ingest)     info "ingest      in-cluster reachability probe (8080, 1433, 8095), then one at a time:"
                 info "              ${INGEST_JOBS[*]} (budget ${INGEST_WAIT}s each)" ;;
     dbt)        info "dbt         one at a time, each waited on (name:budget seconds):"
                 info "              $(printf '%s ' "${DBT_CHAIN[@]/ /:}")" ;;
-    verify)     info "verify      scenario counts per layer vs the baseline; GA control rows must be unchanged" ;;
+    verify)     info "verify      scenario counts per layer vs the baseline; GA control rows must be unchanged;"
+                info "              supply-lane rows end by $REF_END; ASSA RDT days match the generator's scenario check" ;;
     ml)         info "ml          NHDW_ML_ONLY=${ML_ONLY:-all} bash bundle/scripts/seed-ml.sh --retrain (Phase 4)" ;;
   esac; done
 }
@@ -537,6 +583,34 @@ step_generators() {
   log "climate CSV for the IDSR coupling matches the served CSV"
 
   export NHDW_SCENARIO="$SCENARIO" NHDW_PROFILE=et-v3
+
+  # HCMIS dry runs first (no docker, no database). The vaccine history must not
+  # run past the reference period; the analytics scenario check is kept for the
+  # verify step.
+  log "HCMISWDM: dry runs into $RUN_DIR/hcmis-dry (nothing loaded)"
+  ( cd "$SRC/HCMISWDM" && python3 scripts/synthesize.py --dry-run "$RUN_DIR/hcmis-dry" \
+      && python3 scripts/synthesize_analytics.py --dry-run "$RUN_DIR/hcmis-dry" ) 2>&1 | stamp
+  [ "${PIPESTATUS[0]}" = 0 ] || die "HCMISWDM dry runs failed"
+  local late
+  late=$(python3 - "$RUN_DIR/hcmis-dry/hcmiswdm_seed.sql" "$REF_END" <<'PY' || echo "check-failed"
+import re, sys
+# the record date of each vaccine row; a purchase order's expected delivery may
+# lie after the end, its order date may not
+pos = {"DailyRecord": 1, "Received": 1, "Issued": 1, "Expired": 1, "PurchaseOrder": 7}
+late = set()
+for ln in open(sys.argv[1]):
+    m = re.match(r"INSERT INTO \[Vaccine\]\.\[(\w+)\].*VALUES \((.*)\);", ln.strip())
+    if m and m.group(1) in pos:
+        d = m.group(2).split(",")[pos[m.group(1)]].strip().strip("'")
+        if d > sys.argv[2]:
+            late.add(f"{m.group(1)} {d}")
+print(" ".join(sorted(late)[:5]))
+PY
+)
+  [ "$late" != "check-failed" ] || die "could not check the vaccine dry run"
+  [ -z "$late" ] || die "synthesize.py would write vaccine rows after $REF_END: $late"
+  log "HCMISWDM dry runs passed: no vaccine row after $REF_END"
+
   # DHIS2: push only the values the scenario changes (HMIS and IDSR) plus the
   # dataStore markers. A full re-seed would re-push every value, touch its
   # lastUpdated and make the next ingest copy the whole set into the lake.
@@ -544,17 +618,28 @@ step_generators() {
   ( cd "$SRC/DHIS2" && python3 scripts/seed_ethiopia.py --scenario-delta ) 2>&1 | stamp
   [ "${PIPESTATUS[0]}" = 0 ] || die "DHIS2 seed_ethiopia.py --scenario-delta failed"
 
-  # HCMIS: only synthesize_analytics.py carries the scenario. synthesize.py
-  # (vaccine tables) still dates its history from today and must not run;
-  # synthesize_dispatch.py is not affected. Never via sources-up.sh up hcmis:
-  # its version gate would rerun all three.
-  log "HCMISWDM: synthesize_analytics.py (analytics tables, delete + reload)"
+  # HCMIS: synthesize_analytics.py carries the scenario; synthesize.py rewrites
+  # the vaccine tables, which now end with the reference period (checked by
+  # the dry run above). synthesize_dispatch.py is not affected. Never via
+  # sources-up.sh up hcmis: it runs without NHDW_SCENARIO.
   local sa; sa="$(docker exec hcmiswdm-sqlserver printenv SA_PASSWORD)"
   [ -n "$sa" ] || die "could not read the SQL Server SA password from the container"
+  log "HCMISWDM: synthesize.py (vaccine tables, delete + reload in one transaction)"
+  ( cd "$SRC/HCMISWDM" && export HCMISWDM_SA_PASSWORD="$sa" \
+      && python3 scripts/synthesize.py ) 2>&1 | stamp
+  [ "${PIPESTATUS[0]}" = 0 ] || die "HCMISWDM synthesize.py failed"
+  log "HCMISWDM: synthesize_analytics.py (analytics tables, delete + reload)"
   ( cd "$SRC/HCMISWDM" && export HCMISWDM_SA_PASSWORD="$sa" \
       && python3 scripts/synthesize_analytics.py ) 2>&1 | stamp
   [ "${PIPESTATUS[0]}" = 0 ] || die "HCMISWDM synthesize_analytics.py failed"
   unset sa
+
+  # The demo EMR fixture lives in the warehouse landing schema (no source system,
+  # no ingest); its file is idempotent (truncate + insert, fixed seed).
+  log "warehouse: demo EMR fixture $(basename "$EMR_FIXTURE") (truncate + insert, ends $REF_END)"
+  kubectl -n "$NS" exec -i postgres-vault-0 -- psql -q -X -U vault_admin -d nhdw_vault -v ON_ERROR_STOP=1 \
+    < "$EMR_FIXTURE" 2>&1 | stamp
+  [ "${PIPESTATUS[0]}" = 0 ] || die "loading the demo EMR fixture failed"
 
   log "markers after the generators:"
   mssql_q "SELECT 'SynthMeta', * FROM HCMISWDM.dbo.SynthMeta" 2>&1 | stamp
@@ -610,6 +695,31 @@ step_verify() {
   for k in "BG malaria weeks" "BG Malaria RDT months" "BG MAL-RDT months"; do
     [ "$(printf '%s\n' "$after" | col 3 "$k")" -gt 0 ] 2>/dev/null || { log "  no rows: $k"; bad=1; }
   done
+  # supply-lane inputs end with the reference period once this run reloaded them
+  if want generators; then
+    local last
+    last=$(printf '%s\n' "$after" | col 6 "EMR fixture encounters")
+    [ -n "$last" ] && [[ ! "$last" > "$REF_END" ]] || { log "  EMR fixture runs to '$last', after $REF_END"; bad=1; }
+  fi
+  if want generators && want ingest && want dbt; then   # landing is rebuilt by the dbt chain
+    local last days want_days
+    last=$(printf '%s\n' "$after" | col 6 "HCMIS vaccine weekly records")
+    [ -n "$last" ] && [[ ! "$last" > "$REF_END" ]] || { log "  HCMIS vaccine records run to '$last', after $REF_END"; bad=1; }
+    local k="ASSA Malaria RDT days without stock, latest month"
+    days=$(printf '%s\n' "$after" | col 7 "$k")
+    # the generator's own figure for the same month (0 when its scenario left the month alone)
+    want_days=$(python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+m = sys.argv[2]
+print(c.get(f"ASSA|MAL-RDT|{m[:4]}-{m[4:6]}", {}).get("days_without_stock", 0.0))' \
+      "$RUN_DIR/hcmis-dry/scenario_check.json" "$(printf '%s\n' "$after" | col 6 "$k")" 2>/dev/null)
+    if [ -n "$days" ] && [ -n "$want_days" ] && awk -v a="$days" -v b="$want_days" 'BEGIN { exit !(a + 0 == b + 0) }'; then
+      log "  ASSA RDT days without stock from landing requested and issued: $days, as the generator computed"
+    else
+      log "  ASSA RDT days without stock from landing is '$days', the generator computed '$want_days'"; bad=1
+    fi
+  fi
   if want ingest && want dbt; then   # climate-ingest is in every ingest run
     for k in "climate rows" "climate rows (sat)" "climate rows with rainfall"; do
       [ "$(printf '%s\n' "$after" | col 3 "$k")" -gt 0 ] 2>/dev/null || { log "  no rows: $k"; bad=1; }
