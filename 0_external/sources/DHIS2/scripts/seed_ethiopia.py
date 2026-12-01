@@ -486,11 +486,33 @@ def load_scenario():
     return sc
 
 
+def testing_available_share(scenario) -> dict:
+    """{month_id: 1 - days_without_stock / 30} for the hub x commodity the
+    scenario's testing follows, taken from the HCMIS generator's own stock
+    balance (loaded and run in memory: nothing is written or loaded)."""
+    h = (scenario or {}).get("hmis") or {}
+    follows = h.get("testing_follows")
+    if not follows:
+        return {}
+    import importlib.util
+    path = ROOT.parent / "HCMISWDM" / "scripts" / "synthesize_analytics.py"
+    spec = importlib.util.spec_from_file_location("synthesize_analytics", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = {}
+    for k, v in mod.scenario_stock_check().items():
+        hub, cid, month_id = k.split("|")
+        if hub == follows["hub"] and cid == follows["commodity"] and v["days_without_stock"] > 0:
+            out[month_id] = round(1 - v["days_without_stock"] / 30, 4)
+    return out
+
+
 def scenario_factors(scenario, fac: dict, month_id: str) -> dict:
     """{indicator_id: multiplier} for one facility-month (empty when untouched).
     case_uplift scales the surge woreda's malaria counts with its cases;
-    testing_available_share cuts the region's testing and what follows from it
-    (confirmed, treated) by the share of days the hub had no RDT."""
+    scenario["_testing_share"] (from testing_available_share) cuts the region's
+    testing and what follows from it (confirmed, treated) by the share of days
+    the hub had no RDT."""
     h = (scenario or {}).get("hmis")
     if not h or fac.get("region_id") != h["region"]:
         return {}
@@ -498,16 +520,20 @@ def scenario_factors(scenario, fac: dict, month_id: str) -> dict:
     if fac.get("woreda_id") == h["woreda"] and month_id in h["case_uplift"]:
         for iid in h["case_indicators"]:
             out[iid] = out.get(iid, 1.0) * float(h["case_uplift"][month_id])
-    if month_id in h.get("testing_available_share", {}):
+    share = scenario.get("_testing_share", {})
+    if month_id in share:
         for iid in h["testing_indicators"]:
-            out[iid] = out.get(iid, 1.0) * float(h["testing_available_share"][month_id])
+            out[iid] = out.get(iid, 1.0) * float(share[month_id])
     return out
 
 
 def marker(scenario) -> dict:
-    return {"generator": "seed_ethiopia", "synth_version": SYNTH_VERSION,
-            "scenario": scenario["name"] if scenario else None,
-            "synthetic": True}
+    m = {"generator": "seed_ethiopia", "synth_version": SYNTH_VERSION,
+         "scenario": scenario["name"] if scenario else None,
+         "synthetic": True}
+    if scenario and scenario.get("_testing_share"):
+        m["testing_available_share"] = scenario["_testing_share"]
+    return m
 
 
 def put_marker(api: "Dhis2", key: str, payload: dict) -> None:
@@ -749,7 +775,9 @@ def main() -> int:
         f"{len(woredas)} woredas, {len(facilities)} facilities, "
         f"{len(indicators)} indicators, {len(months)} months")
     if scenario:
-        log(f"scenario {scenario['name']} enabled")
+        scenario["_testing_share"] = testing_available_share(scenario)
+        log(f"scenario {scenario['name']} enabled; testing share from the HCMIS "
+            f"balance: {scenario['_testing_share']}")
 
     if args.dry_run:
         return dry_run(args.dry_run, rng, scenario, regions, zones, woredas,

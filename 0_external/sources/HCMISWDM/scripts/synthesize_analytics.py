@@ -26,8 +26,9 @@ Run AFTER scripts/synthesize.py.
 
 Demonstration scenario: NHDW_SCENARIO=<name> applies the scenario's demand
 uplift (0_external/sources/scenarios/<name>.json) to the named hub x commodity
-rows after the baseline month is drawn. Receipts stay as planned, issues follow
-demand until the hub runs dry, and every row keeps
+rows after the baseline month is drawn. Receipts stay as planned unless the
+scenario delays a shipment, issues follow demand until the hub runs dry, and
+every row keeps
 opening + received - issued - expired - damaged = closing. Nothing else moves.
 The scenario name is stamped into dbo.SynthMeta.Scenario.
 
@@ -665,6 +666,7 @@ def gen_fact_data() -> list[str]:
 
     # Scenario lookup: (env_id, product_id) -> {month_id: demand uplift}.
     scen_uplift: dict[tuple[int, int], dict[str, float]] = {}
+    scen_receipts: dict[tuple[int, int, str], float] = {}   # delayed shipments
     if SCENARIO and SCENARIO.get("hcmis"):
         h = SCENARIO["hcmis"]
         env_of = {hub["id"]: i for i, hub in enumerate(EPSS_HUBS, start=1)}
@@ -672,6 +674,8 @@ def gen_fact_data() -> list[str]:
         for cid in h["commodities"]:
             scen_uplift[(env_of[h["hub"]], prod_of[cid])] = {
                 k: float(v) for k, v in h["demand_uplift"].items()}
+        for d in h.get("delayed_receipts", []):
+            scen_receipts[(env_of[h["hub"]], prod_of[d["commodity"]], d["month"])] = float(d["received_share"])
     scen_close: dict[tuple[int, int, int], int] = {}   # scenario closing stock
     scen_extra: dict[tuple[int, int, int], int] = {}   # scenario issues above baseline
 
@@ -707,7 +711,8 @@ def gen_fact_data() -> list[str]:
                                  "received": received, "opening": opening})
                 uplift = scen_uplift.get(key, {}).get(month_id)
                 if uplift is not None:
-                    _apply_scenario(rows, key, month_id, uplift, scen_close, scen_extra)
+                    _apply_scenario(rows, key, month_id, uplift, scen_close, scen_extra,
+                                    scen_receipts.get(key + (month_id,), 1.0))
                 for row in rows:
                     out.append(_fact_row(product_id, env_id, date_key, fy, row))
                     emitted += 1
@@ -753,11 +758,13 @@ def _fact_row(product_id: int, env_id: int, date_key: int, fy: int, row: dict) -
 
 
 def _apply_scenario(rows: list[dict], key: tuple[int, int], month_id: str,
-                    uplift: float, scen_close: dict, scen_extra: dict) -> None:
+                    uplift: float, scen_close: dict, scen_extra: dict,
+                    received_share: float = 1.0) -> None:
     """Rewrite one hub x commodity month (all supply modes) for the scenario.
 
     Demand = baseline issues x uplift. Receipts, expiries and damages stay as
-    drawn (the resupply plan does not react within the month). Opening stock is
+    drawn (the resupply plan does not react within the month), except that a
+    delayed shipment scales the month's receipts by received_share. Opening stock is
     the scenario's own closing of the month before. The hub issues what is asked
     until it runs dry: if demand exceeds what the hub has, every mode closes at
     zero together (a hub stockout shows in all modes or none). AMC12 carries the
@@ -765,6 +772,7 @@ def _apply_scenario(rows: list[dict], key: tuple[int, int], month_id: str,
     for row in rows:
         pkey = key + (row["mode_id"],)
         row["opening"] = scen_close.get(pkey, row["opening"])
+        row["received"] = int(row["received"] * received_share)
         row["demand"] = int(round(row["issued"] * uplift))
         row["available"] = row["opening"] + row["received"] - row["expired"] - row["damaged"]
         if row["available"] < 0:          # never write off more than is there
@@ -799,10 +807,26 @@ def _apply_scenario(rows: list[dict], key: tuple[int, int], month_id: str,
         "opening": sum(r["opening"] for r in rows),
         "received": sum(r["received"] for r in rows),
         "expired_damaged": sum(r["expired"] + r["damaged"] for r in rows),
+        "received_share": received_share,
         "issued": issued_total, "closing": sum(closings),
         "amc12": sum(r["amc12"] for r in rows),
         "days_without_stock": round(30 * (1 - issued_total / demand), 1) if demand > issued_total else 0.0,
     }
+
+
+def scenario_stock_check() -> dict:
+    """Run the fact synthesis in memory and return what the scenario did per
+    hub|commodity|month (days_without_stock included). Lets another generator
+    derive its numbers from this balance instead of a stored constant."""
+    import random as _r
+    state = _r.getstate()          # leave the caller's global stream untouched
+    try:
+        _r.seed(int(SEED) if SEED.isdigit() else SEED)
+        SCENARIO_CHECK.clear()
+        gen_fact_data()
+        return dict(SCENARIO_CHECK)
+    finally:
+        _r.setstate(state)
 
 
 def gen_fact_inventory() -> list[str]:
