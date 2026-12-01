@@ -1,8 +1,9 @@
 /**
  * Stockout Watch: headline for the Resource page (Current stock position).
  * The card keeps the live layout: the headline tile across the top (value, the
- * commodity total and month, and two status pills), then two tiles side by
- * side (services exposed, estimated services missed).
+ * commodity total and month, and two status pills), then the estimated
+ * services missed tile. The unsupported Services exposed tile is removed
+ * (owner decision).
  * Scope follows the region filter: with none it is national, with a region it
  * is that region (stock summed over the hubs serving it, catchment share).
  *
@@ -11,7 +12,6 @@
  * Out of stock now: hub x commodity pairs at zero stock at the hubs serving the
  * scope (M3); the active episode behind it (days without stock, start, as-of
  * date) is in the pill's hover text, and the pill opens the episode table.
- * Services exposed: no exposure feed, so it shows the dash as on live.
  * Estimated services missed: the gateway returns a figure only when the
  * estimate covers one service indicator; unlike services are never added.
  *
@@ -98,8 +98,7 @@ const def: WidgetDef = {
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
         <div style="grid-column:1 / -1" data-tip-text="${esc(heroTip)}">${iconCard(t, { label: national ? 'Commodities under 3 months, national' : 'Commodities under 3 months', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
-        <div style="min-width:0" data-tip-text="${esc(TOOLTIPS['rm-hero:services-exposed'])}">${iconCard(t, { label: 'Services exposed', value: numOrNull(r.services_exposed) == null ? naHtml() : fmtCount(r.services_exposed), icon: 'i-users', color: t.navy['600'] })}</div>
-        <div style="min-width:0" data-tip-text="${esc(missedTip)}">${iconCard(t, { label: missedTo ? `Estimated services missed, last 12 months to ${missedTo}` : 'Estimated services missed', value: missed == null ? naHtml() : fmtCount(missed), icon: 'i-trend-down', color: t.navy['600'] })}</div>
+        <div style="grid-column:1 / -1;min-width:0" data-tip-text="${esc(missedTip)}">${iconCard(t, { label: missedTo ? `Estimated services missed, last 12 months to ${missedTo}` : 'Estimated services missed', value: missed == null ? naHtml() : fmtCount(missed), icon: 'i-trend-down', color: t.navy['600'] })}</div>
       </div>`;
     // The out-of-stock pill opens the episode table (keyboard and touch too).
     const out = ctx.el.querySelector<HTMLElement>('.rm-hero-out');

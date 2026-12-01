@@ -2,8 +2,9 @@
  * Commodity status cards (Resource, Current stock position). The card keeps
  * the live layout: four stat tiles in a 2 x 2 grid, each a paper tile with its
  * own icon. Scope follows the region filter (national with none), latest stock
- * month (gateway rm-statboard). The fetcher's note field is not rendered; each
- * tile's meaning is in its hover text.
+ * month (gateway rm-statboard). Stock Availability is shown as a percentage,
+ * worked out from the gateway's 'n / m'. The fetcher's note field is not
+ * rendered; each tile's meaning is in its hover text.
  *
  * DATA CONTRACT, one row per tile: kind ('adequacy'|'mos'|'stockout'|'wastage') ·
  *   label · value (text: 'n / m' for unit 'ratio') · unit ('ratio'|'months'|'count') ·
@@ -49,9 +50,21 @@ const def: WidgetDef = {
       stockout: national ? 'Commodities under 1 month, national' : 'Commodities under 1 month',
       wastage: 'Units wasted, latest month',
     };
+    // Stock Availability reads as on live, a percentage, worked out from the
+    // gateway's 'n / m' (26 / 34 gives 76.5%); the two numbers are in the hover.
+    const ratio = (v: unknown) => {
+      const m = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(String(v ?? ''));
+      return m && +m[2] > 0 ? { n: +m[1], d: +m[2] } : null;
+    };
     const card = (r: any) => {
-      const tip = TOOLTIPS[`rm-statboard:${String(r.kind)}`] ?? '';
-      const tile = iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] });
+      let tip = TOOLTIPS[`rm-statboard:${String(r.kind)}`] ?? '';
+      let value = fmt(r.value, String(r.unit ?? ''));
+      if (r.kind === 'adequacy') {
+        const q = ratio(r.value);
+        value = q ? `${(Math.round(1000 * q.n / q.d) / 10).toFixed(1)}%` : naHtml();
+        if (q) tip = `${tip} ${q.n} of ${q.d} commodities.`;
+      }
+      const tile = iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value, icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] });
       return `<div style="min-width:0"${tip ? ` data-tip-text="${esc(tip)}"` : ''}>${tile}</div>`;
     };
 

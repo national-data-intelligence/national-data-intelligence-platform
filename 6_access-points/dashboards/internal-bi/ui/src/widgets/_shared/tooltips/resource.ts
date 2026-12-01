@@ -5,7 +5,6 @@ export const TOOLTIPS: Record<string, string> = {
   'rm-hero': 'Stock position for the selected region, or the whole country when no region is picked, in the latest stock month. Source: EPSS hub stock records (HCMIS).',
   'rm-hero:under-3m': 'Commodities with less than 3 months of stock left, counted over the commodities with a months-of-stock value, in the latest stock month. Source: EPSS hub stock records (HCMIS).',
   'rm-hero:out-of-stock': 'Hub and commodity pairs with zero stock on hand at the hubs serving the selected area. Select it to open the active stockout episode. Source: EPSS hub stock records (HCMIS).',
-  'rm-hero:services-exposed': 'Services delivered at the facilities behind the stockouts. No data source feeds this figure yet, so it shows a dash.',
   'rm-hero:missed': 'Tests or services estimated as not delivered while a commodity was out of stock, over the last 12 months. Worked out from the services delivered on days with stock. Source: DHIS2 and EPSS hub stock records.',
 
   'rm-statboard': 'Four stock measures for the selected area in the latest stock month. Source: EPSS hub stock records (HCMIS).',
