@@ -22,6 +22,12 @@ scenario name and SYNTH_VERSION are recorded in the DHIS2 dataStore
 
 Dry run: --dry-run DIR writes the dataValues (and markers) this seed and the
 chained IDSR seed would push to DIR. Nothing is sent anywhere.
+
+Scenario delta: --scenario-delta (with NHDW_SCENARIO set) builds the HMIS and
+IDSR values twice in memory, without and with the scenario, and pushes ONLY the
+values that differ plus the two dataStore markers. No metadata, no deletes;
+every pushed value is printed (org unit, period, data element, old -> new).
+With --dry-run DIR it writes that list to DIR/scenario_delta.csv instead.
 """
 from __future__ import annotations
 
@@ -740,6 +746,97 @@ def dry_run(out_dir, rng, scenario, regions, zones, woredas, facilities,
     return _mod.dry_run(out)
 
 
+# --- Scenario delta -------------------------------------------------------
+def _load_idsr():
+    """A FRESH copy of the IDSR seeder module (its RNG starts from its seed)."""
+    import importlib.util
+    path = ROOT.parent / "IDSR" / "seed_idsr_dhis2.py"
+    spec = importlib.util.spec_from_file_location("seed_idsr_dhis2", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _diff(off: list, on: list, label: str) -> list:
+    """Values in `on` that are new or different from `off`, in push order.
+    Refuses if the scenario would need a value REMOVED (delta never deletes)."""
+    before = {(v["dataElement"], v["period"], v["orgUnit"]): v["value"] for v in off}
+    after = {(v["dataElement"], v["period"], v["orgUnit"]) for v in on}
+    gone = [k for k in before if k not in after]
+    if gone:
+        raise SystemExit(f"{label}: scenario removes {len(gone)} value(s); delta mode never deletes")
+    return [(v, before.get((v["dataElement"], v["period"], v["orgUnit"])))
+            for v in on
+            if before.get((v["dataElement"], v["period"], v["orgUnit"])) != v["value"]]
+
+
+def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
+                   indicators, months) -> int:
+    if not scenario:
+        raise SystemExit("--scenario-delta needs NHDW_SCENARIO=<name>")
+    # HMIS: the same generator path, run twice from the same seed.
+    _, _, fac_uid = build_orgunits(regions, zones, woredas, facilities)
+    ind_uid = {i["id"]: make_uid("de", i["id"]) for i in indicators}
+    hmis_off = list(gen_data_values(random.Random(seed), indicators, facilities, months,
+                                    fac_uid, ind_uid, args.cap, None))
+    hmis_on = list(gen_data_values(random.Random(seed), indicators, facilities, months,
+                                   fac_uid, ind_uid, args.cap, scenario))
+    hmis_delta = _diff(hmis_off, hmis_on, "HMIS")
+    # IDSR: two fresh module copies, so each RNG starts from its seed.
+    idsr_off_mod, idsr_on_mod = _load_idsr(), _load_idsr()
+    idsr_api = None
+    if args.dry_run:
+        wor = idsr_off_mod.woredas_from_build()
+    else:
+        idsr_api = idsr_off_mod.Dhis2(args.base, args.user, args.password)
+        wor = idsr_off_mod.fetch_woredas(idsr_api)          # read-only GET
+    idsr_delta = _diff(idsr_off_mod.build_values(wor, idsr_off_mod.element_ids(), None),
+                       idsr_on_mod.build_values(wor, idsr_on_mod.element_ids(), scenario),
+                       "IDSR")
+    # Readable names for the list.
+    ou_name = {fac_uid[f["facility_id"]]: f["facility_id"] for f in facilities}
+    ou_name.update({u: c for lst in wor.values() for u, c in lst})
+    de_name = {u: i for i, u in ind_uid.items()}
+    de_name.update({u: f"IDSR-{dz}-{m}" for (dz, m), u in idsr_off_mod.element_ids().items()})
+    rows = [("HMIS", v, old) for v, old in hmis_delta] + [("IDSR", v, old) for v, old in idsr_delta]
+    log(f"scenario delta {scenario['name']}: {len(hmis_delta)} HMIS + {len(idsr_delta)} IDSR values")
+    lines = ["source,orgUnit,orgUnitCode,period,dataElement,dataElementCode,old,new"]
+    for src, v, old in rows:
+        lines.append(f'{src},{v["orgUnit"]},{ou_name.get(v["orgUnit"], "")},{v["period"]},'
+                     f'{v["dataElement"]},{de_name.get(v["dataElement"], "")},'
+                     f'{"" if old is None else old},{v["value"]}')
+        log(f"  {src} {ou_name.get(v['orgUnit'], v['orgUnit'])} {v['period']} "
+            f"{de_name.get(v['dataElement'], v['dataElement'])}: "
+            f"{'(none)' if old is None else old} -> {v['value']}")
+    hmis_mark = marker(scenario)
+    idsr_mark = idsr_on_mod.marker(scenario)
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        (out / "scenario_delta.csv").write_text("\n".join(lines) + "\n")
+        (out / "hmis_marker.json").write_text(json.dumps(hmis_mark, indent=2) + "\n")
+        (out / "idsr_marker.json").write_text(json.dumps(idsr_mark, indent=2) + "\n")
+        log(f"dry run: delta written to {out / 'scenario_delta.csv'} (nothing pushed)")
+        return 0
+    # Live: the same calls, auth and import strategy the full seed uses.
+    api = Dhis2(args.base, args.user, args.password)
+    api.ping()
+    BATCH = 5000
+    hv = [v for v, _ in hmis_delta]
+    for batch in chunks(hv, BATCH):
+        api.post("/api/dataValueSets", {"dataValues": batch},
+                 importStrategy="CREATE_AND_UPDATE", dryRun="false")
+    log(f"pushed {len(hv)} HMIS dataValues")
+    iv = [v for v, _ in idsr_delta]
+    for batch in chunks(iv, BATCH):
+        summary = idsr_api.post_datavalues(batch)
+        ic = summary.get("response", summary).get("importCount", {})
+        log(f"pushed {len(batch)} IDSR dataValues: {ic}")
+    put_marker(api, "hmis", hmis_mark)
+    idsr_on_mod.put_marker(idsr_api, "idsr", idsr_mark)
+    log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
+    return 0
+
+
 # --- Main -----------------------------------------------------------------
 def main() -> int:
     ap = argparse.ArgumentParser(description="Seed DHIS2 with NHDW Ethiopia model")
@@ -752,6 +849,8 @@ def main() -> int:
                     help="Max dataValues to push (default 50000).")
     ap.add_argument("--dry-run", metavar="DIR",
                     help="write the HMIS and IDSR dataValues and markers to DIR; contact nothing")
+    ap.add_argument("--scenario-delta", action="store_true",
+                    help="push only the HMIS + IDSR values the scenario changes, plus the markers")
     args = ap.parse_args()
     scenario = load_scenario()
 
@@ -779,6 +878,9 @@ def main() -> int:
         log(f"scenario {scenario['name']} enabled; testing share from the HCMIS "
             f"balance: {scenario['_testing_share']}")
 
+    if args.scenario_delta:
+        return scenario_delta(args, seed, scenario, regions, zones, woredas,
+                              facilities, indicators, months)
     if args.dry_run:
         return dry_run(args.dry_run, rng, scenario, regions, zones, woredas,
                        facilities, indicators, months, args.cap)
