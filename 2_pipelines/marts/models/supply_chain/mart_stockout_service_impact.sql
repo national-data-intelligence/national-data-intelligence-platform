@@ -1,41 +1,44 @@
 /*
     mart_stockout_service_impact: what stockouts COST in services, per
-    (region × commodity).
+    (region x commodity), over the 12 months ending at the latest month of the
+    HCMIS stock data (window_start_month .. window_end_month, both returned).
 
-    Fills the honest NULLs rm-stockout-impact shipped with: the missed-service
-    estimate needs a commodity → service linkage AND that service's regional
-    volume, two different source systems (HCMIS supply, DHIS2 HMIS), joined
-    here through the commodity_reference seed's `enables_indicator`.
+    Days. From mart_supply_stockout_region_month, which reads the one
+    definition of days without stock (mart_supply_stockout_days):
+      days_out_12m           SUM of the stocked-out hubs' own days in the
+                             window (what the hubs went through, unweighted)
+      weighted_days_out_12m  SUM of the region's days without supply: hub days
+                             x the hub's share of the region's supply (weight x
+                             amc of the hub over the region's hubs, per month)
+      estimate_basis         'derived_from_demand' when every stockout month in
+                             the window has days derived from requested and
+                             issued quantities, 'inferred_month' when none has
+                             (month-end stock only, each month counted whole),
+                             'mixed' otherwise
+    hubs_out names the hubs.
 
-    Window: the 12 months ending at the latest month of the HCMIS stock data
-    (window_start_month .. window_end_month, both returned), not the build
-    date, so the window always covers 12 months of data. Episode months are
-    clipped to the window (an episode that started before it counts only its
-    months inside it). days_out = months × 30, as in mart_supply_stockout_events.
+    Missed services. Read from mart_service_demand_estimate, the same model
+    the Service page's demand line reads (one source of truth): the sum of
+    est_missed_services over the window's months in which this commodity was
+    the region's stockout commodity and the estimate could be made
+    (estimate_status 'estimated'). The baseline is the volume delivered on
+    the days with stock in the stockout month itself:
 
-    Hub share rule: an episode is a stockout at ONE hub, and a region served by
-    several hubs only loses the part of its supply that hub carries. A hub's
-    share of a region's supply of a commodity is
+        est_missed = delivered in the month / days with stock x days without stock
 
-        share(hub, region, commodity) = weight · amc_hub / Σ over the region's hubs (weight · amc_hub)
+    Benishangul-Gumuz, Malaria RDT, June 2026: 1,122 / 18.7 x 11.3 = 678.
+    baseline_delivered, baseline_days_with_stock and days_out_estimated carry
+    the three inputs; estimated_demand = baseline_delivered + est_missed.
+    Months whose days were not measured (inferred_month) get no estimate: a
+    whole month counted as 30 days at an average volume would put a number on
+    something the data does not show. est_missed_services is NULL when no
+    month in the window could be estimated. Clearly an ESTIMATE; consumers
+    must label it so. monthly_service_volume (the average monthly regional
+    volume of the enabled indicator in the window) is kept as context only;
+    it is no longer the estimate's baseline.
 
-    with weight from the epss_hub_catchment seed (the region's facility share
-    of that hub's catchment) and amc_hub the hub's average monthly consumption
-    in the window (summed across supply modes). This is the same allocation
-    mart_supply_region_stock uses to build region stock. A region with one hub
-    (BG from Assosa) gets share 1; a hub's episode is never charged at full
-    weight to every region it serves.
+        service_disruption_pct = est_missed_services / (12 x monthly_service_volume)
 
-        weighted_days_out_12m = Σ episodes (days in window × share)
-        est_missed_services   ≈ (regional monthly service volume / 30)
-                                × weighted_days_out_12m
-        service_disruption_pct = est_missed_services / (12 × monthly volume)
-
-    days_out_12m stays the unweighted hub days out (what the hubs went
-    through); hubs_out names them. Commodities with no clean service linkage
-    (empty enables: ORS, paracetamol, LLIN campaigns, insulin) keep
-    est_missed_services NULL: the estimate is derived or absent, never
-    guessed. Clearly an ESTIMATE; consumers must label it so.
     facilities_affected stays out entirely (supply has no facility grain).
 
     service_link_status says why an estimate is present or absent, so a NULL
@@ -48,102 +51,72 @@
       no_service_volume     the commodity is mapped to an indicator, but the
                             region reported no volume for it in the window
       no_hub_share          mapped with volume, but a stocked-out hub had no
-                            consumption in the window, so its share of the
-                            region's supply is unknown
+                            consumption, so its share of the region's supply
+                            is unknown
       no_reference          the commodity is not in the commodity_reference seed
-    service_link_note is the same reason in words, for display.
+    A mapped row without an estimate (its stockout days were not measured)
+    says so in service_link_note, the same reason in words, for display.
 */
-WITH item AS (
-    SELECT h.hk_hcmis_item, sat.full_item_name AS commodity_name
-    FROM {{ source('nhdw_vault_raw', 'hub_hcmis_item') }} h
-    JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_item_current') }} sat
-        USING (hk_hcmis_item)
-),
-env AS (
-    SELECT h.hk_hcmis_environment, sat.environment_code AS hub_id
-    FROM {{ source('nhdw_vault_raw', 'hub_hcmis_environment') }} h
-    JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_environment_current') }} sat
-        USING (hk_hcmis_environment)
-    WHERE sat.environment_code IS NOT NULL AND sat.environment_code <> ''
-),
-hub_month AS (
-    -- hub × commodity × month consumption; each supply mode row is its own
-    -- stock account, so the hub's consumption is their sum.
-    SELECT
-        env.hub_id,
-        item.commodity_name,
-        TO_CHAR(d_sat.full_date::date, 'YYYY-MM') AS month_id,
-        SUM(sat.amc12::numeric) AS amc_hub
-    FROM {{ source('nhdw_vault_raw', 'lnk_hcmis_stock_event') }} lnk
-    JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_stock_event_current') }} sat
-        USING (hk_hcmis_stock_event)
-    JOIN item USING (hk_hcmis_item)
-    JOIN env  USING (hk_hcmis_environment)
-    JOIN {{ source('nhdw_vault_business', 'v_sat_hcmis_date_current') }} d_sat
-        USING (hk_hcmis_date)
-    GROUP BY 1, 2, 3
+WITH days AS (
+    SELECT * FROM {{ ref('mart_supply_stockout_days') }}
 ),
 bounds AS (
     SELECT
         TO_CHAR(TO_DATE(MAX(month_id) || '-01', 'YYYY-MM-DD') - INTERVAL '11 months', 'YYYY-MM')
                        AS window_start_month,
         MAX(month_id)  AS window_end_month
-    FROM hub_month
+    FROM days
 ),
-hub_amc AS (
-    SELECT hm.hub_id, hm.commodity_name, AVG(hm.amc_hub) AS amc_hub
-    FROM hub_month hm
+region_month AS (
+    SELECT rm.*
+    FROM {{ ref('mart_supply_stockout_region_month') }} rm
     CROSS JOIN bounds b
-    WHERE hm.month_id BETWEEN b.window_start_month AND b.window_end_month
-    GROUP BY 1, 2
-),
-supply_share AS (
-    SELECT
-        c.region_id,
-        c.hub_id,
-        ha.commodity_name,
-        c.weight::numeric * ha.amc_hub
-            / NULLIF(SUM(c.weight::numeric * ha.amc_hub)
-                     OVER (PARTITION BY c.region_id, ha.commodity_name), 0) AS share
-    FROM {{ ref('epss_hub_catchment') }} c
-    JOIN hub_amc ha ON ha.hub_id = c.hub_id
-),
-episodes AS (
-    -- episode months inside the window; month index = year × 12 + month
-    SELECT
-        e.region_id,
-        e.hub_id,
-        e.hub_name,
-        e.commodity_name,
-        (LEAST(LEFT(e.episode_end_month, 4)::int * 12 + RIGHT(e.episode_end_month, 2)::int,
-               LEFT(b.window_end_month, 4)::int * 12 + RIGHT(b.window_end_month, 2)::int)
-         - GREATEST(LEFT(e.episode_start_month, 4)::int * 12 + RIGHT(e.episode_start_month, 2)::int,
-                    LEFT(b.window_start_month, 4)::int * 12 + RIGHT(b.window_start_month, 2)::int)
-         + 1) AS months_in_window
-    FROM {{ ref('mart_supply_stockout_events') }} e
-    CROSS JOIN bounds b
-    WHERE e.episode_end_month   >= b.window_start_month
-      AND e.episode_start_month <= b.window_end_month
+    WHERE rm.month_id BETWEEN b.window_start_month AND b.window_end_month
 ),
 events AS (
     SELECT
-        ep.region_id,
-        ep.commodity_name,
-        SUM(ep.months_in_window * 30) AS days_out_12m,
-        -- NULL when any episode has no share (hub without consumption in the
-        -- window): a partial sum would understate the estimate silently.
-        CASE WHEN COUNT(s.share) = COUNT(*)
-             THEN SUM(ep.months_in_window * 30 * s.share) END AS weighted_days_out_12m,
-        STRING_AGG(DISTINCT ep.hub_name, ', ' ORDER BY ep.hub_name) AS hubs_out
-    FROM episodes ep
-    LEFT JOIN supply_share s
-           ON s.region_id = ep.region_id
-          AND s.hub_id = ep.hub_id
-          AND s.commodity_name = ep.commodity_name
+        region_id,
+        commodity_name,
+        SUM(hub_days_out) AS days_out_12m,
+        -- NULL when any month has no share (hub without consumption): a
+        -- partial sum would understate the days silently.
+        CASE WHEN COUNT(weighted_days_out) = COUNT(*)
+             THEN SUM(weighted_days_out) END AS weighted_days_out_12m,
+        COUNT(*) FILTER (WHERE duration_basis = 'derived_from_demand') AS months_derived,
+        COUNT(*) FILTER (WHERE duration_basis = 'inferred_month')      AS months_inferred
+    FROM region_month
+    GROUP BY 1, 2
+),
+hubs AS (
+    SELECT c.region_id, d.commodity_name,
+           STRING_AGG(DISTINCT d.hub_name, ', ' ORDER BY d.hub_name) AS hubs_out
+    FROM days d
+    JOIN {{ ref('epss_hub_catchment') }} c ON c.hub_id = d.hub_id
+    CROSS JOIN bounds b
+    WHERE d.is_out
+      AND d.month_id BETWEEN b.window_start_month AND b.window_end_month
+    GROUP BY 1, 2
+),
+estimated AS (
+    -- the demand model's months for this commodity: one source of truth
+    SELECT
+        de.region_id,
+        de.stockout_commodity AS commodity_name,
+        COUNT(*)                   AS months_estimated,
+        SUM(de.est_missed_services) AS est_missed_services,
+        SUM(de.estimated_demand)    AS estimated_demand,
+        SUM(de.delivered)           AS baseline_delivered,
+        SUM(de.days_with_stock)     AS baseline_days_with_stock,
+        SUM(de.days_out)            AS days_out_estimated
+    FROM {{ ref('mart_service_demand_estimate') }} de
+    CROSS JOIN bounds b
+    WHERE de.estimate_status = 'estimated'
+      AND de.month_id BETWEEN b.window_start_month AND b.window_end_month
     GROUP BY 1, 2
 ),
 volume AS (
     -- avg monthly regional service volume per enabled indicator, same window
+    -- (context only; not the estimate's baseline)
     SELECT
         m.region_id,
         m.indicator_id,
@@ -156,48 +129,84 @@ volume AS (
     CROSS JOIN bounds b
     WHERE m.month_id BETWEEN b.window_start_month AND b.window_end_month
     GROUP BY 1, 2
+),
+assembled AS (
+    SELECT
+        e.*,
+        h.hubs_out,
+        cr.commodity_id,
+        cr.programme_id,
+        cr.enables_indicator,
+        v.monthly_volume,
+        x.months_estimated,
+        x.est_missed_services,
+        x.estimated_demand,
+        x.baseline_delivered,
+        x.baseline_days_with_stock,
+        x.days_out_estimated,
+        CASE
+            WHEN cr.commodity_id IS NULL                  THEN 'no_reference'
+            WHEN COALESCE(cr.enables_indicator, '') = ''  THEN 'no_service_indicator'
+            WHEN v.monthly_volume IS NULL                 THEN 'no_service_volume'
+            WHEN e.weighted_days_out_12m IS NULL          THEN 'no_hub_share'
+            ELSE 'mapped'
+        END AS service_link_status
+    FROM events e
+    LEFT JOIN hubs h
+           ON h.region_id = e.region_id
+          AND h.commodity_name = e.commodity_name
+    LEFT JOIN {{ ref('commodity_reference') }} cr
+           ON cr.commodity_name = e.commodity_name
+    LEFT JOIN volume v
+           ON v.region_id = e.region_id
+          AND v.indicator_id = cr.enables_indicator
+    LEFT JOIN estimated x
+           ON x.region_id = e.region_id
+          AND x.commodity_name = e.commodity_name
 )
 SELECT
-    e.region_id,
-    e.commodity_name,
-    cr.commodity_id,
-    cr.programme_id,
-    cr.enables_indicator,
-    e.days_out_12m,
-    ROUND(e.weighted_days_out_12m, 1) AS weighted_days_out_12m,
-    e.hubs_out,
+    a.region_id,
+    a.commodity_name,
+    a.commodity_id,
+    a.programme_id,
+    a.enables_indicator,
+    a.days_out_12m,
+    ROUND(a.weighted_days_out_12m, 1) AS weighted_days_out_12m,
+    a.hubs_out,
     b.window_start_month,
     b.window_end_month,
-    ROUND(v.monthly_volume) AS monthly_service_volume,
-    CASE WHEN v.monthly_volume IS NOT NULL
-         THEN ROUND(v.monthly_volume / 30.0 * e.weighted_days_out_12m)
-         ELSE NULL END AS est_missed_services,
-    CASE WHEN v.monthly_volume IS NOT NULL AND v.monthly_volume > 0
-         THEN ROUND(100.0 * (v.monthly_volume / 30.0 * e.weighted_days_out_12m)
-                    / (v.monthly_volume * 12), 1)
-         ELSE NULL END AS service_disruption_pct,
+    ROUND(a.monthly_volume) AS monthly_service_volume,
+    CASE WHEN a.service_link_status = 'mapped' THEN a.est_missed_services END AS est_missed_services,
+    CASE WHEN a.service_link_status = 'mapped' AND a.monthly_volume > 0
+              AND a.est_missed_services IS NOT NULL
+         THEN ROUND(100.0 * a.est_missed_services / (a.monthly_volume * 12), 1)
+    END AS service_disruption_pct,
+    a.service_link_status,
     CASE
-        WHEN cr.commodity_id IS NULL                  THEN 'no_reference'
-        WHEN COALESCE(cr.enables_indicator, '') = ''  THEN 'no_service_indicator'
-        WHEN v.monthly_volume IS NULL                 THEN 'no_service_volume'
-        WHEN e.weighted_days_out_12m IS NULL          THEN 'no_hub_share'
-        ELSE 'mapped'
-    END AS service_link_status,
-    CASE
-        WHEN cr.commodity_id IS NULL
+        WHEN a.service_link_status = 'no_reference'
             THEN 'Commodity not in the commodity reference'
-        WHEN COALESCE(cr.enables_indicator, '') = ''
+        WHEN a.service_link_status = 'no_service_indicator'
             THEN 'No service indicator in DHIS2 for this commodity'
-        WHEN v.monthly_volume IS NULL
-            THEN 'No ' || cr.enables_indicator || ' volume reported in the region in the window'
-        WHEN e.weighted_days_out_12m IS NULL
+        WHEN a.service_link_status = 'no_service_volume'
+            THEN 'No ' || a.enables_indicator || ' volume reported in the region in the window'
+        WHEN a.service_link_status = 'no_hub_share'
             THEN 'Stocked-out hub had no consumption in the window; its share of the region is unknown'
-        ELSE 'Estimated from ' || cr.enables_indicator || ' volume'
-    END AS service_link_note
-FROM events e
+        WHEN a.est_missed_services IS NOT NULL
+            THEN 'Estimated from ' || a.enables_indicator || ' delivered on the days with stock in the stockout month'
+        ELSE 'Days without stock not measured (month-end stock only): no estimate'
+    END AS service_link_note,
+    CASE WHEN a.months_inferred = 0 THEN 'derived_from_demand'
+         WHEN a.months_derived = 0  THEN 'inferred_month'
+         ELSE 'mixed' END AS estimate_basis,
+    a.months_derived,
+    a.months_inferred,
+    COALESCE(a.months_estimated, 0) AS months_estimated,
+    CASE WHEN a.service_link_status = 'mapped' THEN a.baseline_delivered END       AS baseline_delivered,
+    CASE WHEN a.service_link_status = 'mapped' THEN a.baseline_days_with_stock END AS baseline_days_with_stock,
+    CASE WHEN a.service_link_status = 'mapped' THEN a.days_out_estimated END       AS days_out_estimated,
+    CASE WHEN a.service_link_status = 'mapped' THEN a.estimated_demand END         AS estimated_demand,
+    CASE WHEN a.service_link_status = 'mapped' AND a.est_missed_services IS NOT NULL
+         THEN a.enables_indicator || ' delivered on the days with stock in the stockout month'
+    END AS baseline_label
+FROM assembled a
 CROSS JOIN bounds b
-LEFT JOIN {{ ref('commodity_reference') }} cr
-       ON cr.commodity_name = e.commodity_name
-LEFT JOIN volume v
-       ON v.region_id = e.region_id
-      AND v.indicator_id = cr.enables_indicator

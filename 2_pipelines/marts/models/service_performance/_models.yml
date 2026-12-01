@@ -78,3 +78,56 @@ models:
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [month_id, region_id, indicator_id]
+
+  - name: mart_service_demand_estimate
+    description: |
+      Region x service indicator x month for the indicators a tracked
+      commodity enables: volume delivered and, where a hub stockout cut the
+      month, an ESTIMATE of demand: estimated_demand = delivered / (1 - days
+      without stock / days in month), est_missed_services = estimated_demand -
+      delivered. Where no stockout applied, estimated_demand = delivered. The
+      method column states the assumptions (demand even over the month;
+      services stop while the hub has no stock, i.e. no facility buffer). An
+      estimate, not a target and not a count. One source of truth: the
+      Service demand line and mart_stockout_service_impact read it.
+    columns:
+      - name: region_id
+        tests: [not_null]
+      - name: indicator_id
+        tests: [not_null]
+      - name: month_id
+        tests: [not_null]
+      - name: delivered
+        description: "Volume delivered: SUM(total_value) of the indicator in the region and month (mart_hmis_indicator_coverage)."
+        tests: [not_null]
+      - name: days_out
+        description: "The region's days without supply of the stockout commodity that month (hub days x hub share). NULL when no stockout applied."
+      - name: days_with_stock
+        description: "days_in_month - days_out."
+      - name: estimate_status
+        description: "no_stockout, estimated, not_estimated_inferred_month (days not measured), not_estimated_full_month, not_estimated_no_hub_share, no_stock_data."
+        tests:
+          - not_null
+          - accepted_values:
+              values: [no_stockout, estimated, not_estimated_inferred_month, not_estimated_full_month, not_estimated_no_hub_share, no_stock_data]
+      - name: estimated_demand
+        description: "ESTIMATE of demand (label it so): delivered / (1 - days_out / days_in_month) where estimated, delivered where no stockout applied, NULL where it could not be estimated."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= delivered OR estimated_demand IS NULL"
+      - name: est_missed_services
+        description: "ESTIMATE: estimated_demand - delivered (= delivered / days_with_stock x days_out)."
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 OR est_missed_services IS NULL"
+      - name: method
+        description: "How the estimate was made, or why there is none, in words."
+        tests: [not_null]
+      - name: as_of_date
+        description: "Latest HCMIS stock date."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [region_id, indicator_id, month_id]
+      # a figure exists exactly when the status allows one
+      - dbt_utils.expression_is_true:
+          expression: "(estimated_demand IS NOT NULL) = (estimate_status IN ('no_stockout', 'estimated'))"
