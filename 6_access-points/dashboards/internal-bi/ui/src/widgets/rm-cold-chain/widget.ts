@@ -35,7 +35,7 @@ const def: WidgetDef = {
     ];
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr;grid-auto-rows:1fr;gap:1rem;height:100%">
-        ${tiles.map(x => `<div title="${TOOLTIPS[`rm-cold-chain:${x.key}`]}" style="min-width:0">${iconCard(t, { label: x.label, value: val(x.v), icon: x.icon, color: x.col, extra })}</div>`).join('')}
+        ${tiles.map(x => `<div data-tip-text="${TOOLTIPS[`rm-cold-chain:${x.key}`]}" style="min-width:0">${iconCard(t, { label: x.label, value: val(x.v), icon: x.icon, color: x.col, extra })}</div>`).join('')}
       </div>`;
     return () => { /* pure DOM */ };
   },

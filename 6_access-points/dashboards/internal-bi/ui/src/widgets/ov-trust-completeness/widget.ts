@@ -27,9 +27,9 @@ const def: WidgetDef = {
     const d = numOrNull(r.delta_pts);
     const facts = `${fmtCount(r.received)} of ${fmtCount(r.expected)} woredas reported, week of ${fmtDate(r.week_start)}.`;
     return statCard(ctx.el, {
-      value: v === null ? naHtml() : `<span title="${escHtml(facts)}">${fmtNum(v, 1)}${escHtml(r.suffix ?? '')}</span>`,
+      value: v === null ? naHtml() : `<span data-tip-text="${escHtml(facts)}">${fmtNum(v, 1)}${escHtml(r.suffix ?? '')}</span>`,
       delta: d === null ? ''
-        : `<span style="font-size:.8rem" title="${escHtml(TOOLTIPS['ov-trust-completeness:change'])}">${d >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(d), 1)} pp vs prior week</span>`,
+        : `<span style="font-size:.8rem" data-tip-text="${escHtml(TOOLTIPS['ov-trust-completeness:change'])}">${d >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(d), 1)} pp vs prior week</span>`,
       deltaGood: d === null || d >= 0,
     }, ctx.theme);
   },

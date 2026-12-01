@@ -54,7 +54,7 @@ const def: WidgetDef = {
         <div class="rm-wt-tree" style="flex:1;min-width:0;height:300px"></div>
         <div style="width:170px;flex-shrink:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:.8rem">
           <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[3]}">Wastage bands</div>
-          ${mix.map(m => `<div title="${m.tip}">
+          ${mix.map(m => `<div data-tip-text="${m.tip}">
             <div style="font-size:1.6rem;font-weight:800;color:${m.col};font-variant-numeric:tabular-nums;line-height:1">${m.v ?? NA}<span style="font-size:.8rem;font-weight:600;color:${t.ink[3]}"> of ${nTotal.toLocaleString()}</span></div>
             <div style="font-size:.8rem;font-weight:600;color:${t.ink[1]}">${m.label}</div></div>`).join('')}
         </div>

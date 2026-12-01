@@ -50,7 +50,7 @@ const def: WidgetDef = {
     // its meaning is in the hover text.
     const card = (r: any) => {
       const tip = TOOLTIPS[`rm-statboard:${String(r.kind)}`] ?? '';
-      return `<div class="rm-sb-tile"${tip ? ` title="${esc(tip)}"` : ''}>${iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] })}</div>`;
+      return `<div class="rm-sb-tile"${tip ? ` data-tip-text="${esc(tip)}"` : ''}>${iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] })}</div>`;
     };
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';

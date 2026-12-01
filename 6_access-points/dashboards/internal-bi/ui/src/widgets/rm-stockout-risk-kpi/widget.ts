@@ -107,8 +107,8 @@ const def: WidgetDef = {
       Object.assign(k.style, { background: 'transparent', boxShadow: 'none', border: '0', borderRadius: '0', padding: '0', transform: 'none' });
       const tip = TOOLTIPS[`rm-stockout-risk-kpi:${keys[i]}`] ?? '';
       const full = keys[i] === 'soonest' && soonestTip ? `${soonestTip} ${tip}` : tip;
-      k.querySelectorAll<HTMLElement>('[title]').forEach(x => x.removeAttribute('title'));
-      if (full) k.title = full;
+      k.querySelectorAll<HTMLElement>('[title],[data-tip-text]').forEach(x => { x.removeAttribute('title'); x.removeAttribute('data-tip-text'); });
+      if (full) k.dataset.tipText = full;
     });
     // Soonest to run out: the name takes the same size as the numbers beside
     // it, on one line; a long name ends in an ellipsis and is in full on hover.

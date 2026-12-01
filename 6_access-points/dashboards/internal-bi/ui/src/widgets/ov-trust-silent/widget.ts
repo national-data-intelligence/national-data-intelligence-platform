@@ -22,7 +22,7 @@ const def: WidgetDef = {
     if (!r) { ctx.empty('No facility linkage data for the selected filters.'); return; }
     const facts = `${fmtCount(r.value)} of ${fmtCount(r.facilities)} facilities have no linked HCMIS record.`;
     return statCard(ctx.el, {
-      value: `<span title="${escHtml(facts)}">${fmtCount(r.value)}</span>`,
+      value: `<span data-tip-text="${escHtml(facts)}">${fmtCount(r.value)}</span>`,
     }, ctx.theme);
   },
 };

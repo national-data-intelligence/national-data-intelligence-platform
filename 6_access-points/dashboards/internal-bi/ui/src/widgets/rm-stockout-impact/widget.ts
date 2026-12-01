@@ -50,13 +50,13 @@ const def: WidgetDef = {
       // Linked only where an estimate exists: that row has a measured stockout month to keep.
       const linkable = missed != null && r.programme && known.has(String(r.programme));
       const commodityCell = linkable
-        ? `<td class="rm-imp-svc" data-i="${i}" title="Open ${r.programme === 'MALARIA' ? 'malaria testing' : 'this programme'} on the Service page" style="font-weight:600;color:${t.navy['700']};cursor:pointer">${escHtml(r.commodity ?? '')}</td>`
+        ? `<td class="rm-imp-svc" data-i="${i}" data-tip-text="Open ${r.programme === 'MALARIA' ? 'malaria testing' : 'this programme'} on the Service page" style="font-weight:600;color:${t.navy['700']};cursor:pointer">${escHtml(r.commodity ?? '')}</td>`
         : `<td style="font-weight:600;color:${t.ink[0]}">${escHtml(r.commodity ?? '')}</td>`;
       return `<tr class="rm-imp-row"${i > 0 ? ' hidden' : ''}>
         ${commodityCell}
         <td style="color:${t.ink[2]}">${escHtml(regionName(String(r.region ?? '')))}</td>
-        <td class="num" style="font-variant-numeric:tabular-nums"${daysTip ? ` title="${escHtml(daysTip)}"` : ''}>${days == null ? naHtml() : fmtNum(days)}</td>
-        <td class="num" style="font-variant-numeric:tabular-nums" title="${escHtml(missedTip)}">${missed == null ? naHtml() : fmtCount(missed)}</td>${more ? '<td></td>' : ''}
+        <td class="num" style="font-variant-numeric:tabular-nums"${daysTip ? ` data-tip-text="${escHtml(daysTip)}"` : ''}>${days == null ? naHtml() : fmtNum(days)}</td>
+        <td class="num" style="font-variant-numeric:tabular-nums" data-tip-text="${escHtml(missedTip)}">${missed == null ? naHtml() : fmtCount(missed)}</td>${more ? '<td></td>' : ''}
       </tr>`;
     }).join('');
     const head: [string, string][] = [
@@ -65,10 +65,10 @@ const def: WidgetDef = {
       ['Est. missed services', FORMULA],
     ];
     const toggle = more
-      ? `<th style="width:2.75rem;text-align:right;padding-top:0;padding-bottom:0"><button type="button" class="rm-imp-toggle" aria-expanded="false" aria-label="Show all ${rows.length} rows" title="Show all ${rows.length} rows" style="display:inline-grid;place-items:center;width:2rem;height:2rem;border:1px solid ${t.line};border-radius:8px;background:transparent;color:${t.ink[2]};cursor:pointer;padding:0;touch-action:manipulation"><svg class="ico ico-sm" aria-hidden="true" style="transform:rotate(90deg);transition:transform .2s ease"><use href="#i-chevron-right"/></svg></button></th>`
+      ? `<th style="width:2.75rem;text-align:right;padding-top:0;padding-bottom:0"><button type="button" class="rm-imp-toggle" aria-expanded="false" aria-label="Show all ${rows.length} rows" data-tip-text="Show all ${rows.length} rows" style="display:inline-grid;place-items:center;width:2rem;height:2rem;border:1px solid ${t.line};border-radius:8px;background:transparent;color:${t.ink[2]};cursor:pointer;padding:0;touch-action:manipulation"><svg class="ico ico-sm" aria-hidden="true" style="transform:rotate(90deg);transition:transform .2s ease"><use href="#i-chevron-right"/></svg></button></th>`
       : '';
     ctx.el.innerHTML = `
-      <div class="scrollable"><table class="dash"><thead><tr>${head.map(([h, tip]) => `<th${tip ? ` title="${escHtml(tip)}"` : ''}>${h}</th>`).join('')}${toggle}</tr></thead><tbody>${body}</tbody></table></div>`;
+      <div class="scrollable"><table class="dash"><thead><tr>${head.map(([h, tip]) => `<th${tip ? ` data-tip-text="${escHtml(tip)}"` : ''}>${h}</th>`).join('')}${toggle}</tr></thead><tbody>${body}</tbody></table></div>`;
     const btn = ctx.el.querySelector<HTMLButtonElement>('.rm-imp-toggle');
     if (btn) btn.onclick = () => {
       const open = btn.getAttribute('aria-expanded') !== 'true';

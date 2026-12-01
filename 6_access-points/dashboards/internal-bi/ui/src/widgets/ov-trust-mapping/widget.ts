@@ -22,7 +22,7 @@ const def: WidgetDef = {
     const v = numOrNull(r.value);
     const facts = r.note ? `${r.note} are linked to a DHIS2 facility.` : '';
     return statCard(ctx.el, {
-      value: v === null ? naHtml() : `<span title="${escHtml(facts)}">${v}${escHtml(r.suffix ?? '')}</span>`,
+      value: v === null ? naHtml() : `<span data-tip-text="${escHtml(facts)}">${v}${escHtml(r.suffix ?? '')}</span>`,
     }, ctx.theme);
   },
 };

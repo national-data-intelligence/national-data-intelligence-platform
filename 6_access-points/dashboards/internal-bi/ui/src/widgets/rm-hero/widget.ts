@@ -67,9 +67,9 @@ const def: WidgetDef = {
         : ' Days without stock not measured.';
       const title = `${TOOLTIPS['rm-hero:out-of-stock']} Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: ${r.out_where ?? ''}.`
         + dur + (derived && r.active_start_date ? ` Out from ${fmtDate(r.active_start_date)}.` : '');
-      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}${clip}Out of stock now: ${what}${more}</span></button>`;
+      outPill = `<button type="button" class="rm-hero-out" data-tip-text="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}${clip}Out of stock now: ${what}${more}</span></button>`;
     } else {
-      outPill = `<span title="${esc(TOOLTIPS['rm-hero:out-of-stock'])}" style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
+      outPill = `<span data-tip-text="${esc(TOOLTIPS['rm-hero:out-of-stock'])}" style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
     }
     // The commodity total, the month and the region-commodity pairs go in the
     // hover text of the headline, not under it.
@@ -114,8 +114,8 @@ const def: WidgetDef = {
     const missedTip = TOOLTIPS['rm-hero:missed'] + (nServ === 1 && r.estimated_indicator ? ` Service: ${String(r.estimated_indicator)}${estMonths ? `, ${estMonths}` : ''}.` : '');
     ctx.el.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr;gap:1rem;height:100%">
-        <div class="rm-hero-tile" title="${esc(heroTip)}">${iconCard(t, { label: 'Commodities under 3 months of stock', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
-        <div class="rm-hero-tile" title="${esc(missedTip)}">${missedCard}</div>
+        <div class="rm-hero-tile" data-tip-text="${esc(heroTip)}">${iconCard(t, { label: 'Commodities under 3 months of stock', value: atRisk == null || !total ? naHtml() : String(atRisk), icon: 'i-package', color: t.navy['600'], extra, big: true })}</div>
+        <div class="rm-hero-tile" data-tip-text="${esc(missedTip)}">${missedCard}</div>
       </div>`;
     ctx.el.querySelectorAll<HTMLElement>('.rm-hero-tile').forEach(w => {
       const c = w.firstElementChild as HTMLElement | null;

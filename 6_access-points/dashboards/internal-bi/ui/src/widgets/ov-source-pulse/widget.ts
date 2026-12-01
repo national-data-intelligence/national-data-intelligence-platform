@@ -78,7 +78,7 @@ const def: WidgetDef = {
       const value = measured ? `${fmtNum(pct, 1)}%` : '-';
       const tile = document.createElement('div');
       tile.tabIndex = 0;
-      tile.title = [
+      tile.dataset.tipText = [
         TOOLTIPS[`ov-source-pulse:${src}`] ?? '',
         STATUS_TEXT[status] ?? '',
         measured ? `Reports: ${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected, ${periodLabel(r.latest_period)}.` : '',

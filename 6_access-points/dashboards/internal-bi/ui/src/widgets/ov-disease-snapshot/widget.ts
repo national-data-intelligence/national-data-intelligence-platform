@@ -38,8 +38,8 @@ const def: WidgetDef = {
     ctx.el.innerHTML = `
       <div style="display:flex;flex-direction:column;height:100%;gap:.55rem">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-top:.25rem">
-          <div title="${escHtml(facts)}" style="font-size:1.95rem;font-weight:800;letter-spacing:-.025em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1.1">${fmtCount(r.new_cases)}</div>
-          ${alertCount ? `<span title="${escHtml(TOOLTIPS['ov-disease-snapshot:alerts'])}" style="flex-shrink:0;padding:.2rem .6rem;border-radius:999px;background:var(--alert-50);color:${t.status.alert};font-size:.8rem;font-weight:700">${alertCount} alert${alertCount === 1 ? '' : 's'}</span>` : ''}
+          <div data-tip-text="${escHtml(facts)}" style="font-size:1.95rem;font-weight:800;letter-spacing:-.025em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1.1">${fmtCount(r.new_cases)}</div>
+          ${alertCount ? `<span data-tip-text="${escHtml(TOOLTIPS['ov-disease-snapshot:alerts'])}" style="flex-shrink:0;padding:.2rem .6rem;border-radius:999px;background:var(--alert-50);color:${t.status.alert};font-size:.8rem;font-weight:700">${alertCount} alert${alertCount === 1 ? '' : 's'}</span>` : ''}
         </div>
         ${list ? `<div style="margin-top:auto">${list}</div>` : ''}
       </div>`;
