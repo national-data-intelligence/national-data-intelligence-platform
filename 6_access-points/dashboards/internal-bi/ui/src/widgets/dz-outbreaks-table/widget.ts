@@ -61,7 +61,7 @@ const def: WidgetDef = {
       const mos = numOrNull(r.strain_mos);
       const word = STRAIN_WORD[String(r.strain_status)] ?? String(r.strain_status ?? '');
       const text = `${esc(r.strain_commodity)} ${mos === null ? '' : `${fmtNum(mos, 2)} mo, `}${esc(word)}`;
-      return `<a href="#" class="dz-ob-strain" data-region="${esc(r.region)}" data-commodity="${esc(r.strain_commodity)}" style="color:${t.navy['700']};font-weight:600;text-decoration:none">${text}</a>`;
+      return `<a href="#" class="dz-ob-strain" data-region="${esc(r.region)}" title="Open Resource for this region (${esc(r.strain_commodity)})" style="color:${t.navy['700']};font-weight:600;text-decoration:none">${text}</a>`;
     };
     const shaped = rows.map(r => ({
       id: r.id ?? null,
@@ -117,7 +117,10 @@ const def: WidgetDef = {
       const a = (e.target as HTMLElement).closest<HTMLElement>('.dz-ob-strain');
       if (!a) return;
       e.preventDefault();
-      ctx.host.openPage('resource', { geography: a.dataset.region || 'all', commodity: a.dataset.commodity || 'all' });
+      // Region only: a commodity filter hides the Resource widgets that cannot
+      // narrow by commodity (the outbreak table, impact, headline), which are the
+      // ones this link is for. The commodity is named in the link's tooltip.
+      ctx.host.openPage('resource', { geography: a.dataset.region || 'all' });
     });
     // Columns the feed never fills (woreda, rapid response team, readiness today) are
     // left out rather than shown as a column of dashes; they return when data arrives.

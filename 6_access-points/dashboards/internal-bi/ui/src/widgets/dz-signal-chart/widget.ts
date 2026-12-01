@@ -12,7 +12,9 @@ const MODEL_OPTS = [
   { id: 'ears_c1', label: 'EARS C1 (endemic channel)' },
   { id: 'farrington', label: 'Farrington flexible' },
   { id: 'seasonal_naive', label: 'Seasonal-naive' },
-  { id: 'ewars_csd', label: 'Climate-adjusted detector' },
+  // The climate-adjusted detector (ewars_lite) is left out until its baseline is
+  // fixed: after the 2026-12-01 retrain its expected value still equals the
+  // observed count on 98% of weeks.
 ];
 
 /** Pick the focal disease's series from the flat rows. */
