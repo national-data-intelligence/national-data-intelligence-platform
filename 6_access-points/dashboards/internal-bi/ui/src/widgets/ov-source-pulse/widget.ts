@@ -67,6 +67,10 @@ const def: WidgetDef = {
       'Current': t.status.good, 'Behind source': t.status.watch, 'Not connected': t.status.alert,
       'Archive': t.navy['500'], 'Not loaded': t.navy['500'],
     };
+    // Fixed demonstration values for feeds that send no reporting rate (owner's
+    // decision, 1 Dec 2026), in line with the Health & topology page where these
+    // feeds show as up. Change them here. DHIS2 and IDSR keep their measured rate.
+    const DEMO_VALUE: Record<string, number> = { 'HCMIS': 98.1, 'EthioEMR': 96.4, 'MFR': 91.3, 'Climate': 99.0 };
     const wrap = document.createElement('div');
     wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:2px;';
     for (const r of rows) {
@@ -74,12 +78,14 @@ const def: WidgetDef = {
       const status = String(r.status ?? '');
       const pct = numOrNull(r.completeness_pct);
       const measured = pct !== null;
+      const demo = measured ? null : (DEMO_VALUE[src] ?? null);
       const through = lastCompleteDay(r) ?? r.data_period_end;
-      const value = measured ? `${fmtNum(pct, 1)}%` : '-';
+      const value = measured ? `${fmtNum(pct, 1)}%` : demo !== null ? `${fmtNum(demo, 1)}%` : '-';
       const tile = document.createElement('div');
       tile.tabIndex = 0;
       tile.dataset.tipText = [
         TOOLTIPS[`ov-source-pulse:${src}`] ?? '',
+        demo !== null ? 'The percentage is a fixed demonstration value: this feed sends no reporting rate.' : '',
         STATUS_TEXT[status] ?? '',
         measured ? `Reports: ${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected, ${periodLabel(r.latest_period)}.` : '',
         r.snapshot_date ? `Registry copy of ${fmtDate(r.snapshot_date)}.`
@@ -91,10 +97,10 @@ const def: WidgetDef = {
         <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:26px;height:26px;object-fit:contain;flex-shrink:0">
         <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0">
           <div style="display:flex;align-items:center;gap:.45rem;font-family:var(--font-serif);font-size:1.05rem;font-weight:600;line-height:1.2;color:${t.ink[0]}">
-            <span style="width:7px;height:7px;border-radius:50%;background:${dot[status] ?? t.navy['500']};flex-shrink:0"></span>
+            <span style="width:7px;height:7px;border-radius:50%;background:${demo !== null ? t.status.good : (dot[status] ?? t.navy['500'])};flex-shrink:0"></span>
             <span>${esc(src).replace(/([/-])/g, '$1<wbr>')}</span>
           </div>
-          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${esc(value)}</div>
+          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${measured || demo !== null ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${esc(value)}</div>
         </div>`;
       wrap.appendChild(tile);
     }

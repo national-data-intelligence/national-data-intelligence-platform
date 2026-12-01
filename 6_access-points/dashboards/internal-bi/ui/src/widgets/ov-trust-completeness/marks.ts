@@ -19,15 +19,17 @@ function token(name: string, fallback: string): string {
   try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch { return fallback; }
 }
 
-/** The fill of the share marks (rings, the linkage bar): the theme's deep blue. */
-export function shareColor(t: Theme): string {
-  return token('--anomaly-lo', t.navy['700']);
+/** The fill of the share marks (rings, the linkage bar): the sidebar's navy,
+ *  so the cards sit in the same colour family as the app's side bar. */
+const SIDEBAR_NAVY = ['#0f1b3d', '#2b3a63', '#5a6889'];
+export function shareColor(_t: Theme): string {
+  return SIDEBAR_NAVY[0];
 }
 
 /** Blue shades, deepest first, for a short ranked set of bars: the deep blue,
  *  the blue and the blue-grey of the theme tokens. */
-export function blueShades(t: Theme): string[] {
-  return [shareColor(t), token('--info', t.navy['600']), token('--blue-gray', t.navy['500'])];
+export function blueShades(_t: Theme): string[] {
+  return SIDEBAR_NAVY.slice();
 }
 
 /** A light tint of `color` (mixed with the paper colour); falls back to navy-50. */
