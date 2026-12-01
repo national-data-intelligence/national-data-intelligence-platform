@@ -11,7 +11,7 @@
  *   last_week_cases (the episode's own last flagged week) . partial_week_cases .
  *   cfr_pct . status . priority (active only) . strain_commodity / strain_mos /
  *   strain_status (active only) . episodes / active_episodes / weeks_covered /
- *   anchor_week (header).
+ *   anchor_week (not shown).
  * reactsTo: geography, programme, period (period keeps episodes flagged in the window).
  */
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
@@ -90,19 +90,9 @@ const def: WidgetDef = {
       { id: 'strain', label: 'Supply strain' },
     ];
 
-    // Header counts come from the fetcher (counted before its row limit).
-    const first = rows[0] ?? {};
-    const episodes = numOrNull(first.episodes) ?? rows.length;
-    const active = numOrNull(first.active_episodes)
-      ?? rows.filter(r => String(r.status ?? '').toLowerCase() === 'active').length;
-    const weeks = numOrNull(first.weeks_covered);
-
     ctx.el.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:flex-end;gap:1rem;margin-bottom:.5rem">
-        <div style="display:flex;align-items:center;gap:.7rem;flex-shrink:0">
-          <button type="button" class="dz-ob-sub" style="border:1px solid ${t.line};background:${t.paper};color:${t.ink[1]};border-radius:8px;padding:.3rem .7rem;font-size:.78rem;font-weight:600;cursor:pointer">Subscribe to alerts</button>
-          <span style="font-size:.72rem;color:${t.ink[3]}">${active.toLocaleString()} active of ${episodes.toLocaleString()} episodes${weeks === null ? '' : `, last ${weeks} weeks`}</span>
-        </div>
+        <button type="button" class="dz-ob-sub" style="border:1px solid ${t.line};background:${t.paper};color:${t.ink[1]};border-radius:8px;padding:.3rem .7rem;font-size:.8rem;font-weight:600;cursor:pointer">Subscribe to alerts</button>
       </div>
       <div class="dz-ob-tbl"></div>`;
     const sub = ctx.el.querySelector<HTMLButtonElement>('.dz-ob-sub');

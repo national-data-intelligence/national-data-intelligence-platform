@@ -143,23 +143,25 @@ const def: WidgetDef = {
         .dzm-side{display:flex;flex-direction:column;gap:.5rem;min-width:0}
         .dzm-card{border-radius:13px;background:${t.paper};padding:.56rem .68rem;box-shadow:0 1px 4px rgba(15,23,42,.06),0 0 0 1px rgba(15,23,42,.035)}
         .dzm-sel{display:flex;flex-direction:column}
-        .dzm-eyebrow{font-size:.59rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:${t.ink[3]};margin-bottom:.3rem}
+        .dzm-eyebrow{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:${t.ink[3]};margin-bottom:.3rem}
         .dzm-sel-top{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
         .dzm-sel-name{display:flex;align-items:center;gap:.36rem;font-size:.95rem;font-weight:700;color:${t.ink[0]};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .dzm-sel-name .ico{color:${t.status.alert}}
-        .dzm-badge{flex-shrink:0;font-size:.64rem;font-weight:600;padding:.14rem .48rem;border-radius:999px;white-space:nowrap}
+        .dzm-badge{flex-shrink:0;font-size:.75rem;font-weight:600;padding:.14rem .48rem;border-radius:999px;white-space:nowrap}
         .dzm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem;margin-top:.5rem;text-align:center}
-        .dzm-stat .k{font-size:.6rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:${t.ink[3]}}
+        /* labels may wrap to two lines; the values still sit on one line */
+        .dzm-stat{display:flex;flex-direction:column;justify-content:space-between}
+        .dzm-stat .k{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:${t.ink[3]}}
         .dzm-stat .v{font-size:.98rem;font-weight:700;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1.2;margin-top:.05rem}
         /* calmer sparkline: spacing instead of a divider line (declutter, ask #1) */
         .dzm-spark{margin-top:.5rem}
         .dzm-spark-svg{line-height:0}
-        .dzm-spark-cap{display:flex;align-items:center;justify-content:space-between;font-size:.6rem;color:${t.ink[3]};margin-top:.1rem}
+        .dzm-spark-none{font-size:.75rem;color:${t.ink[4]};line-height:1.3}
         .dzm-top5{flex:1;display:flex;flex-direction:column;min-height:0}
-        .dzm-top5-hd{font-size:.73rem;font-weight:600;color:${t.ink[1]};margin-bottom:.36rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem}
-        .dzm-top5-hd .u{font-size:.6rem;font-weight:500;color:${t.ink[3]};white-space:nowrap}
+        .dzm-top5-hd{font-size:.85rem;font-weight:600;color:${t.ink[1]};margin-bottom:.36rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem}
+        .dzm-top5-hd .u{font-size:.75rem;font-weight:500;color:${t.ink[3]};white-space:nowrap}
         .dzm-top5-list{display:flex;flex-direction:column;gap:.16rem;flex:1;justify-content:center}
-        .dzm-row{display:grid;grid-template-columns:120px 1fr 40px;align-items:center;gap:.5rem;padding:.05rem .28rem;border-radius:6px;font-size:.73rem;line-height:1.15}
+        .dzm-row{display:grid;grid-template-columns:132px 1fr 44px;align-items:center;gap:.5rem;padding:.08rem .28rem;border-radius:6px;font-size:.8rem;line-height:1.2}
         .dzm-row.sel{background:${tint(t.status.alert, 0.08)}}
         .dzm-row .n{color:${t.ink[1]};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .dzm-row.sel .n{color:${t.status.alert};font-weight:600}
@@ -168,22 +170,21 @@ const def: WidgetDef = {
         .dzm-row .val{text-align:right;font-weight:700;color:${t.ink[0]};font-variant-numeric:tabular-nums}
         /* summary strip: softer dividers, more breathing room (declutter, ask #1) */
         .dzm-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-radius:13px;background:${t.paper};box-shadow:0 1px 4px rgba(15,23,42,.06),0 0 0 1px rgba(15,23,42,.035)}
-        .dzm-sumcell{display:flex;align-items:center;gap:.55rem;padding:.42rem .74rem}
+        .dzm-sumcell{display:flex;align-items:center;gap:.65rem;padding:.6rem .85rem}
         .dzm-sumcell + .dzm-sumcell{box-shadow:inset 1px 0 0 ${tint(t.ink[4], 0.12)}}
-        .dzm-sumchip{width:28px;height:28px;border-radius:8px;display:inline-grid;place-items:center;flex-shrink:0}
-        .dzm-sumchip .ico{width:.95rem;height:.95rem}
-        .dzm-sumcell .l{font-size:.6rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:${t.ink[3]}}
-        .dzm-sumcell .m{font-size:.88rem;font-weight:700;color:${t.ink[0]};display:flex;align-items:center;gap:.36rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .dzm-sumcell .s{font-size:.6rem;color:${t.ink[3]}}
-        .dzm-sumbadge{font-size:.6rem;font-weight:600;padding:.06rem .4rem;border-radius:999px;flex-shrink:0}
+        .dzm-sumchip{width:34px;height:34px;border-radius:8px;display:inline-grid;place-items:center;flex-shrink:0}
+        .dzm-sumchip .ico{width:1.1rem;height:1.1rem}
+        .dzm-sumcell .l{display:block;font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:${t.ink[3]}}
+        .dzm-sumcell .m{font-size:1.1rem;line-height:1.25;font-weight:700;color:${t.ink[0]};display:flex;align-items:center;gap:.36rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .dzm-sumbadge{font-size:.75rem;font-weight:600;padding:.06rem .4rem;border-radius:999px;flex-shrink:0}
         @media (max-width:960px){.dzm-main{grid-template-columns:1fr}.dzm-summary{grid-template-columns:1fr}.dzm-sumcell + .dzm-sumcell{box-shadow:inset 0 1px 0 ${tint(t.ink[4], 0.12)}}}
       </style>
       <div class="dzm">
         <div class="dzm-head">
           <div class="seg dzm-seg">
-            <button data-metric="burden" class="active"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Incidence</button>
-            <button data-metric="readiness"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Response stock</button>
-            <button data-metric="reliability"><svg class="ico ico-sm"><use href="#i-check-circle"/></svg>IDSR reporting</button>
+            <button data-metric="burden" class="active" data-tooltip-key="dz-region-map:incidence"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Incidence</button>
+            <button data-metric="readiness" data-tooltip-key="dz-region-map:response-stock"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Response stock</button>
+            <button data-metric="reliability" data-tooltip-key="dz-region-map:idsr-reporting"><svg class="ico ico-sm"><use href="#i-check-circle"/></svg>IDSR reporting</button>
           </div>
         </div>
         <div class="dzm-main">
@@ -200,22 +201,22 @@ const def: WidgetDef = {
                 <span class="dzm-badge dzm-sel-badge"></span>
               </div>
               <div class="dzm-stats">
-                <div class="dzm-stat"><div class="k">Incidence /100k</div><div class="v dzm-s-inc">${NA}</div></div>
-                <div class="dzm-stat"><div class="k">Cases, latest week</div><div class="v dzm-s-cases">${NA}</div></div>
-                <div class="dzm-stat"><div class="k">CFR, latest week</div><div class="v dzm-s-cfr">${NA}</div></div>
+                <div class="dzm-stat" data-tooltip-key="dz-region-map:selected-incidence"><div class="k">Incidence /100k</div><div class="v dzm-s-inc">${NA}</div></div>
+                <div class="dzm-stat" data-tooltip-key="dz-region-map:selected-cases"><div class="k">Cases, latest week</div><div class="v dzm-s-cases">${NA}</div></div>
+                <div class="dzm-stat" data-tooltip-key="dz-region-map:selected-cfr"><div class="k">CFR, latest week</div><div class="v dzm-s-cfr">${NA}</div></div>
               </div>
-              <div class="dzm-spark"><div class="dzm-spark-svg"></div><div class="dzm-spark-cap"></div></div>
+              <div class="dzm-spark" data-tooltip-key="dz-region-map:selected-trend"><div class="dzm-spark-svg"></div></div>
             </div>
-            <div class="dzm-card dzm-top5">
+            <div class="dzm-card dzm-top5" data-tooltip-key="dz-region-map:ranked">
               <div class="dzm-top5-hd"><span class="dzm-top5-lbl">Top 5</span><span class="u dzm-top5-unit"></span></div>
               <div class="dzm-top5-list"></div>
             </div>
           </div>
         </div>
         <div class="dzm-summary">
-          <div class="dzm-sumcell dzm-sum-high"></div>
-          <div class="dzm-sumcell dzm-sum-median"></div>
-          <div class="dzm-sumcell dzm-sum-fresh"></div>
+          <div class="dzm-sumcell dzm-sum-high" data-tooltip-key="dz-region-map:highest"></div>
+          <div class="dzm-sumcell dzm-sum-median" data-tooltip-key="dz-region-map:median"></div>
+          <div class="dzm-sumcell dzm-sum-fresh" data-tooltip-key="dz-region-map:freshness"></div>
         </div>
       </div>`;
 
@@ -249,17 +250,18 @@ const def: WidgetDef = {
       if (!name || name === lastSparkRegion) return;
       lastSparkRegion = name;
       const svgHost = q<HTMLElement>('.dzm-spark-svg');
-      const cap = q<HTMLElement>('.dzm-spark-cap');
+      svgHost.removeAttribute('title');
       const id = idByName[name];
-      if (!id) { svgHost.innerHTML = ''; cap.textContent = ''; return; }
+      if (!id) { svgHost.innerHTML = ''; return; }
       const series = await ctx.fetchData({ geography: id, spark: '1' });
       if (name !== lastSparkRegion) return;                 // a newer selection won the race
       const pts = (series || []).slice(-10);
       const nums = pts.map((p: any) => numOrNull(p.cases)).filter((x: number | null): x is number => x !== null);
-      if (nums.length < 2) { svgHost.innerHTML = ''; cap.innerHTML = `<span style="color:${t.ink[4]}">Weekly series unavailable</span>`; return; }
+      if (nums.length < 2) { svgHost.innerHTML = '<span class="dzm-spark-none">Weekly series unavailable</span>'; return; }
       svgHost.innerHTML = sparklineSvg(nums, t, { color: t.status.alert, w: 300, h: 26 });
+      // The dates and the peak are in the hover title, not in a line under the chart.
       const peak = Math.max(...nums);
-      cap.innerHTML = `<span>${esc(fmtDate((pts[0] as any).week, true))} to ${esc(fmtDate((pts[pts.length - 1] as any).week, true))}</span><span>peak ${peak.toLocaleString()} cases/wk</span>`;
+      svgHost.title = `Weekly cases, ${fmtDate((pts[0] as any).week, true)} to ${fmtDate((pts[pts.length - 1] as any).week, true)}; peak ${peak.toLocaleString()} cases in a week`;
     };
 
     const selectRegion = (name: string) => {
@@ -356,8 +358,7 @@ const def: WidgetDef = {
           `${chip('i-star', t.status.alert)}<span style="min-width:0"><span class="l">Highest-incidence woreda</span>
            <span class="m" title="${esc(topWName)}">${esc(topWName)}${topW ? badge(Number(topW.burden_incidence_100k)) : ''}</span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
-          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">${esc(soleName!)} median incidence</span><span class="m">${wVals.length ? Math.round(median(wVals)) : NA}<span style="font-size:.6rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span>
-           <span class="s">across ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}</span></span>`;
+          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">${esc(soleName!)} median incidence</span><span class="m" title="Median of ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}">${wVals.length ? Math.round(median(wVals)) : NA}<span style="font-size:.75rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span></span>`;
       } else {
         const sorted = [...present].sort((a, b) => Number(b[m.col]) - Number(a[m.col]));
         const highest = sorted[0];
@@ -366,12 +367,10 @@ const def: WidgetDef = {
           `${chip('i-star', t.status.alert)}<span style="min-width:0"><span class="l">Highest ${esc(lc(m.label))} region</span>
            <span class="m" title="${esc(highName)}">${esc(highName)}${highest ? badge(Number(highest[m.col])) : ''}</span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
-          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">National median</span><span class="m">${vals.length ? esc(m.fmt(median(vals))) : NA}</span>
-           <span class="s">across ${present.length} region${present.length === 1 ? '' : 's'} in scope</span></span>`;
+          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">National median</span><span class="m" title="Median of ${present.length} region${present.length === 1 ? '' : 's'}">${vals.length ? esc(m.fmt(median(vals))) : NA}</span></span>`;
       }
       q<HTMLElement>('.dzm-sum-fresh').innerHTML =
-        `${chip('i-clock', t.navy['500'])}<span style="min-width:0"><span class="l">Data freshness</span><span class="m">${dataThrough ? esc(fmtDate(dataThrough)) : NA}</span>
-         <span class="s">latest reported week</span></span>`;
+        `${chip('i-clock', t.navy['500'])}<span style="min-width:0"><span class="l">Data freshness</span><span class="m" title="Latest reported week">${dataThrough ? esc(fmtDate(dataThrough)) : NA}</span></span>`;
 
       updateSelected();
     };

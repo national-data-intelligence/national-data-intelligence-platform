@@ -42,6 +42,10 @@ const def: WidgetDef = {
       1: ['i-outbreak', t.status.alert], 2: ['i-trend-up', t.status.watch], 3: ['i-heart', t.status.alert],
       4: ['i-target', t.navy['600']], 5: ['i-check-circle', t.status.good],
     };
+    // No line under the values: the week, the counts behind a value and what each
+    // figure means are in tooltips (hover on the value, and the metric key below).
+    const keys: string[] = [];
+    const facts: (string | null)[] = [];
     const cells: KpiCell[] = rows.map((r, i) => {
       const dir = String(r.delta_direction ?? '');
       const unit = String(r.unit ?? 'count');
@@ -50,23 +54,37 @@ const def: WidgetDef = {
         : v === null ? NA : unit === 'percent' ? `${v.toFixed(Number.isInteger(v) ? 0 : 1)}%` : v.toLocaleString();
       const k = i + 1;
       const tile = String(r.tile ?? '');
-      let label = tile, sub: string | undefined;
-      // Subtitles only where the number cannot be read without them.
+      let label = tile, key = 'active-episodes', fact: string | null = null;
       if (/complete week/i.test(tile)) {
-        sub = `Week of ${fmtDate(r.as_of_week)}`;
+        key = 'cases-week';
+        fact = `${value} cases in the week of ${fmtDate(r.as_of_week)}`;
       } else if (/fatality/i.test(tile)) {
+        key = 'case-fatality';
         label = `Case fatality, last ${n} weeks`;
+        if (numOrNull(r.current_4w) !== null) fact = `${fmtCount(r.current_4w)} deaths among ${fmtCount(r.previous_4w)} cases`;
       } else if (/increase/i.test(tile)) {
+        key = 'largest-increase';
         label = `Largest ${n}-week increase`;
-        sub = numOrNull(r.current_4w) !== null ? `${fmtCount(r.current_4w)} vs ${fmtCount(r.previous_4w)} cases` : undefined;
+        if (numOrNull(r.current_4w) !== null) fact = `${value}: ${fmtCount(r.current_4w)} cases in the last ${n} weeks against ${fmtCount(r.previous_4w)} in the ${n} weeks before`;
+      } else if (/report/i.test(tile)) {
+        key = 'reporting';
+        if (numOrNull(r.current_4w) !== null) fact = `${fmtCount(r.current_4w)} of ${fmtCount(r.previous_4w)} expected reports received`;
       }
+      keys.push(key);
+      facts.push(fact);
       return {
-        label, value, sub,
+        label, value,
         icon: ICON[k]?.[0], iconColor: ICON[k]?.[1],
         status: dir === 'alert' ? 'alert' : dir === 'watch' ? 'watch' : dir === 'good' ? 'good' : 'info',
       };
     });
-    return kpiStrip(ctx.el, cells, ctx.theme, 5);
+    const cleanup = kpiStrip(ctx.el, cells, ctx.theme, 5);
+    ctx.el.querySelectorAll<HTMLElement>('.kpi').forEach((tileEl, i) => {
+      if (keys[i]) tileEl.dataset.tooltipKey = `dz-kpi-strip:${keys[i]}`;
+      const val = tileEl.querySelector<HTMLElement>('.kpi-val');
+      if (val && facts[i]) val.title = facts[i] as string;
+    });
+    return cleanup;
   },
 };
 export default def;

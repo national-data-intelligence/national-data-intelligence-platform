@@ -5,10 +5,17 @@
  *  value. The lag (weeks between rainfall and cases) is the strongest of 0, 2,
  *  4 and 8 weeks; it and the number of week pairs are in the bar's tooltip.
  *  The correlation covers its own analysis weeks, so the page period does not
- *  apply to it. */
+ *  apply to it.
+ *  The bars slide in once, the first time the chart scrolls into view (600 ms,
+ *  ease-out); later redraws, and a reduced-motion setting, draw them at once. */
+import * as echarts from 'echarts';
 import type { WidgetDef } from '../../runtime/types';
 import { divergingBar } from '../_shared/charts';
 import { isClimateSensitive, regionName } from '../_shared/reference';
+
+const CHART_H = 300;
+/** The entry animation plays once per page load. */
+let entryPlayed = false;
 
 const def: WidgetDef = {
   id: 'dz-climate-corr',
@@ -30,9 +37,44 @@ const def: WidgetDef = {
     }));
     const t = ctx.theme;
     ctx.el.innerHTML = `
-      <div class="cl-mount"></div>`;
+      <div class="cl-mount" style="min-height:${CHART_H}px"></div>`;
     const mount = ctx.el.querySelector('.cl-mount') as HTMLElement;
-    return divergingBar(mount, data, t, { height: 300, barWidth: 20 });
+    let reduce = false;
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* no matchMedia */ }
+    const animate = !entryPlayed && !reduce;
+    let cleanup: (() => void) | undefined;
+    let io: IntersectionObserver | undefined;
+    const draw = () => {
+      cleanup = divergingBar(mount, data, t, { height: CHART_H, barWidth: 20 });
+      if (!animate) return;
+      entryPlayed = true;
+      // The chart's first resize (its size observer) ends any running animation,
+      // so the entry animation is replayed once that has fired. Same chart and
+      // options; only the animation is set here. The chart stays hidden (no
+      // layout change) for those two frames so the bars never show at full length first.
+      const host = mount.firstElementChild as HTMLElement | null;
+      const chart = host ? echarts.getInstanceByDom(host) : undefined;
+      if (!host || !chart) return;
+      host.style.visibility = 'hidden';
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (chart.isDisposed()) return;
+        const opt = chart.getOption() as echarts.EChartsOption;
+        chart.clear();
+        chart.setOption({ ...opt, animation: true, animationDuration: 600, animationEasing: 'cubicOut', animationDurationUpdate: 0 });
+        host.style.visibility = '';
+      }));
+    };
+    if (animate && typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver((entries) => {
+        if (!entries.some(e => e.isIntersecting)) return;
+        io?.disconnect(); io = undefined;
+        draw();
+      }, { threshold: 0.25 });
+      io.observe(mount);
+    } else {
+      draw();
+    }
+    return () => { io?.disconnect(); cleanup?.(); };
   },
 };
 export default def;
