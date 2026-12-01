@@ -54,6 +54,14 @@ git -C "$R" ls-files --error-unmatch 0_external/sources/DHIS2/config/dhis.conf >
 echo "── a merge reaches the cluster"
 has bundle/scripts/ci-redeploy.sh 'set image "deploy/\$deploy"' "redeploy moves a hand-pinned deployment onto the image it built"
 
+echo "── the demo data refresh never races a deploy"
+g_dep=$(awk '/^ *group:/{print $2; exit}' "$R/.github/workflows/deploy.yml")
+g_demo=$(awk '/^ *group:/{print $2; exit}' "$R/.github/workflows/demo-data-refresh.yml")
+[ -n "$g_dep" ] && [ "$g_dep" = "$g_demo" ] && ok "demo-data-refresh.yml shares deploy.yml's concurrency group ($g_dep)" \
+  || no "demo-data-refresh.yml group '$g_demo' differs from deploy.yml '$g_dep'"
+has bundle/scripts/demo-data-refresh.sh '^APPLY=0$' "demo-data-refresh.sh is a dry run unless --apply"
+has bundle/scripts/demo-data-refresh.sh "without the backup step" "a data-writing refresh refuses to run without backups"
+
 echo
 echo "  $P passed, $F failed"
 [ "$F" -eq 0 ]

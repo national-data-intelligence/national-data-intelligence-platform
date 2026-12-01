@@ -1,0 +1,143 @@
+name: Demo data refresh (synthetic scenario, on demand)
+
+# Refreshes the synthetic demonstration data on the live host through the
+# supported data flow: source generators -> source replicas -> ingestors ->
+# lake -> dbt -> marts. deploy.yml never does this (it runs no generator and no
+# ingestor) and the pipeline_refresh DAG is paused by design, so this is the
+# only path that moves scenario data into the warehouse.
+#
+# Manual dispatch only, and a DRY RUN by default: the script prints its plan and
+# runs read-only pre-flight checks. Unticking dry_run backs up the warehouse and
+# source databases first (verified), then runs the selected steps, and on any
+# failure stops and prints how to restore from those backups. The work itself is
+# bundle/scripts/demo-data-refresh.sh; it can be run by hand on the host too.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 'Scenario name recorded by the generators (NHDW_SCENARIO)'
+        type: string
+        required: true
+        default: bg-malaria-2026
+      steps:
+        description: 'Comma list of preflight,backup,climate,generators,ingest,dbt,verify,ml or "all" (all = everything except ml)'
+        type: string
+        required: true
+        default: all
+      ml_only:
+        description: 'For the ml step: comma list of model packages to retrain (empty = all)'
+        required: false
+        default: 'ears,outbreak,seasonal,ewars_lite'
+      dry_run:
+        description: 'Dry run: print the plan and run read-only checks only'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read           # the queue check lists this repository's workflow runs
+
+jobs:
+  # GitHub keeps at most ONE pending run per concurrency group: a new arrival
+  # cancels the run already waiting (see the note in deploy.yml). This job stays
+  # OUTSIDE the group and refuses to go on while a deploy or provision run is
+  # queued, so dispatching a refresh can never cancel a waiting deploy.
+  queue-check:
+    runs-on: [self-hosted, nhdw]
+    steps:
+      - name: Refuse while a deploy or provision run is waiting
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          waiting=""
+          for wf in deploy.yml provision.yml; do
+            for st in queued waiting pending requested; do
+              n=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                    "https://api.github.com/repos/$REPO/actions/workflows/$wf/runs?status=$st&per_page=1" \
+                  | python3 -c 'import sys,json; print(json.load(sys.stdin).get("total_count", 0))') \
+                || { echo "::error::could not list $wf runs; refusing rather than risk cancelling a deploy"; exit 1; }
+              [ "$n" -gt 0 ] && waiting="$waiting $wf:$st=$n"
+            done
+          done
+          if [ -n "$waiting" ]; then
+            echo "::error::a deploy or provision run is waiting:$waiting. Dispatch the refresh after it has run."
+            exit 1
+          fi
+          echo "no deploy or provision run is waiting"
+
+  refresh:
+    needs: queue-check
+    runs-on: [self-hosted, nhdw]
+    timeout-minutes: 480
+    concurrency:
+      # The SAME group as deploy.yml and provision.yml: a refresh never overlaps
+      # a deploy. Queue instead of cancel, as they do.
+      group: nhdw-cluster
+      cancel-in-progress: false
+    env:
+      KUBECONFIG: ${{ secrets.NHDW_KUBECONFIG_PATH || '/home/biniyam/.kube/config' }}
+      NS: nhdw
+      # Source stacks run from here, never from the runner work dir (see the guard).
+      NHDW_SOURCES_DIR: ${{ vars.NHDW_SOURCES_DIR || '/opt/nhdw-external/sources' }}
+      # Empty means the script's default: $HOME/nhdw-backups of the runner user.
+      NHDW_BACKUP_DIR: ${{ vars.NHDW_BACKUP_DIR }}
+      # Optional; when unset the DHIS2 seeder uses its own defaults.
+      DHIS2_ADMIN_USER: ${{ secrets.NHDW_DHIS2_ADMIN_USER }}
+      DHIS2_ADMIN_PASSWORD: ${{ secrets.NHDW_DHIS2_ADMIN_PASSWORD }}
+    steps:
+      # Same guard as deploy.yml, before checkout: checkout cleans this work dir,
+      # so nothing on the host may live in it. Every lookup ends in `|| true`
+      # because Actions runs bash -eo pipefail and grep exits 1 on no match.
+      - name: "Guard: the runner work dir must be disposable"
+        shell: bash
+        run: |
+          ws="$GITHUB_WORKSPACE"; me="$(id -un)"; bad=0
+          if [ -d "$ws" ]; then
+            m=$(docker ps -aq | xargs -r docker inspect -f '{{.Name}} {{range .Mounts}}{{.Source}} {{end}}' \
+                | grep -F "$ws" | awk '{print $1}' | tr -d / | tr '\n' ' ' || true)
+            [ -n "$m" ] && { echo "::error::containers mount files from $ws: $m"; bad=1; }
+            u=$(grep -lF "$ws" /etc/systemd/system/*.service 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ' || true)
+            [ -n "$u" ] && { echo "::error::systemd units run from $ws: $u"; bad=1; }
+            f=$(find "$ws" -xdev ! -user "$me" -print -quit 2>/dev/null || true)
+            [ -n "$f" ] && { echo "::error::checkout cannot clean $ws, not owned by $me: $f"; bad=1; }
+          fi
+          [ "$bad" = 0 ] && echo "work dir is disposable: $ws"
+          exit "$bad"
+
+      - uses: actions/checkout@v4
+
+      # A live refresh runs merged code only; a dry run may use any branch.
+      - name: "Guard: live runs only from develop or main"
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/heads/develop|refs/heads/main) echo "live refresh from $REF" ;;
+            *) echo "::error::a live refresh runs from develop or main only (this is $REF)"; exit 1 ;;
+          esac
+
+      - name: Refresh demo data
+        shell: bash
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          STEPS: ${{ inputs.steps }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ML_ONLY: ${{ inputs.ml_only }}
+        run: |
+          args=(--scenario="$SCENARIO" --steps="$STEPS")
+          [ "$DRY_RUN" = "true" ] || args+=(--apply)
+          bash bundle/scripts/demo-data-refresh.sh "${args[@]}"
+
+      # The refresh may have started climate-api; prove it did not start it
+      # from this work dir (the next deploy's guard would refuse to run).
+      - name: "Check: nothing on the host lives in the work dir"
+        if: ${{ always() }}
+        shell: bash
+        env:
+          NHDW_RUNNER_WS: ${{ github.workspace }}
+        run: bash bundle/scripts/predeploy-check.sh --workspace-only
