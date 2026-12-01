@@ -1,5 +1,5 @@
 id: ov-source-pulse
-title: Source reporting, latest period
+title: Source reporting
 kind: kpi
 requires:
   subject: PRG
