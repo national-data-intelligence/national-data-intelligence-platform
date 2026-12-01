@@ -1,7 +1,7 @@
 /**
  * Tooltips for the Disease Surveillance page. One entry per widget id, and
  * "<widget-id>:<metric-key>" where a card holds several numbers. The metric
- * keys are also written on the matching elements as data-tooltip-key.
+ * keys are also written on the matching elements as data-tip.
  */
 export const TOOLTIPS: Record<string, string> = {
   // Current situation: headline tiles

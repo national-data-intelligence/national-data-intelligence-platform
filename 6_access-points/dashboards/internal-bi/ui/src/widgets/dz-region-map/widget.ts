@@ -182,9 +182,9 @@ const def: WidgetDef = {
       <div class="dzm">
         <div class="dzm-head">
           <div class="seg dzm-seg">
-            <button data-metric="burden" class="active" data-tooltip-key="dz-region-map:incidence"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Incidence</button>
-            <button data-metric="readiness" data-tooltip-key="dz-region-map:response-stock"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Response stock</button>
-            <button data-metric="reliability" data-tooltip-key="dz-region-map:idsr-reporting"><svg class="ico ico-sm"><use href="#i-check-circle"/></svg>IDSR reporting</button>
+            <button data-metric="burden" class="active" data-tip="dz-region-map:incidence"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Incidence</button>
+            <button data-metric="readiness" data-tip="dz-region-map:response-stock"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Response stock</button>
+            <button data-metric="reliability" data-tip="dz-region-map:idsr-reporting"><svg class="ico ico-sm"><use href="#i-check-circle"/></svg>IDSR reporting</button>
           </div>
         </div>
         <div class="dzm-main">
@@ -201,22 +201,22 @@ const def: WidgetDef = {
                 <span class="dzm-badge dzm-sel-badge"></span>
               </div>
               <div class="dzm-stats">
-                <div class="dzm-stat" data-tooltip-key="dz-region-map:selected-incidence"><div class="k">Incidence /100k</div><div class="v dzm-s-inc">${NA}</div></div>
-                <div class="dzm-stat" data-tooltip-key="dz-region-map:selected-cases"><div class="k">Cases, latest week</div><div class="v dzm-s-cases">${NA}</div></div>
-                <div class="dzm-stat" data-tooltip-key="dz-region-map:selected-cfr"><div class="k">CFR, latest week</div><div class="v dzm-s-cfr">${NA}</div></div>
+                <div class="dzm-stat" data-tip="dz-region-map:selected-incidence"><div class="k">Incidence /100k</div><div class="v dzm-s-inc">${NA}</div></div>
+                <div class="dzm-stat" data-tip="dz-region-map:selected-cases"><div class="k">Cases, latest week</div><div class="v dzm-s-cases">${NA}</div></div>
+                <div class="dzm-stat" data-tip="dz-region-map:selected-cfr"><div class="k">CFR, latest week</div><div class="v dzm-s-cfr">${NA}</div></div>
               </div>
-              <div class="dzm-spark" data-tooltip-key="dz-region-map:selected-trend"><div class="dzm-spark-svg"></div></div>
+              <div class="dzm-spark" data-tip="dz-region-map:selected-trend"><div class="dzm-spark-svg"></div></div>
             </div>
-            <div class="dzm-card dzm-top5" data-tooltip-key="dz-region-map:ranked">
+            <div class="dzm-card dzm-top5" data-tip="dz-region-map:ranked">
               <div class="dzm-top5-hd"><span class="dzm-top5-lbl">Top 5</span><span class="u dzm-top5-unit"></span></div>
               <div class="dzm-top5-list"></div>
             </div>
           </div>
         </div>
         <div class="dzm-summary">
-          <div class="dzm-sumcell dzm-sum-high" data-tooltip-key="dz-region-map:highest"></div>
-          <div class="dzm-sumcell dzm-sum-median" data-tooltip-key="dz-region-map:median"></div>
-          <div class="dzm-sumcell dzm-sum-fresh" data-tooltip-key="dz-region-map:freshness"></div>
+          <div class="dzm-sumcell dzm-sum-high" data-tip="dz-region-map:highest"></div>
+          <div class="dzm-sumcell dzm-sum-median" data-tip="dz-region-map:median"></div>
+          <div class="dzm-sumcell dzm-sum-fresh" data-tip="dz-region-map:freshness"></div>
         </div>
       </div>`;
 
@@ -261,7 +261,7 @@ const def: WidgetDef = {
       svgHost.innerHTML = sparklineSvg(nums, t, { color: t.status.alert, w: 300, h: 26 });
       // The dates and the peak are in the hover title, not in a line under the chart.
       const peak = Math.max(...nums);
-      svgHost.title = `Weekly cases, ${fmtDate((pts[0] as any).week, true)} to ${fmtDate((pts[pts.length - 1] as any).week, true)}; peak ${peak.toLocaleString()} cases in a week`;
+      svgHost.dataset.tipText = `Weekly cases, ${fmtDate((pts[0] as any).week, true)} to ${fmtDate((pts[pts.length - 1] as any).week, true)}; peak ${peak.toLocaleString()} cases in a week`;
     };
 
     const selectRegion = (name: string) => {
@@ -318,7 +318,7 @@ const def: WidgetDef = {
         .sort((a, b) => Number(b.burden_incidence_100k) - Number(a.burden_incidence_100k));
       const bar = (name: string, v: number, max: number, cls: string, attrs: string) =>
         `<div class="${cls}" ${attrs}>
-            <span class="n" title="${esc(name)}">${esc(name)}</span>
+            <span class="n" data-tip-text="${esc(name)}">${esc(name)}</span>
             <span class="track"><span style="width:${Math.max(4, Math.round((v / Math.max(1, max)) * 100))}%;background:${classColorFor(v, breaks, rampFor(metric))}"></span></span>
             <span class="val">${esc(m.fmt(v))}</span></div>`;
       if (useWoreda && metric === 'burden') {
@@ -356,21 +356,21 @@ const def: WidgetDef = {
         const topWName = topW ? String(topW.woreda_name ?? NA) : NA;
         q<HTMLElement>('.dzm-sum-high').innerHTML =
           `${chip('i-star', t.status.alert)}<span style="min-width:0"><span class="l">Highest-incidence woreda</span>
-           <span class="m" title="${esc(topWName)}">${esc(topWName)}${topW ? badge(Number(topW.burden_incidence_100k)) : ''}</span></span>`;
+           <span class="m" data-tip-text="${esc(topWName)}">${esc(topWName)}${topW ? badge(Number(topW.burden_incidence_100k)) : ''}</span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
-          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">${esc(soleName!)} median incidence</span><span class="m" title="Median of ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}">${wVals.length ? Math.round(median(wVals)) : NA}<span style="font-size:.75rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span></span>`;
+          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">${esc(soleName!)} median incidence</span><span class="m" data-tip-text="Median of ${wVals.length} woreda${wVals.length === 1 ? '' : 's'}">${wVals.length ? Math.round(median(wVals)) : NA}<span style="font-size:.75rem;font-weight:500;color:${t.ink[3]}">cases/100k</span></span></span>`;
       } else {
         const sorted = [...present].sort((a, b) => Number(b[m.col]) - Number(a[m.col]));
         const highest = sorted[0];
         const highName = highest ? regionName(String(highest.region)) : NA;
         q<HTMLElement>('.dzm-sum-high').innerHTML =
           `${chip('i-star', t.status.alert)}<span style="min-width:0"><span class="l">Highest ${esc(lc(m.label))} region</span>
-           <span class="m" title="${esc(highName)}">${esc(highName)}${highest ? badge(Number(highest[m.col])) : ''}</span></span>`;
+           <span class="m" data-tip-text="${esc(highName)}">${esc(highName)}${highest ? badge(Number(highest[m.col])) : ''}</span></span>`;
         q<HTMLElement>('.dzm-sum-median').innerHTML =
-          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">National median</span><span class="m" title="Median of ${present.length} region${present.length === 1 ? '' : 's'}">${vals.length ? esc(m.fmt(median(vals))) : NA}</span></span>`;
+          `${chip('i-chart-bar', t.navy['600'])}<span style="min-width:0"><span class="l">National median</span><span class="m" data-tip-text="Median of ${present.length} region${present.length === 1 ? '' : 's'}">${vals.length ? esc(m.fmt(median(vals))) : NA}</span></span>`;
       }
       q<HTMLElement>('.dzm-sum-fresh').innerHTML =
-        `${chip('i-clock', t.navy['500'])}<span style="min-width:0"><span class="l">Data freshness</span><span class="m" title="Latest reported week">${dataThrough ? esc(fmtDate(dataThrough)) : NA}</span></span>`;
+        `${chip('i-clock', t.navy['500'])}<span style="min-width:0"><span class="l">Data freshness</span><span class="m" data-tip-text="Latest reported week">${dataThrough ? esc(fmtDate(dataThrough)) : NA}</span></span>`;
 
       updateSelected();
     };

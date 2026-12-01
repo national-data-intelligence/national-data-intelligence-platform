@@ -57,7 +57,7 @@ const def: WidgetDef = {
       const text = mos === null ? `${esc(r.strain_commodity)}, ${esc(word)}`
         : mos <= 0 ? `${esc(r.strain_commodity)} out of stock`
         : `${esc(r.strain_commodity)} ${fmtNum(mos, 1)} months of stock`;
-      return `<a href="#" class="dz-ob-strain" data-region="${esc(r.region)}" title="Open Resource for this region (${esc(r.strain_commodity)})" style="color:${t.navy['700']};font-weight:600;text-decoration:none">${text}</a>`;
+      return `<a href="#" class="dz-ob-strain" data-region="${esc(r.region)}" data-tip-text="Open Resource for this region (${esc(r.strain_commodity)})" style="color:${t.navy['700']};font-weight:600;text-decoration:none">${text}</a>`;
     };
     const shaped = rows.map(r => ({
       id: r.id ?? null,

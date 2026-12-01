@@ -82,7 +82,7 @@ const def: WidgetDef = {
     ctx.el.querySelectorAll<HTMLElement>('.kpi').forEach((tileEl, i) => {
       if (keys[i]) tileEl.dataset.tooltipKey = `dz-kpi-strip:${keys[i]}`;
       const val = tileEl.querySelector<HTMLElement>('.kpi-val');
-      if (val && facts[i]) val.title = facts[i] as string;
+      if (val && facts[i]) val.dataset.tipText = facts[i] as string;
     });
     return cleanup;
   },
