@@ -46,7 +46,7 @@ const def: WidgetDef = {
     const chart = echarts.init(ctx.el.querySelector('.sv-tst-chart') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
-      grid: { left: 48, right: 40, top: 16, bottom: 26 },
+      grid: { left: 60, right: 44, top: 16, bottom: 30 },
       tooltip: {
         trigger: 'axis', axisPointer: { type: 'shadow' },
         formatter: (ps: any[]) => {
@@ -61,10 +61,10 @@ const def: WidgetDef = {
         },
       },
       xAxis: { type: 'category', data: months, axisTick: { show: false },
-        axisLabel: { fontSize: 9, color: t.ink[3], hideOverlap: true, formatter: (v: string) => v.replace(/ (\d{2})(\d{2})$/, ' $2') } },
+        axisLabel: { fontSize: 13, color: t.ink[3], hideOverlap: true, formatter: (v: string) => v.replace(/ (\d{2})(\d{2})$/, ' $2') } },
       yAxis: [
-        { type: 'value', axisLabel: { fontSize: 9, color: t.ink[3] }, splitLine: { lineStyle: { color: t.line } } },
-        { type: 'value', position: 'right', minInterval: 1, axisLabel: { fontSize: 9, color: t.ink[3] }, splitLine: { show: false } },
+        { type: 'value', axisLabel: { fontSize: 13, color: t.ink[3] }, splitLine: { lineStyle: { color: t.line } } },
+        { type: 'value', position: 'right', minInterval: 1, axisLabel: { fontSize: 13, color: t.ink[3] }, splitLine: { show: false } },
       ],
       series: [
         { name: 'Tests performed', type: 'bar', stack: 'demand', barWidth: '58%', color: t.navy['700'],

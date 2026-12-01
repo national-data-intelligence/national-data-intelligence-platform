@@ -5,7 +5,9 @@
  *  The doses come from the demo facility sample, not every facility, so the
  *  figure compares regions; it is not population coverage and does not match
  *  the scorecard's Penta 3 coverage (a separate hospital-reported percentage).
- *  mBrana stock columns are left out while that feed has no rows. */
+ *  mBrana stock columns are left out while that feed has no rows.
+ *  Seven rows a page with previous / next, like the other paged tables, so
+ *  the card keeps a fixed height (up to 14 regions arrive). */
 import type { WidgetDef } from '../../runtime/types';
 import { paginatedTable, type TableColumn } from '../_shared/charts';
 import { fmtCount, fmtNum, numOrNull } from '../_shared/format';
@@ -35,7 +37,7 @@ const def: WidgetDef = {
       { id: 'cold_chain', label: 'mBrana stock stress' },
       { id: 'status', label: 'Status', format: 'pill' },
     ].filter(c => c.id === 'region' || has(c.id)) as TableColumn[];
-    return paginatedTable(ctx.el, shaped, columns, t, { search: false, sort: true, pageSize: 14 });
+    return paginatedTable(ctx.el, shaped, columns, t, { search: false, sort: true, pageSize: 7 });
   },
 };
 export default def;
