@@ -88,13 +88,16 @@
   line-height: 1.2;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Long titles wrap to a second line instead of being cut off. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
-/* Title plus its optional info button; keeps the one-line clamp on the title. */
+/* Title plus its optional info button; the button sits by the title's first line. */
 .widget-title-row {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.3rem;
   min-width: 0;
 }
