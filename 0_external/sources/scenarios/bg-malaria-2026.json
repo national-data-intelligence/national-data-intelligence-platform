@@ -58,7 +58,9 @@
     ],
     "testing_follows": {
       "hub": "ASSA",
-      "commodity": "MAL-RDT"
+      "commodity": "MAL-RDT",
+      "facility_buffer_days": 0,
+      "facility_buffer_note": "Assumption, not data: Benishangul-Gumuz facilities hold no RDT stock of their own, so the DHIS2 generator cuts testing in every facility of the region by the share of the month the hub had none (HCMIS has no facility stock to check this against; only 0 is supported)."
     }
   },
   "derivation": [
