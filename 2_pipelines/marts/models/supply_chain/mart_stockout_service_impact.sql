@@ -56,6 +56,13 @@
       no_reference          the commodity is not in the commodity_reference seed
     A mapped row without an estimate (its stockout days were not measured)
     says so in service_link_note, the same reason in words, for display.
+
+    Types. Every numeric output has a fixed precision: days and percentages
+    numeric(6,1), service counts numeric(14,1), the average volume
+    numeric(14,0). The Postgres connector of Trino skips an unbounded numeric
+    unless the session sets a decimal mapping, which only the gateway does;
+    fixed precision keeps the columns visible to every client (SQL editor,
+    exports).
 */
 WITH days AS (
     SELECT * FROM {{ ref('mart_supply_stockout_days') }}
@@ -170,17 +177,17 @@ SELECT
     a.commodity_id,
     a.programme_id,
     a.enables_indicator,
-    a.days_out_12m,
-    ROUND(a.weighted_days_out_12m, 1) AS weighted_days_out_12m,
+    a.days_out_12m::numeric(6,1)                    AS days_out_12m,
+    ROUND(a.weighted_days_out_12m, 1)::numeric(6,1) AS weighted_days_out_12m,
     a.hubs_out,
     b.window_start_month,
     b.window_end_month,
-    ROUND(a.monthly_volume) AS monthly_service_volume,
-    CASE WHEN a.service_link_status = 'mapped' THEN a.est_missed_services END AS est_missed_services,
+    ROUND(a.monthly_volume)::numeric(14,0) AS monthly_service_volume,
+    (CASE WHEN a.service_link_status = 'mapped' THEN a.est_missed_services END)::numeric(14,1) AS est_missed_services,
     CASE WHEN a.service_link_status = 'mapped' AND a.monthly_volume > 0
               AND a.est_missed_services IS NOT NULL
          THEN ROUND(100.0 * a.est_missed_services / (a.monthly_volume * 12), 1)
-    END AS service_disruption_pct,
+    END::numeric(6,1) AS service_disruption_pct,
     a.service_link_status,
     CASE
         WHEN a.service_link_status = 'no_reference'
@@ -201,10 +208,10 @@ SELECT
     a.months_derived,
     a.months_inferred,
     COALESCE(a.months_estimated, 0) AS months_estimated,
-    CASE WHEN a.service_link_status = 'mapped' THEN a.baseline_delivered END       AS baseline_delivered,
-    CASE WHEN a.service_link_status = 'mapped' THEN a.baseline_days_with_stock END AS baseline_days_with_stock,
-    CASE WHEN a.service_link_status = 'mapped' THEN a.days_out_estimated END       AS days_out_estimated,
-    CASE WHEN a.service_link_status = 'mapped' THEN a.estimated_demand END         AS estimated_demand,
+    (CASE WHEN a.service_link_status = 'mapped' THEN a.baseline_delivered END)::numeric(14,1)      AS baseline_delivered,
+    (CASE WHEN a.service_link_status = 'mapped' THEN a.baseline_days_with_stock END)::numeric(6,1) AS baseline_days_with_stock,
+    (CASE WHEN a.service_link_status = 'mapped' THEN a.days_out_estimated END)::numeric(6,1)       AS days_out_estimated,
+    (CASE WHEN a.service_link_status = 'mapped' THEN a.estimated_demand END)::numeric(14,1)        AS estimated_demand,
     CASE WHEN a.service_link_status = 'mapped' AND a.est_missed_services IS NOT NULL
          THEN a.enables_indicator || ' delivered on the days with stock in the stockout month'
     END AS baseline_label

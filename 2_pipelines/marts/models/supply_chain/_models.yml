@@ -227,7 +227,7 @@ models:
       - name: commodity_name
         tests: [not_null]
       - name: days_out
-        description: "Days without stock over the episode (0.1 day). An upper bound when duration_basis is inferred_month."
+        description: "Days without stock over the episode (0.1 day), numeric(6,1). An upper bound when duration_basis is inferred_month."
         tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -250,9 +250,9 @@ models:
         description: "Latest HCMIS stock date: an active episode's days run to this date."
         tests: [not_null]
       - name: requested_units
-        description: "Requested quantity over the episode's months, summed over supply modes."
+        description: "Requested quantity over the episode's months, summed over supply modes, numeric(14,1)."
       - name: issued_units
-        description: "Issued quantity over the episode's months, summed over supply modes."
+        description: "Issued quantity over the episode's months, summed over supply modes, numeric(14,1)."
       - name: duration_note
         description: "duration_basis in words, for display."
         tests: [not_null]
@@ -370,13 +370,13 @@ models:
       - name: commodity_name
         tests: [not_null]
       - name: days_out_12m
-        description: "Unweighted hub days without stock inside the window (derived days, or whole months where only month-end stock is known)."
+        description: "Unweighted hub days without stock inside the window (derived days, or whole months where only month-end stock is known), numeric(6,1)."
         tests:
           - not_null
           - dbt_utils.expression_is_true:
               expression: ">= 0"
       - name: weighted_days_out_12m
-        description: "Hub days out x the hub's share of the region's supply, per month, summed. NULL when a share is missing."
+        description: "Hub days out x the hub's share of the region's supply, per month, summed, numeric(6,1). NULL when a share is missing."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 AND weighted_days_out_12m <= days_out_12m OR weighted_days_out_12m IS NULL"
@@ -385,9 +385,9 @@ models:
       - name: window_end_month
         tests: [not_null]
       - name: monthly_service_volume
-        description: "Average monthly regional volume of the enabled indicator in the window. Context only; not the estimate's baseline."
+        description: "Average monthly regional volume of the enabled indicator in the window, numeric(14,0). Context only; not the estimate's baseline."
       - name: est_missed_services
-        description: "ESTIMATE of services not delivered: sum over the window's estimated months of delivered / days with stock x days without stock (from mart_service_demand_estimate). NULL when no month could be estimated."
+        description: "ESTIMATE of services not delivered: sum over the window's estimated months of delivered / days with stock x days without stock (from mart_service_demand_estimate), numeric(14,1). NULL when no month could be estimated."
         tests:
           - dbt_utils.expression_is_true:
               expression: ">= 0 OR est_missed_services IS NULL"
@@ -410,13 +410,13 @@ models:
         description: "Months in the window with an estimate (estimate_status estimated in mart_service_demand_estimate)."
         tests: [not_null]
       - name: baseline_delivered
-        description: "Volume delivered in the estimated months (the baseline numerator)."
+        description: "Volume delivered in the estimated months (the baseline numerator), numeric(14,1)."
       - name: baseline_days_with_stock
-        description: "Days with stock in the estimated months (the baseline denominator)."
+        description: "Days with stock in the estimated months (the baseline denominator), numeric(6,1)."
       - name: days_out_estimated
-        description: "The region's days without supply in the estimated months."
+        description: "The region's days without supply in the estimated months, numeric(6,1)."
       - name: estimated_demand
-        description: "ESTIMATE of demand in the estimated months: baseline_delivered + est_missed_services."
+        description: "ESTIMATE of demand in the estimated months: baseline_delivered + est_missed_services, numeric(14,1)."
       - name: baseline_label
         description: "The baseline in words, for display."
     tests:
