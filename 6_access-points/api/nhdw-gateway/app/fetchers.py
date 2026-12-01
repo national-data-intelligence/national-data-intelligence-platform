@@ -719,7 +719,8 @@ def _dz_outbreaks_sql(t: str, w: str, period: str | None) -> str:
         f"IF(o.status = 'active', st.supply_status) AS strain_status, "
         f"count(*) OVER () AS episodes, count_if(o.status = 'active') OVER () AS active_episodes, "
         f"(SELECT weeks FROM span) AS weeks_covered, "
-        f"{_IDSR_ANCHOR_WEEK} AS anchor_week, {_IDSR_PARTIAL_WEEK} AS partial_week_start "
+        f"{_IDSR_ANCHOR_WEEK} AS anchor_week, (SELECT anchor_week_end FROM {_IDSR_REF}) AS anchor_week_end, "
+        f"{_IDSR_PARTIAL_WEEK} AS partial_week_start "
         f"FROM o LEFT JOIN pc ON pc.region_id = o.region_id AND pc.disease_code = o.disease_code "
         f"LEFT JOIN st ON st.region_id = o.region_id AND st.disease_code = o.disease_code AND st.rn = 1 "
         # active first; among active the shared concern priority, then the
