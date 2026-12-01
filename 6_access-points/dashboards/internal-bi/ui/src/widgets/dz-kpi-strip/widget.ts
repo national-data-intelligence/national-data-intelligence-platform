@@ -44,7 +44,9 @@ const def: WidgetDef = {
     const first = rows[0] ?? {};
     const n = weeksIn(first.window_start, first.window_end);
     const win = `${n ?? NA} weeks to ${dayMonth(first.window_end)}`;
-    const repN = weeksIn(first.reporting_first_week, first.reporting_last_week);
+    // first and last reporting weeks are both Mondays: the count includes both
+    const repGap = weeksIn(first.reporting_first_week, first.reporting_last_week);
+    const repN = repGap === null ? null : repGap + 1;
     const repWin = repN === null || repN <= 1 ? `week of ${dayMonth(first.reporting_last_week)}` : `${repN} weeks to ${dayMonth(first.window_end)}`;
     const ICON: Record<number, [string, string]> = {
       1: ['i-outbreak', t.status.alert], 2: ['i-trend-up', t.status.watch], 3: ['i-heart', t.status.alert],
