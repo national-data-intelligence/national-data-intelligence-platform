@@ -1784,6 +1784,8 @@ FETCHERS["ov-trust-silent"] = Fetcher(
         f"WITH f AS (SELECT * FROM {t}{w}) "
         f"SELECT CAST(count(*) FILTER (WHERE NOT COALESCE(hcmis_record_linked, false)) AS varchar) AS value, "
         f"'' AS suffix, CAST(count(*) AS bigint) AS facilities, "
+        f"CAST(count(*) FILTER (WHERE NOT COALESCE(hcmis_record_linked, false)) AS varchar) || ' of ' "
+        f"|| CAST(count(*) AS varchar) || ' facilities with no HCMIS record' AS note, "
         f"CAST(NULL AS varchar) AS delta_text, "
         f"false AS delta_good, CAST(NULL AS varchar) AS spark FROM f"))
 

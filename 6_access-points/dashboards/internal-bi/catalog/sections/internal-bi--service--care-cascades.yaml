@@ -22,11 +22,11 @@ widgets:
   row_span: 1
   ordering: 3
 - id: sv-continuity-mnch
-  col_span: 7
+  col_span: 6
   row_span: 3
   ordering: 4
 - id: sv-dropoff-region
-  col_span: 5
+  col_span: 6
   row_span: 3
   ordering: 5
 - id: sv-zero-dose

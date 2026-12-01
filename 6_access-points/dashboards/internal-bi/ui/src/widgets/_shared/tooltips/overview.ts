@@ -53,9 +53,9 @@ export const TOOLTIPS: Record<string, string> = {
   'ov-trust-completeness:change':
     'Change from the week before, in percentage points.',
   'ov-trust-mapping':
-    'Facilities on the Master Facility Registry that are linked to a facility in DHIS2, as a share of all registry facilities. The dark part of the bar is the linked facilities. Source: MFR and DHIS2.',
+    'Facilities on the Master Facility Registry that are linked to a facility in DHIS2, as a share of all registry facilities. Source: MFR and DHIS2.',
   'ov-trust-silent':
-    'Facilities on the DHIS2 facility list that are linked to a record in HCMIS, the commodity management system, as a share of all DHIS2 facilities. Linked means an HCMIS record has been matched to the facility, so the two sources can be read together. Source: DHIS2 and HCMIS.',
+    'DHIS2 facilities that have no matching record in HCMIS, the commodity management system. Today every DHIS2 facility is matched, so the count is zero. Source: DHIS2 and HCMIS.',
   'ov-disease-snapshot':
     'New cases of all notifiable diseases reported in the latest complete IDSR week. The bars show the cases of up to three diseases the outbreak detector flagged that week. Source: DHIS2 IDSR.',
   'ov-disease-snapshot:alerts':

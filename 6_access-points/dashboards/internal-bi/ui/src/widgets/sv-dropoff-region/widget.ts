@@ -34,7 +34,7 @@ function onFirstView(host: HTMLElement, draw: (animate: boolean) => void): () =>
 }
 
 /** Room under the bars for the legend: one row when the card is wide, two when it wraps. */
-const legendRoom = (w: number) => (w > 0 && w < 600 ? 2 : 1) * 20 + 10;
+const legendRoom = (w: number) => (w > 0 && w < 520 ? 2 : 1) * 18 + 8;
 
 const def: WidgetDef = {
   id: 'sv-dropoff-region',
@@ -61,8 +61,8 @@ const def: WidgetDef = {
       animation: animate, animationDuration: 600, animationEasing: 'cubicOut',
       textStyle: { fontFamily: t.fontSans },
       legend: {
-        orient: 'horizontal', left: 'center', bottom: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, itemGap: 14,
-        textStyle: { fontSize: 13, color: t.ink[1] },
+        orient: 'horizontal', left: 'center', bottom: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 8, itemGap: 10,
+        textStyle: { fontSize: 11, color: t.ink[1] },
       },
       grid: { left: 8, right: 16, top: 8, bottom: legendRoom(host.clientWidth), containLabel: true },
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
