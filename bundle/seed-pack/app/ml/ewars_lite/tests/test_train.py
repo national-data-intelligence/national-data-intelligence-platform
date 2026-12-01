@@ -68,9 +68,21 @@ def test_mean_fallback_when_too_few_rows():
     assert (out["glm_kind"] == "mean").all()
 
 
+def test_climate_honesty_flag():
+    df = _frame(with_pop=False)
+    out = train(df, {}).predict(None, df)
+    assert (out["climate_observed_share"] == 1.0).all()
+    assert not out["climate_imputed"].any()
+    empty = df.assign(rainfall_mm=None, temp_celsius=None, humidity_pct=None)
+    out = train(empty, {}).predict(None, empty)
+    assert (out["climate_observed_share"] == 0.0).all()
+    assert out["climate_imputed"].all()
+
+
 if __name__ == "__main__":
     test_train_fits_glm()
     test_flat_schema_and_bands()
     test_population_offset_used_when_present()
     test_mean_fallback_when_too_few_rows()
+    test_climate_honesty_flag()
     print("ewars_lite self-tests passed")

@@ -1,14 +1,15 @@
 name: seasonal
-version: v1
+version: v2
 kind: detector
 deployment_kind: batch
 engine: python-seasonal-profile
 provenance: seasonal
 description: >-
-  Seasonal-profile expectation channel. Profile = mean of prior years per
-  ISO-week scaled by the current-year level ratio (clipped 0.3..3); falls back
-  to a single-year leave-one-out smoothed profile when < 2 years of history.
-  Threshold = mu + z*spread (z=2). Emits the flat forecast schema.
+  Seasonal-profile expectation channel. Per target week: mean of prior years
+  at that ISO-week, scaled by the recent 8-week level ratio (clipped 0.3..3),
+  when at least two prior years hold that week; otherwise a rolling
+  preceding-8-week window. Never uses future weeks. Threshold = mu + z*spread
+  (z=2). Emits the flat forecast schema.
 actuals:
   mart: bi_idsr.mart_ml_disease_input
   value_col: cases

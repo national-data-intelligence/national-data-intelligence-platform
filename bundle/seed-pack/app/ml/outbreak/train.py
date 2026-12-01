@@ -1,39 +1,51 @@
-"""Outbreak — Farrington-style aberration detector (NHDW ML package).
+"""Outbreak: Farrington-style aberration detector (NHDW ML package).
 
-Per (woreda × disease) weekly series:
+Per (woreda x disease) weekly series:
 
-    baseline (mean, raw_sd) = same ISO-week ± `week_window` (default 2) in the
-    PRIOR years of that series.
+    baseline (mean, raw_sd) = the reference weeks of the target week: in each
+    PRIOR year, the same ISO-week +/- `week_window` (default 2), counted in
+    absolute weeks so the window crosses year boundaries correctly.
     over-dispersion spread = max(raw_sd, sqrt(mean))   (Farrington variance floor)
-    threshold  = mean + z · spread                     (z = 2, param)
-    outbreak_z = (observed − mean) / spread
-    alarm_prob = clip( (observed − mean) / (2·z·spread), 0, 1 )   (ears scaling)
+    threshold  = mean + z * spread                     (z = 2, param)
+    outbreak_z = (observed - mean) / spread
+    alarm_prob = clip( (observed - mean) / (2*z*spread), 0, 1 )   (ears scaling)
 
 The channel width `spread` is reported as `pred_cases_sd`; `endemic_sd` carries
-the raw sample sd. NO winsorizing, NO percentile thresholds — a Gaussian
-z-channel with a Poisson over-dispersion floor. One row per (woreda × disease ×
+the raw sample sd. NO winsorizing, NO percentile thresholds: a Gaussian
+z-channel with a Poisson over-dispersion floor. One row per (woreda x disease x
 ISO-week).
 
-── The 53-week reality: two explicit branches ──────────────────────────────
-When a series has < `min_history_years` (default 2) ISO-years, same-ISO-week-in-
-prior-years has no data, so we FALL BACK to a rolling PRECEDING-8-WEEK window
-(the `mart_idsr_outbreaks` convention). The multi-year branch self-activates per
-series once enough ISO-years of history exist.
+Baseline choice is made PER TARGET WEEK, never per series
+---------------------------------------------------------
+For a target week (year Y, ISO-week W):
+
+  * same-week-multi-year: used only when ISO-week W is present in at least
+    `min_history_years - 1` years strictly before Y. The baseline pools the
+    +/- `week_window` reference weeks around W in each of those prior years.
+  * rolling-<N>w-fallback: otherwise, the N weeks (`fallback_window`, 8)
+    immediately preceding the target week (the `mart_idsr_outbreaks`
+    convention).
+
+Only weeks strictly before the target enter a baseline (no look-ahead). The
+default `min_history_years` is 3 (two prior seasons), in line with Farrington's
+requirement of several reference years before a seasonal baseline is trusted.
 
 Package contract (bundle/seed-pack/app/ml/_template): the package NEVER emits alarm_flag
 (platform derives alarm_prob >= 0.5) and NEVER serializes attrs (extra columns
 are folded into attrs jsonb by the runner). Reference:
 docs/ewars-reference-models.md (Outbreak row) + WHO EWARS Phase-3 outbreak
-module. Re-authored from the published spec — no code copied.
+module. Re-authored from the published spec; no code copied.
 """
 from __future__ import annotations
+
+from datetime import date
 
 import mlflow.pyfunc
 import numpy as np
 import pandas as pd
 
 MODEL_NAME = "outbreak"
-MODEL_VERSION = "v1"
+MODEL_VERSION = "v2"
 
 FLAT_COLUMNS = [
     "disease", "district", "year", "week",
@@ -44,14 +56,46 @@ FLAT_COLUMNS = [
 ]
 
 
-def _week_window(target_week: int, window: int) -> set[int]:
-    """ISO weeks within ±window of target, wrapped into 1..52."""
-    return {((target_week + off - 1) % 52) + 1 for off in range(-window, window + 1)}
+def _week_index(year: int, week: int) -> int:
+    """Absolute ISO-week number (Monday ordinal // 7)."""
+    try:
+        return date.fromisocalendar(int(year), int(week), 1).toordinal() // 7
+    except ValueError:  # week 53 in a 52-week year: count on from week 1
+        return date.fromisocalendar(int(year), 1, 1).toordinal() // 7 + int(week) - 1
+
+
+def week_indices(years: np.ndarray, weeks: np.ndarray) -> np.ndarray:
+    cache: dict[tuple[int, int], int] = {}
+    out = np.empty(len(years), dtype=np.int64)
+    for j, (y, w) in enumerate(zip(years, weeks)):
+        key = (int(y), int(w))
+        if key not in cache:
+            cache[key] = _week_index(*key)
+        out[j] = cache[key]
+    return out
+
+
+def choose_baseline(cases: np.ndarray, years: np.ndarray, weeks: np.ndarray,
+                    idx: np.ndarray, i: int, min_history_years: int,
+                    week_window: int, fallback_window: int) -> tuple[np.ndarray, str]:
+    """Baseline values + branch label for target row i. Uses only rows that lie
+    strictly before the target week."""
+    need_prior_years = max(1, int(min_history_years) - 1)
+    prior_years = np.unique(years[(weeks == weeks[i]) & (years < years[i])])
+    if prior_years.size >= need_prior_years:
+        pool = np.zeros(len(cases), dtype=bool)
+        for py in prior_years:
+            centre = _week_index(int(py), int(weeks[i]))
+            pool |= (idx >= centre - week_window) & (idx <= centre + week_window)
+        pool &= idx < idx[i]
+        return cases[pool], "same-week-multi-year"
+    window = (idx >= idx[i] - fallback_window) & (idx < idx[i])
+    return cases[window], f"rolling-{fallback_window}w-fallback"
 
 
 class OutbreakModel(mlflow.pyfunc.PythonModel):
     def __init__(self, z: float = 2.0, week_window: int = 2,
-                 min_history_years: int = 2, fallback_window: int = 8):
+                 min_history_years: int = 3, fallback_window: int = 8):
         self.z = float(z)
         self.week_window = int(week_window)
         self.min_history_years = int(min_history_years)
@@ -71,26 +115,19 @@ class OutbreakModel(mlflow.pyfunc.PythonModel):
         rows = []
         for (district, disease), g in df.groupby(["woreda_uid", "disease_code"], sort=False):
             g = g.reset_index(drop=True)
-            n_years = int(g["year"].nunique())
-            multi_year = n_years >= self.min_history_years
             cases = g["cases"].to_numpy(dtype=float)
             weeks = g["week"].to_numpy(dtype=int)
             years = g["year"].to_numpy(dtype=int)
+            idx = week_indices(years, weeks)
 
             for i in range(len(g)):
                 obs = float(cases[i])
-                if multi_year:
-                    # ── MULTI-YEAR BRANCH: same ISO-week ±window, prior years ──
-                    kind = "same-week-multi-year"
-                    win = list(_week_window(int(weeks[i]), self.week_window))
-                    base = cases[np.isin(weeks, win) & (years < years[i])]
-                else:
-                    # ── FALLBACK BRANCH: rolling preceding-8-week window ──
-                    kind = f"rolling-{self.fallback_window}w-fallback"
-                    lo = max(0, i - self.fallback_window)
-                    base = cases[lo:i]
-
+                base, kind = choose_baseline(cases, years, weeks, idx, i,
+                                             self.min_history_years,
+                                             self.week_window,
+                                             self.fallback_window)
                 if base.size == 0:
+                    # first week of a series: nothing precedes it, no alarm
                     mean = obs
                     raw_sd = float(np.sqrt(max(obs, 1.0)))
                 else:
@@ -124,9 +161,9 @@ def train(df: pd.DataFrame, params: dict) -> mlflow.pyfunc.PythonModel:
     model = OutbreakModel(
         z=params.get("z", 2.0),
         week_window=params.get("week_window", 2),
-        min_history_years=params.get("min_history_years", 2),
+        min_history_years=params.get("min_history_years", 3),
         fallback_window=params.get("fallback_window", 8),
     )
     if model.predict(None, df).empty:
-        raise ValueError("training frame produced zero forecast rows — check feature_spec.yaml scoping")
+        raise ValueError("training frame produced zero forecast rows; check feature_spec.yaml scoping")
     return model

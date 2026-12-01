@@ -69,6 +69,14 @@ jobs:
         run: |
           pip install --quiet mlflow==2.18.0 pandas==2.2.3 numpy==1.26.4 pyyaml==6.0.2
           python3 bundle/seed-pack/app/ml/elmis_consumption_forecast/tests/test_train.py
+      # The outbreak detectors (Disease page and Overview) had no test in CI; their
+      # baseline bug shipped unnoticed. Pins match the ML runner image.
+      - name: outbreak detector contracts (ears, outbreak, seasonal, ewars_lite)
+        run: |
+          pip install --quiet statsmodels==0.14.2 scipy==1.14.1
+          for m in ears outbreak seasonal ewars_lite; do
+            python3 bundle/seed-pack/app/ml/$m/tests/test_train.py || exit 1
+          done
 
   gateway:
     runs-on: ubuntu-latest

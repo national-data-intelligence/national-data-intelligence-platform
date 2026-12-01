@@ -59,3 +59,8 @@ of the cost.
   population offset, so `pred_cases_*` are raw counts, not incidence rates.
 - Region climate is broadcast to every woreda of the region, so within-region
   spatial climate variation is not resolved.
+- Missing climate cells are mean-filled, then zero-filled, before the GLM is
+  fit. `attrs.climate_observed_share` (0 to 1) records how much climate input
+  was actually observed and `attrs.climate_imputed` is true when any was filled.
+  At a share of 0 the model is not climate-driven: it runs on seasonal
+  harmonics and region effects only.

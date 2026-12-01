@@ -1,14 +1,15 @@
 name: ears
-version: v1
+version: v2
 kind: detector
 deployment_kind: batch
 engine: python-endemic-channel
 provenance: ears
 description: >-
-  WHO EARS endemic-channel aberration detector. Baseline = mean + sd of the
-  same ISO-week in other years (falls back to a rolling preceding-8-week window
-  when < 2 years of history). Threshold = mean + k*sd (k=3); emits the flat
-  forecast schema with an endemic band + alarm probability per week.
+  WHO EARS endemic-channel aberration detector. Baseline per target week =
+  mean + sd of the same ISO-week in prior years when at least two prior years
+  hold that week, otherwise a rolling preceding-8-week window; never uses
+  future weeks. Threshold = mean + k*sd (k=3); emits the flat forecast schema
+  with an endemic band + alarm probability per week.
 actuals:
   mart: bi_idsr.mart_ml_disease_input
   value_col: cases

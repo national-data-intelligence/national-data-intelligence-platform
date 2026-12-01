@@ -202,6 +202,11 @@ class EwarsLiteModel(mlflow.pyfunc.PythonModel):
             fit = self.fits.get(disease)
             if fit is None:
                 continue
+            # Honesty flag: share of climate covariate cells that were observed.
+            # Missing cells are mean/zero-filled in _build_design, so at 0.0 the
+            # GLM runs on harmonics + region effects only (not climate-driven).
+            clim = g.reindex(columns=_CLIMATE).apply(pd.to_numeric, errors="coerce")
+            climate_share = float(clim.notna().to_numpy().mean()) if clim.size else 0.0
             g2, X, offset, use_offset, _ = self._build_design(
                 g, fit["region_cats"], fill_means=fit["fill_means"])
             g2 = g2.assign(_mu=self._predict_mu(fit, X, offset))  # positional align
@@ -237,6 +242,8 @@ class EwarsLiteModel(mlflow.pyfunc.PythonModel):
                         "use_offset": use_offset, "glm_kind": fit["kind"],
                         "endemic_kind": e_kind, "nlags": self.nlags,
                         "nharmonics": self.nharmonics, "k": k,
+                        "climate_observed_share": climate_share,
+                        "climate_imputed": climate_share < 1.0,
                     })
         return pd.DataFrame(rows)
 
