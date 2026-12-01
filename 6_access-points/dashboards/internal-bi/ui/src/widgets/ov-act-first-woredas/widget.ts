@@ -1,8 +1,10 @@
 /**
  * Priority concerns (Overview). One row per region x disease from
  * mart_priority_concern: the band comes from the rules in that model. The card
- * is its title and the table; each row's evidence is the two facts that drive
- * its priority (case change, commodity shortage), in short.
+ * is the table alone: its catalog title matches the section header, so the
+ * page draws no inner title, and the band rules sit in the tooltip. Each row's
+ * evidence is the two facts that drive its priority (case change, commodity
+ * shortage), in short.
  *
  * DATA CONTRACT: rank, priority_band, region_id, disease_code, disease_label,
  *   programme_id, hotspot_woreda_name, hotspot_cases_4w, cases_4w, cases_prior_4w,

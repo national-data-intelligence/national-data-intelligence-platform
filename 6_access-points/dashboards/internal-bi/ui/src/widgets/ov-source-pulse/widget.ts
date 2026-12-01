@@ -1,15 +1,16 @@
 /** Source pulse: one tile per feed, from bi_quality.mart_source_health. The
- *  tile is the live layout: logo, status dot, source name and one value. The
- *  value is reports received over reports expected in the feed's latest
- *  complete period where the feed has an expected-report count (DHIS2 HMIS,
- *  IDSR); otherwise the status word when the feed is not current (Not
- *  connected, Not loaded, Archive), else the latest month its data cover. A
- *  weekly feed whose last week runs past the reporting period end is dated by
- *  its complete weeks. The dot colour carries the status; the hover title
- *  gives the status, counts, period and dates. The reporting measure follows
- *  the region; freshness is per feed. */
+ *  tiles sit directly in the section (no wrapping card): logo, status dot,
+ *  source name as the tile title, and one value. The value is reports received
+ *  over reports expected in the feed's latest complete period where the feed
+ *  has an expected-report count (DHIS2 HMIS, IDSR); every other feed shows a
+ *  dash. The dot colour carries the status; the tile's tooltip gives the
+ *  source description, the status, counts, data period and last load. A weekly
+ *  feed whose last week runs past the reporting period end is dated by its
+ *  complete weeks. The reporting measure follows the region; freshness is per
+ *  feed. */
 import type { WidgetDef } from '../../runtime/types';
 import { fmtCount, fmtDate, fmtMonth, fmtNum, numOrNull } from '../_shared/format';
+import { TOOLTIPS } from '../_shared/tooltips/overview';
 
 // Source system logo where it has one (DHIS2, and IDSR which is reported
 // through DHIS2; EthioEMR runs on OpenMRS); other ministry systems show the
@@ -45,11 +46,18 @@ const lastCompleteDay = (r: Record<string, unknown>): string | null => {
   return start <= ref ? isoDay(start - DAY) : null;
 };
 
-// Status words shown as the value when the feed is not current.
-const STATUS_VALUE = new Set(['Not connected', 'Not loaded', 'Archive']);
+// The status in plain words for the tooltip.
+const STATUS_TEXT: Record<string, string> = {
+  'Current': 'Status: up to date with the source.',
+  'Behind source': 'Status: behind. The source has changed since the last load.',
+  'Not connected': 'Status: not connected. No new data arrives from this source.',
+  'Archive': 'Status: archive. A closed historical copy.',
+  'Not loaded': 'Status: not loaded. No data from this source yet.',
+};
 
 const def: WidgetDef = {
   id: 'ov-source-pulse',
+  frameless: true,
   reactsTo: ['geography'],
   async render(ctx) {
     const rows = await ctx.fetchData();
@@ -67,27 +75,26 @@ const def: WidgetDef = {
       const pct = numOrNull(r.completeness_pct);
       const measured = pct !== null;
       const through = lastCompleteDay(r) ?? r.data_period_end;
-      const value = measured ? `${fmtNum(pct, 1)}%`
-        : STATUS_VALUE.has(status) ? status
-        : through ? fmtMonth(String(through)) : 'No data';
+      const value = measured ? `${fmtNum(pct, 1)}%` : '-';
       const tile = document.createElement('div');
+      tile.tabIndex = 0;
       tile.title = [
-        status,
-        measured ? `${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected reports, ${periodLabel(r.latest_period)}` : '',
-        r.snapshot_date ? `Registry snapshot ${fmtDate(r.snapshot_date)}`
-          : r.data_period_start ? `Data ${fmtDate(r.data_period_start)} to ${fmtDate(through)}` : '',
-        r.last_loaded_at ? `Loaded ${fmtDate(r.last_loaded_at)}` : '',
-        r.status_reason ? String(r.status_reason) : '',
+        TOOLTIPS[`ov-source-pulse:${src}`] ?? '',
+        STATUS_TEXT[status] ?? '',
+        measured ? `Reports: ${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected, ${periodLabel(r.latest_period)}.` : '',
+        r.snapshot_date ? `Registry copy of ${fmtDate(r.snapshot_date)}.`
+          : r.data_period_start ? `Data from ${fmtDate(r.data_period_start)} to ${fmtDate(through)}.` : '',
+        r.last_loaded_at ? `Last loaded ${fmtDate(r.last_loaded_at)}.` : '',
       ].filter(Boolean).join('\n');
       tile.style.cssText = `background:${t.paper};border-radius:14px;padding:.9rem 1rem;box-shadow:var(--shadow-1);display:flex;align-items:center;gap:.8rem;min-height:92px;min-width:0;box-sizing:border-box`;
       tile.innerHTML = `
         <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:26px;height:26px;object-fit:contain;flex-shrink:0">
         <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0">
-          <div style="display:flex;align-items:flex-start;gap:.4rem;font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.2;color:${t.ink[3]}">
-            <span style="width:7px;height:7px;margin-top:.2em;border-radius:50%;background:${dot[status] ?? t.navy['500']};flex-shrink:0"></span>
+          <div style="display:flex;align-items:center;gap:.45rem;font-family:var(--font-serif);font-size:1.05rem;font-weight:600;line-height:1.2;color:${t.ink[0]}">
+            <span style="width:7px;height:7px;border-radius:50%;background:${dot[status] ?? t.navy['500']};flex-shrink:0"></span>
             <span>${esc(src).replace(/([/-])/g, '$1<wbr>')}</span>
           </div>
-          <div style="${measured ? 'font-size:1.1rem;font-weight:700;letter-spacing:-.01em' : 'font-size:.82rem;font-weight:600'};line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${esc(value)}</div>
+          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${measured ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${esc(value)}</div>
         </div>`;
       wrap.appendChild(tile);
     }
