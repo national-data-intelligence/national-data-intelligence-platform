@@ -12,7 +12,7 @@ stands in for the DHIS2 REST client and records every request.
   3. IDSR reporting completeness: values of received reports are unchanged,
      new values are explicit zeros on case elements, a missing report has no
      value, the comparison region, the scenario woreda's outbreak weeks and
-     the scenario region's last nine weeks never miss, one
+     the scenario region's last nineteen weeks never miss, one
      registration per received report, and two runs are identical.
   4. --correction-delta, live path, against the recorder: the exact requests
      and counts, in dependency order; refused when the DHIS2 marker holds a
@@ -239,7 +239,7 @@ class GeneratorContracts(unittest.TestCase):
         code_of = {u: c for lst in wor.values() for u, c in lst}
         region_weeks = idsr.protected_region_weeks()
         self.assertEqual(sorted(w for r, y, w in region_weeks if r == "BG" and y == 2026),
-                         list(range(19, 28)))
+                         list(range(9, 28)))
         for o, p in missing:
             y, w = p.split("W")
             self.assertNotIn((code_of[o], int(y), int(w)), idsr.protected_woreda_weeks())

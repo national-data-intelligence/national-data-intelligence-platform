@@ -98,15 +98,19 @@ MARKER_NAMESPACE = "nhdw-synth"
 # the draw: the comparison region (PROTECTED_REGIONS) never misses a week; no
 # woreda-week inside any scenario's IDSR outbreak window is missing; and no
 # woreda of the scenario's region misses one of the scenario's last
-# STORY_REGION_WEEKS weeks (its last week and the eight before it: the latest
-# four complete weeks, the four weeks they are compared with, and the open
-# last week). Scenarios are read from every file in SCENARIO_DIR, enabled or
-# not, so the manifest does not depend on NHDW_SCENARIO. The rest of the
-# country is not protected: its totals follow the missing reports.
+# STORY_REGION_WEEKS weeks (for bg-malaria-2026: W09 to W27). Why that far
+# back: the episode mart reads a missing report as 0 cases, and its
+# baseline for week t is weeks t-10 to t-3, so a gap as early as W11 lowers
+# the baseline of the first surge week (W22) and merges the seasonal rise
+# into the surge; W09 leaves margin for the baselines of W22 to W27. It also
+# covers the latest four complete weeks and the four they are compared with.
+# Scenarios are read from every file in SCENARIO_DIR, enabled or not, so the
+# manifest does not depend on NHDW_SCENARIO. The rest of the country is not
+# protected: its totals follow the missing reports.
 REPORTING_SALT = "idsr-reporting"
 WOREDA_COMPLIANCE = (0.93, 0.995)
 PROTECTED_REGIONS = ("GA",)
-STORY_REGION_WEEKS = 9
+STORY_REGION_WEEKS = 19
 
 N_WEEKS = 53
 DS_CODE = "IDSR_WEEKLY"
