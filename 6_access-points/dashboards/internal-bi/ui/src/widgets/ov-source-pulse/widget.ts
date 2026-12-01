@@ -5,7 +5,9 @@
  *  Status comes from the rule written in the model: a data period that ends with
  *  the reporting period is never a fault. MFR reads Not connected with its
  *  registry snapshot date. The eLMIS history archive is not on this strip.
- *  Freshness is per feed (national); the reporting measure follows the region. */
+ *  Freshness is per feed (national); the reporting measure follows the region.
+ *  A weekly feed whose last week runs past the reporting period end shows its
+ *  complete weeks, with that week labelled partial as on the disease summaries. */
 import type { WidgetDef } from '../../runtime/types';
 import { fmtCount, fmtDate, fmtMonth, fmtNum, numOrNull } from '../_shared/format';
 import { detailsHtml, bindDetails, escHtml } from '../_shared/details';
@@ -31,6 +33,20 @@ const periodLabel = (p: unknown): string => {
   return /^\d{4}-\d{2}$/.test(s) ? fmtMonth(s) : s;
 };
 
+const DAY = 86400000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** A weekly feed whose last week (Monday to Sunday) starts inside the reporting
+ *  period and ends after it holds a partial week, labelled as the disease
+ *  summaries label it: complete weeks to the Sunday before, and the week of
+ *  <Monday> apart. Returns null when the data end inside the reporting period. */
+const partialWeek = (r: Record<string, unknown>): { lastFull: string; start: string } | null => {
+  const end = Date.parse(String(r.data_period_end ?? ''));
+  const ref = Date.parse(String(r.reference_period_end ?? ''));
+  if (isNaN(end) || isNaN(ref) || end <= ref || new Date(end).getUTCDay() !== 0) return null;
+  const start = end - 6 * DAY;
+  return start <= ref ? { lastFull: isoDay(start - DAY), start: isoDay(start) } : null;
+};
+
 const def: WidgetDef = {
   id: 'ov-source-pulse',
   reactsTo: ['geography'],
@@ -49,9 +65,12 @@ const def: WidgetDef = {
       const src = String(r.source ?? '');
       const status = String(r.status ?? '');
       const pct = numOrNull(r.completeness_pct);
+      const pw = partialWeek(r);
       const value = pct !== null ? `${fmtNum(pct, 1)}%`
         : r.snapshot_date ? `Snapshot ${fmtDate(r.snapshot_date)}`
+        : pw ? `To ${fmtDate(pw.lastFull)}`
         : r.data_period_end ? `To ${fmtDate(r.data_period_end)}` : 'No data';
+      const partialLine = pct === null && pw ? `Week of ${fmtDate(pw.start)} (partial)` : '';
       const line = pct !== null
         ? `${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)}, ${periodLabel(r.latest_period)}`
         : r.last_loaded_at ? `Loaded ${fmtDate(r.last_loaded_at)}` : 'Never loaded';
@@ -66,13 +85,17 @@ const def: WidgetDef = {
               <span style="text-transform:uppercase;letter-spacing:.06em">${escHtml(src)}</span><span style="color:${t.ink[2]}">${escHtml(status)}</span>
             </div>
             <div style="${pct !== null ? 'font-size:1.1rem;font-weight:700' : 'font-size:.82rem;font-weight:600'};line-height:1.2;color:${t.ink[0]};font-variant-numeric:tabular-nums">${escHtml(value)}</div>
+            ${partialLine ? `<div style="font-size:.7rem;line-height:1.3;color:${t.ink[3]}">${escHtml(partialLine)}</div>` : ''}
             <div style="font-size:.7rem;line-height:1.3;color:${t.ink[3]}">${escHtml(line)}</div>
           </div>
         </div>`;
     }).join('');
     const dates = `<table class="dash" style="margin:.2rem 0 .6rem;font-size:.74rem"><thead><tr><th>Source</th><th>Status</th><th>Data period</th><th>Last loaded</th><th>Source last changed</th></tr></thead><tbody>`
       + rows.map(r => `<tr><td>${escHtml(r.source)}</td><td>${escHtml(r.status)}</td>`
-        + `<td>${escHtml(r.snapshot_date ? `Registry snapshot ${fmtDate(r.snapshot_date)}` : r.data_period_start ? `${fmtDate(r.data_period_start)} to ${fmtDate(r.data_period_end)}` : 'No data held')}</td>`
+        + `<td>${escHtml(r.snapshot_date ? `Registry snapshot ${fmtDate(r.snapshot_date)}`
+          : !r.data_period_start ? 'No data held'
+          : partialWeek(r) ? `${fmtDate(r.data_period_start)} to ${fmtDate(partialWeek(r)!.lastFull)}; week of ${fmtDate(partialWeek(r)!.start)} (partial, ends after the reporting period)`
+          : `${fmtDate(r.data_period_start)} to ${fmtDate(r.data_period_end)}`)}</td>`
         + `<td>${escHtml(r.last_loaded_at ? fmtDate(r.last_loaded_at) : 'Never')}</td>`
         + `<td>${escHtml(r.source_last_changed_at ? fmtDate(r.source_last_changed_at) : 'Not reported by the source')}</td></tr>`).join('')
       + `</tbody></table>`;
