@@ -104,7 +104,9 @@ export function lollipop(
   el: HTMLElement,
   data: { name: string; value: number }[],
   theme: Theme,
-  opts: { pct?: boolean; xMax?: number } = {},
+  // highIsBad: the deepest amber goes to the HIGHEST value (wastage), instead of
+  // the lowest (cover, attainment). Default unchanged.
+  opts: { pct?: boolean; xMax?: number; highIsBad?: boolean } = {},
 ): () => void {
   const host = document.createElement('div');
   host.style.height = `${Math.max(200, data.length * 34 + 40)}px`;
@@ -114,8 +116,10 @@ export function lollipop(
   const fmt = opts.pct ? (v: number) => `${v}%` : (v: number) => `${v}`;
   const vals = data.map(d => d.value);
   const sorted = [...vals].sort((a, b) => a - b);
-  const colorFor = (v: number) =>
-    theme.amber(1 - (sorted.indexOf(v) / Math.max(1, vals.length - 1)));  // low value = deep amber
+  const colorFor = (v: number) => {
+    const rank = sorted.indexOf(v) / Math.max(1, vals.length - 1);
+    return theme.amber(opts.highIsBad ? rank : 1 - rank);   // default: low value = deep amber
+  };
   chart.setOption({
     textStyle: { fontFamily: theme.fontSans },
     grid: { left: 180, right: 60, top: 8, bottom: 28 },
