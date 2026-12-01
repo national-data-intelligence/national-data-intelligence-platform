@@ -5,14 +5,11 @@
  *  The doses come from the demo facility sample, not every facility, so the
  *  figure compares regions; it is not population coverage and does not match
  *  the scorecard's Penta 3 coverage (a separate hospital-reported percentage).
- *  The year and the months it is annualised from stay visible; the denominator
- *  sits behind the details control. mBrana stock columns are left out while
- *  that feed has no rows. */
+ *  mBrana stock columns are left out while that feed has no rows. */
 import type { WidgetDef } from '../../runtime/types';
 import { paginatedTable, type TableColumn } from '../_shared/charts';
 import { fmtCount, fmtNum, numOrNull } from '../_shared/format';
 import { regionName } from '../_shared/reference';
-import { detailsHtml, bindDetails } from '../_shared/details';
 
 const def: WidgetDef = {
   id: 'sv-zero-dose',
@@ -33,21 +30,12 @@ const def: WidgetDef = {
     const columns: TableColumn[] = [
       { id: 'region', label: 'Region' },
       { id: 'infants', label: 'Expected infants (est.)' },
-      { id: 'penta1', label: 'Penta 1 doses reported, annualised' },
-      { id: 'reach', label: 'Reach per 1,000 expected infants' },
+      { id: 'penta1', label: 'Penta-1 (annualized)' },
+      { id: 'reach', label: 'Reach / 1,000 infants' },
       { id: 'cold_chain', label: 'mBrana stock stress' },
       { id: 'status', label: 'Status', format: 'pill' },
     ].filter(c => c.id === 'region' || has(c.id)) as TableColumn[];
-    const year = rows[0]?.year_id;
-    const months = numOrNull(rows[0]?.months_observed);
-    const yearLine = `${year ?? ''}${months != null && months < 12 ? `, annualised from ${months} months of reports` : ''}; compares regions, not population coverage`;
-    ctx.el.innerHTML = `
-      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.3rem">${yearLine}</div>
-      <div class="sv-zd-tbl"></div>
-      ${detailsHtml({ label: 'Denominator', html: `<p>Expected infants = regional population x 3.2% (crude birth rate), an estimate. Doses are those reported by the facilities in the demo sample, so a region with fewer sampled facilities reads lower whatever its vaccination level.</p><p>The scorecard's Penta 3 coverage is a separate percentage reported by hospitals and does not compare with this reach.</p>` })}`;
-    const unbind = bindDetails(ctx.el);
-    const table = paginatedTable(ctx.el.querySelector('.sv-zd-tbl') as HTMLElement, shaped, columns, t, { search: false, sort: true, pageSize: 14 });
-    return () => { unbind(); table(); };
+    return paginatedTable(ctx.el, shaped, columns, t, { search: false, sort: true, pageSize: 14 });
   },
 };
 export default def;

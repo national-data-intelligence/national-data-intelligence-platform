@@ -18,7 +18,7 @@ import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
 import { regionName, levelName } from '../_shared/reference';
-import { numOrNull, fmtDate, fmtMonth, NA } from '../_shared/format';
+import { numOrNull, NA } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'dz-woreda-table',
@@ -51,15 +51,15 @@ const def: WidgetDef = {
       { id: 'change', label: 'Change' },
       { id: 'incidence', label: `Incidence per 100,000, last ${weeks}` },
       { id: 'deaths', label: 'Deaths' },
-      { id: 'stock', label: `Region commodities with 1+ month of stock, ${fmtMonth(first.stock_month)}`, format: 'pct' },
-      { id: 'reporting', label: `HMIS reporting, ${fmtMonth(first.hmis_month)}`, format: 'pct' },
+      { id: 'stock', label: 'Region commodities with 1+ month of stock', format: 'pct' },
+      { id: 'reporting', label: 'Reporting completeness', format: 'pct' },
     ];
 
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">${weeks} to ${fmtDate(first.window_end)} against the ${weeks} before. Ranked by incidence among woredas whose cases rose; ties by cases.</p>
+      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Ranked by incidence over the last ${weeks} among woredas whose cases rose; ties by cases.</p>
       <div class="dz-wt-tbl"></div>`;
     const mount = ctx.el.querySelector<HTMLElement>('.dz-wt-tbl')!;
-    return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true, defaultSortLabel: 'Sort: rank' });
+    return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });
   },
 };
 export default def;

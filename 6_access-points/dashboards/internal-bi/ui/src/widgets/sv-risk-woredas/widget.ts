@@ -3,9 +3,8 @@
  * One row per woreda that is below target on at least one indicator with a target: the
  * indicator where it is furthest below, the gap in points (direction-aware), and the woreda's
  * reporting completeness. Values are computed the same way as the indicator scorecard.
- * Two empty states are kept apart: "Not assessed" when no indicator in scope has a target
- * (targets_in_scope 0), and "none below target" when targets exist and every woreda meets
- * them. With no gap row the gateway sends one header row (woreda null) carrying the count.
+ * With no gap row the gateway sends one header row (woreda null) carrying the count of
+ * indicators with a target; it is not a table row.
  * DATA CONTRACT: woreda · region · indicator · gap_to_target_pts:num ·
  *   reporting_completeness_pct:num|null · targets_in_scope:int. reactsTo: geography · programme · period.
  * Rows arrive largest gap first and unpaged.
@@ -23,10 +22,7 @@ const def: WidgetDef = {
     const all = await ctx.fetchData();
     const rows = (all ?? []).filter(r => r.woreda != null);
     if (!rows.length) {
-      const nTargets = numOrNull(all?.[0]?.targets_in_scope);
-      ctx.empty(nTargets === 0
-        ? 'Not assessed: no indicator in this scope has a recorded target.'
-        : `No ${levelName('admin3').toLowerCase()} below target${nTargets ? ` on the ${nTargets} indicator${nTargets === 1 ? '' : 's'} with a target` : ''} for the selected filters.`);
+      ctx.empty(`No ${levelName('admin3').toLowerCase()} below target on an indicator with a target for the selected filters.`);
       return;
     }
 

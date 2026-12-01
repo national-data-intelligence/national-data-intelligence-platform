@@ -108,7 +108,7 @@ const def: WidgetDef = {
           const r = rowsByRegion[name];
           return r ? `<b>${name}</b><br/>${describe(r, '<br/>')}` : `<b>${name}</b><br/>No data`;
         };
-        chartCleanup = choropleth(mount, { valuesByRegion, fmt: (v: number) => `${v.toFixed(1)}%`, onSelect: updateInfo, ramp, tooltip, focusRegion: focusName || undefined, selected: focusName || undefined }, ctx.theme, geo);
+        chartCleanup = choropleth(mount, { valuesByRegion, fmt: (v: number) => `${v.toFixed(1)}%`, onSelect: updateInfo, ramp, tooltip, showScale: false, focusRegion: focusName || undefined, selected: focusName || undefined }, ctx.theme, geo);
       } catch {
         // Never leave the "Loading…" placeholder stuck if the map/geo render throws.
         mount.innerHTML = '<div class="widget-empty">Could not load the map. Please try again.</div>';

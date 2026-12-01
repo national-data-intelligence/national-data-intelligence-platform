@@ -50,15 +50,6 @@ export function isWidgetHiddenAtScope(w: ResolvedWidget, state: FilterState): bo
   return GLOBAL_DIMS.some(d => sup[d] === false && isDimActive(state, d));
 }
 
-/** The active dims this widget's data cannot apply (supports[dim] === false).
- *  A widget that opts into the note fallback (WidgetDef.unsupportedFilters
- *  'note') names these in its own scope note. */
-export function unappliedActiveDims(w: ResolvedWidget, state: FilterState): string[] {
-  const sup = w.supports;
-  if (!sup || typeof sup !== 'object') return [];
-  return GLOBAL_DIMS.filter(d => sup[d] === false && isDimActive(state, d));
-}
-
 /** DIM → the query-param the gateway narrows on. geography/programme/period are
  *  accepted directly (the gateway aliases region↔geography server-side). */
 const DIM_PARAM: Record<string, string> = {

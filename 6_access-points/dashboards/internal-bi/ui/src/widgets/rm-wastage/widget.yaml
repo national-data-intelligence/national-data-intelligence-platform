@@ -1,6 +1,6 @@
 id: rm-wastage
 title: "Wastage, % of received units"
-kind: chart
+kind: treemap
 requires:
   subject: PRD
   verb: read

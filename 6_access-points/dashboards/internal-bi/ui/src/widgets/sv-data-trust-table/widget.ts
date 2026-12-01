@@ -42,7 +42,7 @@ const def: WidgetDef = {
       { id: 'agreement', label: 'Agreement ratio', format: 'pct' },
       { id: 'dhis2', label: 'DHIS2 rate' },
       { id: 'emr', label: 'EMR rate' },
-      { id: 'difference', label: 'EMR minus DHIS2' },
+      { id: 'difference', label: 'Difference, EMR minus DHIS2' },
       { id: 'direction', label: 'Direction' },
       { id: 'severity', label: 'Severity', format: 'pill', tone: SEV_TONE },
     ];

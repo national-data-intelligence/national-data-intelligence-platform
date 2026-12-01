@@ -11,7 +11,7 @@
  */
 import type { WidgetDef } from '../../runtime/types';
 import { statCard } from '../_shared/charts';
-import { fmtCount, fmtDate, fmtNum, naHtml, numOrNull } from '../_shared/format';
+import { fmtCount, fmtNum, naHtml, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'ov-trust-completeness',
@@ -21,14 +21,12 @@ const def: WidgetDef = {
     if (!r) { ctx.empty('No IDSR reporting for the selected filters.'); return; }
     const v = numOrNull(r.value);
     const d = numOrNull(r.delta_pts);
-    const spark = Array.isArray(r.spark) ? r.spark.map((x: unknown) => Number(x)).filter((x: number) => Number.isFinite(x)) : [];
     return statCard(ctx.el, {
-      subtitle: `Woreda reports received of those expected, week of ${fmtDate(r.week_start)}`,
+      subtitle: 'Woredas reporting in the latest week, of those expected',
       value: v === null ? naHtml() : `${fmtNum(v, 1)}${r.suffix ?? ''}`,
-      note: `${fmtCount(r.received)} of ${fmtCount(r.expected)} expected reports`,
-      delta: d === null ? '' : `${d > 0 ? '+' : d < 0 ? '-' : ''}${fmtNum(Math.abs(d), 1)} points on the week before`,
+      note: `${fmtCount(r.received)} of ${fmtCount(r.expected)} woredas`,
+      delta: d === null ? '' : `${d >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(d), 1)} pp vs prior week`,
       deltaGood: d === null || d >= 0,
-      spark: spark.length > 1 ? spark : undefined,
     }, ctx.theme);
   },
 };

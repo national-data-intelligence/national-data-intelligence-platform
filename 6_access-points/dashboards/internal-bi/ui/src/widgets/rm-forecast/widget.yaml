@@ -1,5 +1,5 @@
 id: rm-forecast
-title: "Hub stock: projected days of cover"
+title: "Hub stock: days of cover remaining"
 kind: chart
 requires:
   subject: PRD

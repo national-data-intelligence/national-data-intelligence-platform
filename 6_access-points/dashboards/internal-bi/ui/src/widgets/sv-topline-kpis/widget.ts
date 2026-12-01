@@ -31,6 +31,17 @@ const def: WidgetDef = {
     // to valid sprite ids; assign a distinct on-palette accent per tile.
     const ICON: Record<string, string> = { 'shield-check': 'i-shield-check', 'package-x': 'i-package', 'target': 'i-check-circle', 'users': 'i-users', 'activity': 'i-check-circle' };
     const accents = [t.status.info, t.status.alert, t.status.watch, t.status.good];
+    // Sub lines as on the live page: the first tile keeps only its window; the
+    // others keep their live wording. The fetcher's longer subtitles are not shown.
+    const LIVE_SUB: Record<string, string> = {
+      'Reporting completeness': 'Facilities reporting', 'Facility reports': 'Monthly average', 'Indicators tracked': 'HMIS indicators',
+    };
+    const subFor = (r: Record<string, any>): string | undefined => {
+      const m = String(r.metric ?? '');
+      if (LIVE_SUB[m]) return LIVE_SUB[m];
+      const s = r.subtitle ? String(r.subtitle) : '';
+      return s ? s.replace(/^(Of \d+ with a target|No targets in scope),\s*/, '') : undefined;
+    };
     const cells: KpiCell[] = rows.map((r, i) => {
       const unit = String(r.unit ?? 'count');
       // 'n / m' stays text; a missing value (no indicator with a target in scope) shows NA.
@@ -43,7 +54,7 @@ const def: WidgetDef = {
       return {
         label: String(r.metric ?? ''),
         value: val,
-        sub: r.subtitle ? String(r.subtitle) : undefined,
+        sub: subFor(r),
         delta: dt || undefined,
         deltaDir: r.delta_dir === 'up' ? 'up' : r.delta_dir === 'down' ? 'down' : undefined,
         foot: r.target_text ? String(r.target_text) : undefined,

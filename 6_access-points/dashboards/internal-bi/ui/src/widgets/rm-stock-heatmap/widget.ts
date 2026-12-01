@@ -29,7 +29,7 @@ const def: WidgetDef = {
     const mount = ctx.el.querySelector('.rm-hm-mount') as HTMLElement;
     return heatmap(mount, heatRows, regions.map(regionName), ctx.theme, {
       max: 6, ramp: STOCK_RAMP, fmt: (v: number) => `${v.toFixed(1)}mo`, label: 'Stock',
-      rowTitle: 'Commodity', colTitle: 'Region', rowNoun: 'commodities',
+      rowTitle: 'Commodity', colTitle: 'Region', rowNoun: 'commodities', legend: false,
     });
   },
 };

@@ -9,7 +9,6 @@ import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
 import { naHtml } from './format';
-import { detailsCellHtml, bindDetails, escHtml } from './details';
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -221,11 +220,9 @@ export interface TableColumn {
    *  omitted the cell value itself is the href. Only http(s) URLs render as an
    *  <a> — anything else falls back to a muted dash (scheme validation). */
   href?: string;
-  /** Compact per-row details: id of a companion row field holding longer
-   *  detail text (counts, formulas). The cell keeps its short value and gets a
-   *  small "Details" button that expands the text in place. Rows without that
-   *  field show the value alone. */
-  details?: string;
+  /** Hover text: id of a companion row field whose text becomes the cell's
+   *  title (tooltip). Rows without that field get none. */
+  title?: string;
 }
 
 /** Client-paginated / searchable / sortable table. Owns its own view state in a
@@ -256,7 +253,8 @@ export function paginatedTable(
     const v = r[col.id];
     // Optional conditional styling → merged into the <td>'s style attribute.
     const extra = col.cellClass ? col.cellClass(v, r, index) : '';
-    const sa = extra ? ` style="${extra}"` : '';
+    const tip = col.title && r[col.title] != null && r[col.title] !== '' ? ` title="${escAttr(r[col.title])}"` : '';
+    const sa = (extra ? ` style="${extra}"` : '') + tip;
     if (col.format === 'pct') return `<td class="num"${sa}>${v != null ? v + '%' : naHtml()}</td>`;
     if (col.format === 'pill') {
       const tok = col.tone?.[String(v)] ?? pillClass(v);
@@ -269,11 +267,6 @@ export function paginatedTable(
       return ok
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
         : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
-    }
-    if (col.details) {
-      const d = r[col.details];
-      const summary = v != null && v !== '' ? String(v) : naHtml();
-      return `<td${sa}>${d != null && d !== '' ? detailsCellHtml({ summary, text: String(d) }) : summary}</td>`;
     }
     return `<td${sa}>${v != null && v !== '' ? v : naHtml()}</td>`;
   };
@@ -340,8 +333,6 @@ export function paginatedTable(
     }
   };
   draw();
-  // Per-row details: one delegated listener on the table root survives redraws.
-  if (columns.some(c => c.details)) return bindDetails(el);
   return () => { /* pure DOM, nothing to dispose */ };
 }
 
@@ -519,6 +510,9 @@ export function heatmap(
     min?: number; max?: number; ramp?: string[]; fmt?: (v: number) => string; label?: string;
     cellH?: number; gridLeft?: number;
     rowTitle?: string; colTitle?: string; rowNoun?: string; cellW?: number; pageSize?: number;
+    /** OPT-OUT: false leaves out the gradient legend beside the grid (the
+     *  cells carry their values and the colour carries the scale). */
+    legend?: boolean;
   } = {},
 ): () => void {
   const min = opts.min ?? 0;
@@ -598,13 +592,13 @@ export function heatmap(
   </div>
   <div class="rmhm-body">
     <div class="rmhm-scroll scrollable"></div>
-    <div class="rmhm-legend">
+    ${opts.legend === false ? '' : `<div class="rmhm-legend">
       <div class="rmhm-legcap">${esc(label)}</div>
       <div class="rmhm-legscale">
         <div class="rmhm-leglabels"><span>${esc(fmt(max))}</span><span>${esc(fmt((min + max) / 2))}</span><span>${esc(fmt(min))}</span></div>
         <div class="rmhm-legbar" style="background:linear-gradient(to top, ${ramp.join(',')})"></div>
       </div>
-    </div>
+    </div>`}
   </div>
   <div class="rmhm-foot"></div>`;
   el.appendChild(root);
@@ -759,7 +753,7 @@ export function dualAxisBarLine(
     legend: { top: 0, textStyle: { fontSize: 11, color: theme.ink[1] } },
     grid: { left: 48, right: 52, top: 32, bottom: 34 },
     tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true } },
+    xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true, formatter: axisWeek } },
     yAxis: [
       { type: 'value', name: opts.leftAxisName ?? 'cases', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
       { type: 'value', name: opts.rightAxisName ?? 'rain / temp / hum', position: 'right', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
@@ -792,6 +786,11 @@ export function divergingBar(el: HTMLElement, data: { name: string; value: numbe
   });
   return bindResize(chart);
 }
+
+/** Axis tick text for a week category: the week only. A qualifier in
+ *  parentheses (for example "(partial)") stays in the category name, so the
+ *  axis tooltip shows it while the axis itself carries no extra text. */
+const axisWeek = (v: string): string => String(v).replace(/\s*\([^)]*\)$/, '');
 
 // ── Time-series with prediction band + alarm threshold (EWARS signal) ──
 export interface SignalSeries {
@@ -845,7 +844,7 @@ export function timeSeriesBand(
     grid: { left: 50, right: 18, top: 30, bottom: 40 },
     tooltip: { trigger: 'axis' },
     legend: { top: 0, left: 'center', itemWidth: 18, textStyle: { fontSize: 11, color: theme.ink[1] }, data: legendNames },
-    xAxis: { type: 'category', data: w, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(w.length / 12) - 1), rotate: -20 } },
+    xAxis: { type: 'category', data: w, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(w.length / 12) - 1), rotate: -20, formatter: axisWeek } },
     yAxis: { type: 'value', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     series: [
       ...ci,
@@ -931,31 +930,6 @@ export function classRangeLabels(breaks: number[], fmt: (v: number) => string = 
     else out.push(`${fmt(breaks[i - 1])} to ${fmt(breaks[i])}`);
   }
   return out;
-}
-
-/** Numeric legend for a classed map: one swatch per class with its actual
- *  value range, plus a hatched "No data" item. HTML string; styles are the
- *  .cl-legend rules in styles/runtime.css. */
-export function classLegendHtml(o: {
-  breaks: number[]; colors?: string[]; fmt?: (v: number) => string; min?: number;
-  /** Caption above the items, for example "Cases per 100,000". */
-  title?: string;
-  /** Show the No data item. Default true. */
-  noData?: boolean;
-  /** 'column' (default) lists high to low, top to bottom; 'row' lists low to high. */
-  layout?: 'column' | 'row';
-}): string {
-  const n = o.breaks.length + 1;
-  const cols = classColors(n, o.colors);
-  const labels = classRangeLabels(o.breaks, o.fmt, o.min ?? 0);
-  let idx = Array.from({ length: n }, (_, i) => i);
-  if ((o.layout ?? 'column') === 'column') idx = idx.reverse();
-  const items = idx.map(i =>
-    `<span class="cl-legend-item"><span class="cl-swatch" style="background:${cols[i]}"></span>${escHtml(labels[i])}</span>`);
-  if (o.noData !== false) items.push('<span class="cl-legend-item"><span class="cl-swatch cl-nodata"></span>No data</span>');
-  return `<div class="cl-legend${o.layout === 'row' ? ' cl-row' : ''}">`
-    + (o.title ? `<span class="cl-legend-cap">${escHtml(o.title)}</span>` : '')
-    + items.join('') + '</div>';
 }
 
 /** rgba() of a hex or rgb() colour at alpha a. */

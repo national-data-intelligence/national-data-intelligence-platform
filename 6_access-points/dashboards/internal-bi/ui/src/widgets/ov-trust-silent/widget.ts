@@ -19,9 +19,9 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No facility linkage data for the selected filters.'); return; }
     return statCard(ctx.el, {
-      subtitle: 'Facilities without a linked HCMIS record (record linkage, not supply activity)',
+      subtitle: 'Facilities without a linked HCMIS record',
       value: fmtCount(r.value),
-      note: `of ${fmtCount(r.facilities)} DHIS2 facilities`,
+      note: `${fmtCount(r.value)} of ${fmtCount(r.facilities)} facilities`,
     }, ctx.theme);
   },
 };

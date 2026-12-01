@@ -3,23 +3,22 @@
  *  apart (View control, counts from the gateway's n_status); the page opens on
  *  Active, and the Stockout Watch pill scrolls here.
  *
- *  Days without stock carry their basis:
- *    derived_from_demand  measured from requested and issued quantities, with
- *                         the start date; an active one runs to the as-of date
- *    inferred_month       month-end stock only: an upper bound ("up to N"),
- *                         no start date
- *  Severity is the mart's, banded on those days (up to 31 Moderate, 32 to 62
- *  High, over 62 Critical). An active episode of a commodity with a programme
- *  links to the Service page with the region, programme and latest month kept.
+ *  Days out are measured from requested and issued quantities
+ *  (derived_from_demand, with the start date) or, from month-end stock only,
+ *  an upper bound (inferred_month); the cell's hover text gives the basis.
+ *  Disruption is the mart's severity, banded on those days (up to 31 Moderate,
+ *  32 to 62 High, over 62 Critical). The commodity cell of an active episode
+ *  with a programme opens the Service page with the region, programme and
+ *  latest month kept.
  *  Honestly empty when stock is healthy. */
 import type { WidgetDef } from '../../runtime/types';
-import { paginatedTable } from '../_shared/charts';
+import { paginatedTable, type TableColumn } from '../_shared/charts';
 import { regionName, PROGRAMMES } from '../_shared/reference';
-import { numOrNull, fmtDate, fmtMonth, fmtNum } from '../_shared/format';
+import { numOrNull, fmtDate, fmtMonth } from '../_shared/format';
 
 // Longest disruption gets the strongest colour.
 const DISRUPTION_TONE: Record<string, string> = { Critical: 'alert', High: 'watch', Moderate: 'neutral' };
-const STATUS_TONE: Record<string, string> = { Active: 'alert', Resolved: 'neutral' };
+const STATUS_TONE: Record<string, string> = { active: 'alert', resolved: 'neutral' };
 type Status = 'active' | 'resolved';
 
 const def: WidgetDef = {
@@ -34,24 +33,21 @@ const def: WidgetDef = {
       const derived = r.duration_basis === 'derived_from_demand';
       const days = numOrNull(r.days_out);
       const active = r.status === 'active';
-      const daysText = days == null ? null
-        : derived ? `${fmtNum(days)}${active && r.as_of_date ? ` to ${fmtDate(r.as_of_date)}` : ''}`
-          : `Up to ${Math.round(days)}`;
-      const link = active && r.programme_id && known.has(String(r.programme_id))
-        ? `<a href="#" class="rm-ev-svc" data-i="${i}" style="color:${t.navy['700']};text-decoration:underline dotted;text-underline-offset:2px">${r.programme_id === 'MALARIA' ? 'Malaria testing' : 'Service page'}</a>`
-        : null;
+      // An active episode of a commodity with a programme opens the Service page
+      // from its commodity cell.
+      const linked = active && !!r.programme_id && known.has(String(r.programme_id));
       return {
         when: derived && r.stockout_start_date ? fmtDate(r.stockout_start_date) : fmtMonth(r.episode_start_month),
         commodity: r.commodity_name ?? null,
         region: regionName(r.region_id),
         hub: r.hub_name ?? null,
-        days: daysText,
-        basis: derived ? 'Measured' : 'Inferred',
-        basis_detail: r.duration_note ?? null,
+        days: days == null ? null : Math.round(days * 10) / 10,
+        days_tip: r.duration_note ?? null,
         disruption: r.disruption ?? null,
         status: String(r.status ?? ''),
-        status_label: active ? 'Active' : 'Resolved',
-        service: link,
+        _i: i,
+        _link: linked,
+        link_tip: linked ? `Open ${r.programme_id === 'MALARIA' ? 'malaria testing' : 'this programme'} on the Service page` : null,
       };
     });
     // True per-status totals (counted before the gateway's row cap).
@@ -75,25 +71,27 @@ const def: WidgetDef = {
         cleanup = undefined;
         return;
       }
-      const cols = [
-        { id: 'when', label: 'Out from' },
-        { id: 'commodity', label: 'Commodity' },
+      const cols: TableColumn[] = [
+        { id: 'when', label: 'Started' },
+        { id: 'commodity', label: 'Commodity', title: 'link_tip',
+          cellClass: (_v, r) => (r._link ? `color:${t.navy['700']};font-weight:600;cursor:pointer` : '') },
         { id: 'region', label: 'Region' },
         { id: 'hub', label: 'Hub' },
-        { id: 'days', label: 'Days without stock' },
-        { id: 'basis', label: 'Basis', details: 'basis_detail' },
-        { id: 'disruption', label: 'Severity by duration', format: 'pill' as const, tone: DISRUPTION_TONE },
-        { id: 'status_label', label: 'Status', format: 'pill' as const, tone: STATUS_TONE },
-        ...(list.some(r => r.service) ? [{ id: 'service', label: 'Service' }] : []),
+        { id: 'days', label: 'Days out', title: 'days_tip' },
+        { id: 'disruption', label: 'Disruption by duration', format: 'pill', tone: DISRUPTION_TONE },
+        { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE },
       ];
       cleanup = paginatedTable(mount, list, cols, t, { search: true, sort: true, pageSize: 8 });
     };
-    // Service link: region, programme and the latest month (the active episode's month).
-    ctx.el.addEventListener('click', e => {
-      const a = (e.target as HTMLElement).closest<HTMLElement>('.rm-ev-svc');
-      if (!a) return;
-      e.preventDefault();
-      const r = rows[Number(a.dataset.i)];
+    // Service link from the commodity cell: region, programme and the latest
+    // month (the active episode's month).
+    mount.addEventListener('click', e => {
+      const td = (e.target as HTMLElement).closest<HTMLTableCellElement>('tbody td');
+      if (!td || td.cellIndex !== 1) return;
+      const cells = [...(td.parentElement?.children ?? [])].map(c => (c.textContent || '').trim());
+      const hit = shaped.find(x => x._link && x.status === view && x.commodity === cells[1] && x.region === cells[2] && (x.hub ?? '') === cells[3]);
+      if (!hit) return;
+      const r = rows[hit._i];
       // period_month names the month on the Service period chip (an active episode runs in the latest month).
       ctx.host.openPage('service', {
         geography: String(r.region_id), programme: String(r.programme_id), period: 'last_4wk',

@@ -22,7 +22,6 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { iconCard } from '../_shared/charts';
 import { NA, naHtml, numOrNull, fmtCount, fmtDate, fmtNum } from '../_shared/format';
-import { regionName } from '../_shared/reference';
 
 /** 'YYYY-MM' or 'YYYY-MM-DD' -> 'Jun 2026' ('' when absent). */
 const monthName = (v: unknown): string => {
@@ -46,7 +45,6 @@ const def: WidgetDef = {
     const pillStyle = (col: string) => `display:inline-flex;align-items:center;gap:.3rem;align-self:flex-start;padding:.15rem .5rem;border-radius:999px;background:${tint(col, 0.10)};color:${col};font-size:.7rem;font-weight:700;border:0;font-family:inherit;text-align:left`;
     const dot = '<span style="width:.4rem;height:.4rem;border-radius:50%;background:currentColor;flex-shrink:0"></span>';
 
-    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(String(ctx.filters.geography)) : '';
     const atRisk = numOrNull(r.commodities_at_risk);
     const total = numOrNull(r.commodities_total);
     const month = monthName(r.data_month);
@@ -66,17 +64,15 @@ const def: WidgetDef = {
         : ', days not measured';
       const title = `Hub stock on hand at zero${r.out_as_of ? `, as of ${fmtDate(r.out_as_of)}` : ''}: ${r.out_where ?? ''}`
         + (derived && r.active_start_date ? `. Out from ${fmtDate(r.active_start_date)}.` : '');
-      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}Out of stock: ${what}${more}${dur}</button>`;
+      outPill = `<button type="button" class="rm-hero-out" title="${esc(title)}" style="${pillStyle(t.status.alert)};cursor:pointer">${dot}Out of stock now: ${what}${more}${dur}</button>`;
     } else {
       outPill = `<span style="${pillStyle(t.ink[3])}">${dot}Out of stock now: ${outPairs == null ? NA : 'none'}</span>`;
     }
-    // Region-commodity pairs add information only above one region.
     const pairs = numOrNull(r.commodity_region_pairs);
     const pairsTotal = numOrNull(r.total_region_pairs);
-    const regions = numOrNull(r.regions_in_scope) ?? 0;
-    const pairsPill = pairs == null || !pairsTotal || regions <= 1 ? ''
+    const pairsPill = pairs == null || !pairsTotal ? ''
       : `<span title="${esc(`Region and commodity pairs with under 3 months of stock${month ? `, ${month}` : ''}`)}" style="${pillStyle(t.status.watch)}">${dot}${pairs.toLocaleString()} of ${pairsTotal.toLocaleString()} region-commodity pairs under 3 months</span>`;
-    const extra = `<div style="font-size:.72rem;color:${t.ink[3]}">${esc(geo || 'National')}${total ? `, of ${total.toLocaleString()} commodities` : ''}${month ? `, ${month}` : ''}</div>
+    const extra = `<div style="font-size:.72rem;color:${t.ink[3]}">${total ? `of ${total.toLocaleString()} commodities` : ''}${total && month ? ', ' : ''}${month}</div>
       <div style="display:flex;flex-wrap:wrap;gap:.35rem">${outPill}${pairsPill}</div>`;
 
     // Missed services: one service indicator only, never a sum of unlike services.
@@ -84,6 +80,8 @@ const def: WidgetDef = {
     const missed = numOrNull(r.estimated_missed);
     const m1 = monthName(r.estimate_first_month), m2 = monthName(r.estimate_last_month);
     const estMonths = m1 && m2 ? (m1 === m2 ? m1 : `${m1} to ${m2}`) : '';
+    const missedTo = monthName(r.missed_window_end);
+    const liveLabel = missedTo ? `Estimated services missed, last 12 months to ${missedTo}` : 'Estimated services missed';
     let missedCard = '';
     if (nServ === 1 && missed != null) {
       const ind = String(r.estimated_indicator ?? '');
@@ -91,21 +89,18 @@ const def: WidgetDef = {
         label: `Estimated services missed, ${esc(ind)}${estMonths ? `, ${estMonths}` : ''}`,
         value: fmtCount(missed),
         icon: 'i-trend-down', color: t.navy['600'],
-        extra: `<div style="font-size:.72rem;color:${t.ink[3]}">Estimate; basis in the impact table</div>`,
       });
     } else if (nServ > 1) {
       missedCard = iconCard(t, {
-        label: 'Estimated services missed during stockouts',
+        label: liveLabel,
         value: `${nServ} services`,
         icon: 'i-trend-down', color: t.navy['600'],
-        extra: `<div style="font-size:.72rem;color:${t.ink[3]}">Different services are not added; each is in the impact table</div>`,
       });
     } else {
       missedCard = iconCard(t, {
-        label: 'Estimated services missed during stockouts',
+        label: liveLabel,
         value: naHtml(),
         icon: 'i-trend-down', color: t.navy['600'],
-        extra: `<div style="font-size:.72rem;color:${t.ink[3]}">No stockout with measured days in the last 12 months${r.missed_window_end ? ` to ${monthName(r.missed_window_end)}` : ''}</div>`,
       });
     }
 

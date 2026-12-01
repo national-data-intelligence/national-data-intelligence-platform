@@ -1,8 +1,7 @@
 /**
  * Commodity status cards (Resource, Current stock position), for the scope of
- * the region filter (national with none), latest stock month. One line above
- * the cards names the scope and month; a card carries a note only where its
- * rule or its limit would otherwise be misread (gateway rm-statboard).
+ * the region filter (national with none), latest stock month (gateway
+ * rm-statboard). The fetcher's note field is not rendered.
  *
  * DATA CONTRACT, one row per card: kind ('adequacy'|'mos'|'stockout'|'wastage') ·
  *   label · value (text: 'n / m' for unit 'ratio') · unit ('ratio'|'months'|'count') ·
@@ -12,8 +11,7 @@
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { iconCard } from '../_shared/charts';
 import { moneyM } from '../_shared/reference';
-import { naHtml, numOrNull, fmtMonth } from '../_shared/format';
-import { regionName } from '../_shared/reference';
+import { naHtml, numOrNull } from '../_shared/format';
 
 // A NULL value renders as NA, never as 0; a ratio ('26 / 34') stays text.
 const fmt = (raw: unknown, unit: string) => {
@@ -41,17 +39,16 @@ const def: WidgetDef = {
     const ICON: Record<string, string> = {
       adequacy: 'i-check-circle', availability: 'i-check-circle', mos: 'i-calendar', stockout: 'i-x-circle', wastage: 'i-pill',
     };
-    const note = (r: any) => r.note
-      ? `<div style="font-size:.7rem;line-height:1.3;color:${t.ink[3]}">${String(r.note)}</div>` : '';
+    // Card titles as on the live page, each on one line; ', national' is gone
+    // from the stockout card because the card now follows the region filter.
+    const LABEL: Record<string, string> = {
+      adequacy: 'Stock Availability', mos: 'Avg Months of Stock', stockout: 'Commodities under 1 month',
+    };
     const card = (r: any) =>
-      iconCard(t, { label: String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'], extra: note(r) });
-    const geo = ctx.filters.geography && ctx.filters.geography !== 'all' ? regionName(String(ctx.filters.geography)) : '';
-    const month = rows[0]?.data_month ? fmtMonth(rows[0].data_month) : '';
-    const scopeLine = `${geo ? `${geo} hubs` : 'National'}${month ? `, ${month}` : ''}`;
+      iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] });
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
-      <div style="font-size:.72rem;color:${t.ink[3]};margin-bottom:.5rem">${scopeLine}</div>
       <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:.8rem">${stats.map(card).join('')}</div>
       ${integ.length ? `<div style="margin-top:.8rem;padding-top:.7rem;border-top:1px solid ${t.line}">
         <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[3]};margin-bottom:.5rem">Facility Integrity</div>

@@ -1,6 +1,6 @@
 id: internal-bi/service/reported-vs-recorded
 page_id: internal-bi/service
-title: EMR and DHIS2 source comparison
+title: Reported vs Recorded
 ordering: 30
 columns: 12
 dense: true

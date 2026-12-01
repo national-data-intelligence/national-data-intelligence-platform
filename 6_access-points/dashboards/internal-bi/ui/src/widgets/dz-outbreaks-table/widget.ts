@@ -3,8 +3,7 @@
  * bi_idsr.mart_idsr_outbreaks, anchored on the last complete week.
  * Default order (gateway): active episodes first, in the shared concern
  * priority (the Overview's Priority concerns), then the episode's own last
- * flagged week; contained episodes newest first. "Sort: priority" names that
- * order; any column, including ID, can still sort the table.
+ * flagged week; contained episodes newest first.
  *
  * DATA CONTRACT, one row per episode:
  *   id . disease . region . programme . declared:date . last_flagged:date .
@@ -19,8 +18,7 @@ import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import type { TableColumn } from '../_shared/charts';
 import { paginatedTable } from '../_shared/charts';
 import { regionName } from '../_shared/reference';
-import { numOrNull, fmtNum, fmtDate } from '../_shared/format';
-import { detailsHtml, bindDetails } from '../_shared/details';
+import { numOrNull, fmtNum } from '../_shared/format';
 
 // Value → pill token. Both cases covered (mock ships Alert/Watch + Ready/Partial/Limited;
 // the live mart ships lowercase active/contained/closed) so tone is case-robust like the pre-X5 lookup.
@@ -82,8 +80,8 @@ const def: WidgetDef = {
       { id: 'region', label: 'Region' },
       { id: 'woreda', label: 'Woreda' },
       { id: 'declared', label: 'First flagged', cellClass: () => 'white-space:nowrap' },
-      { id: 'days', label: 'Duration, days' },
-      { id: 'total', label: 'Cases' },
+      { id: 'days', label: 'Days' },
+      { id: 'total', label: 'Total' },
       { id: 'last_week', label: 'Cases, last flagged week' },
       { id: 'cfr', label: 'CFR' },
       { id: 'status', label: 'Status', format: 'pill', tone: STATUS_TONE },
@@ -100,16 +98,10 @@ const def: WidgetDef = {
     const weeks = numOrNull(first.weeks_covered);
 
     ctx.el.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.5rem;flex-wrap:wrap">
-        <div class="dz-ob-how">${detailsHtml({ label: 'How episodes are defined', html: `
-          <p><strong>Active</strong>: flagged within 2 weeks of the week of ${fmtDate(first.anchor_week)}, the last complete week. Otherwise contained.</p>
-          <p><strong>Flagged week</strong>: cases above the mean plus 2 SD of the 8 weeks ending 3 weeks earlier (the 2 weeks just before are left out of the baseline so a rise does not hide itself).</p>
-          <p><strong>Duration</strong>: from the Monday of the first flagged week to the Sunday of the last. <strong>Cases, last flagged week</strong>: the episode's own last flagged week.</p>
-          <p><strong>Order</strong>: active episodes first, in the region and disease concern priority shown on the Overview, then by cases in the last flagged week; contained episodes newest first.</p>
-          <p><strong>Supply strain</strong>: for active episodes, the response commodity with the fewest months of stock in the region now.</p>` })}</div>
+      <div style="display:flex;align-items:center;justify-content:flex-end;gap:1rem;margin-bottom:.5rem">
         <div style="display:flex;align-items:center;gap:.7rem;flex-shrink:0">
           <button type="button" class="dz-ob-sub" style="border:1px solid ${t.line};background:${t.paper};color:${t.ink[1]};border-radius:8px;padding:.3rem .7rem;font-size:.78rem;font-weight:600;cursor:pointer">Subscribe to alerts</button>
-          <span style="font-size:.72rem;color:${t.ink[3]}">${active.toLocaleString()} active of ${episodes.toLocaleString()} episodes${weeks === null ? '' : `, ${weeks} weeks to ${fmtDate(first.anchor_week_end ?? first.anchor_week)}`}</span>
+          <span style="font-size:.72rem;color:${t.ink[3]}">${active.toLocaleString()} active of ${episodes.toLocaleString()} episodes${weeks === null ? '' : `, last ${weeks} weeks`}</span>
         </div>
       </div>
       <div class="dz-ob-tbl"></div>`;
@@ -129,9 +121,7 @@ const def: WidgetDef = {
     // Columns the feed never fills (woreda, rapid response team, readiness today) are
     // left out rather than shown as a column of dashes; they return when data arrives.
     const filled = columns.filter(c => shaped.some((r: Record<string, unknown>) => r[c.id] != null && r[c.id] !== ''));
-    const unbindHow = bindDetails(ctx.el.querySelector<HTMLElement>('.dz-ob-how')!);
-    const unbindTable = paginatedTable(mount, shaped, filled, ctx.theme, { search: true, sort: true, defaultSortLabel: 'Sort: priority' });
-    return () => { unbindHow(); unbindTable(); };
+    return paginatedTable(mount, shaped, filled, ctx.theme, { search: true, sort: true });
   },
 };
 export default def;

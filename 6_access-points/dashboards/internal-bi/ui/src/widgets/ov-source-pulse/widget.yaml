@@ -1,5 +1,5 @@
 id: ov-source-pulse
-title: Source feeds, freshness and reporting
+title: Source reporting, latest period
 kind: kpi
 requires:
   subject: PRG

@@ -1,5 +1,5 @@
 id: dz-climate-corr
-title: Rainfall and cases correlation, synthetic climate
+title: Climate Lag Correlation
 kind: heatmap
 requires:
   subject: PRG
