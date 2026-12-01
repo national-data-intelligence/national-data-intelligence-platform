@@ -36,6 +36,11 @@
     The bands are calendar-month lengths in days, so an inferred episode keeps
     the band its month count gave before (1 month Moderate, 2 High, 3+
     Critical) and a derived episode is banded on its measured days.
+
+    Types. days_out is numeric(6,1) and requested_units / issued_units are
+    numeric(14,1): fixed precision, so every Trino client reads them (the
+    Postgres connector skips an unbounded numeric unless the session sets a
+    decimal mapping, which only the gateway does).
 */
 WITH days AS (
     SELECT * FROM {{ ref('mart_supply_stockout_days') }}
@@ -94,7 +99,7 @@ SELECT
     e.episode_start_month,
     e.episode_end_month,
     e.months_out,
-    e.days_out,
+    e.days_out::numeric(6,1)          AS days_out,
     CASE WHEN e.days_out > 62 THEN 'Critical'
          WHEN e.days_out > 31 THEN 'High'
          ELSE 'Moderate' END AS severity,
@@ -103,8 +108,8 @@ SELECT
     e.duration_basis,
     e.stockout_start_date,
     e.as_of_date,
-    e.requested_units,
-    e.issued_units,
+    e.requested_units::numeric(14,1)  AS requested_units,
+    e.issued_units::numeric(14,1)     AS issued_units,
     CASE e.duration_basis
         WHEN 'derived_from_demand'
             THEN 'Days without stock derived from unmet demand: days in month x (requested - issued) / requested (HCMIS, summed over supply modes)'
