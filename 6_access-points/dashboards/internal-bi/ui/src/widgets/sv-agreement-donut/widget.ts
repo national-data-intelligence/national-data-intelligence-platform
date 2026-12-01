@@ -1,11 +1,15 @@
 /**
- * Agreement Overview (Service §3): DHIS2 vs EMR agreement over the period window.
- * Same rows and bands as the "Reported vs recorded by region" table (region x indicator,
- * agreement = smaller / larger per-facility monthly rate): Agree 80% or more, Moderate 60 to 79%,
- * Low under 60%. The caption is the latest month's average agreement minus the previous month's.
+ * EMR and DHIS2 agreement (Service, source comparison) over the period window.
+ * A source comparison, not expected vs actual: the EMR fixture facilities are not in the
+ * DHIS2 org tree, so the comparison is per region x indicator, each source's rate per
+ * reporting facility-month. Agreement = smaller / larger rate. The centre is the mean
+ * agreement over the compared rows; the slices are the share of those rows in each band
+ * (Agree 80% or more, Moderate 60 to 79%, Low under 60%), so the centre and the slices are
+ * two different aggregates and the card says so. No month-on-month delta: the EMR fixture
+ * is flat month to month, so a delta would move with DHIS2 seasonality only.
  * DATA CONTRACT, single row: overall_agreement_pct · agree_pct · moderate_pct · low_pct ·
- *   compared_rows · delta_pts:num|null · latest_month · previous_month ('YYYY-MM').
- * reactsTo: geography · period.
+ *   compared_rows · latest_month.
+ * reactsTo: geography · programme · period.
  */
 import * as echarts from 'echarts';
 import type { WidgetDef, WidgetCtx } from '../../runtime/types';
@@ -13,7 +17,7 @@ import { NA, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
   id: 'sv-agreement-donut',
-  reactsTo: ['geography', 'period'],
+  reactsTo: ['geography', 'programme', 'period'],
   async render(ctx: WidgetCtx) {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No EMR/DHIS2 agreement data for the selected filters.'); return; }
@@ -24,26 +28,20 @@ const def: WidgetDef = {
       { name: 'Moderate 60 to 79%', value: numOrNull(r.moderate_pct), color: t.status.watch },
       { name: 'Low under 60%', value: numOrNull(r.low_pct), color: t.status.alert },
     ];
-    const delta = numOrNull(r.delta_pts);
-    const mon = (m: unknown) => {
-      const s = String(m ?? '');
-      if (!/^\d{4}-\d{2}$/.test(s)) return '';
-      return new Date(`${s}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-    };
-    const caption = delta === null ? ''
-      : `${delta >= 0 ? '+' : ''}${delta} points, ${mon(r.latest_month)} vs previous month`;
+    const n = numOrNull(r.compared_rows);
+    const rowsText = n == null ? 'compared rows' : `${n} region-indicator row${n === 1 ? '' : 's'}`;
     ctx.el.style.cssText = 'display:flex;flex-direction:column;justify-content:center;height:100%';
     ctx.el.innerHTML = `
       <div class="sv-ag-ring" style="height:252px"></div>
       <div class="sv-ag-legend" style="display:flex;flex-wrap:wrap;justify-content:center;gap:.4rem 1.2rem;margin-top:.4rem"></div>
-      ${caption ? `<div style="text-align:center;margin-top:.5rem;font-size:.74rem;font-weight:600;color:${delta! >= 0 ? t.status.good : t.status.alert}">${caption}</div>` : ''}`;
+      <div style="text-align:center;margin-top:.45rem;font-size:.72rem;color:${t.ink[3]}">Centre: mean agreement of the ${rowsText}. Slices: share of those rows in each band.</div>`;
     const legend = ctx.el.querySelector('.sv-ag-legend') as HTMLElement;
     legend.innerHTML = segs.map(s => `<span style="display:inline-flex;align-items:center;gap:.4rem;font-size:.78rem;color:${t.ink[1]}">
       <span style="width:9px;height:9px;border-radius:2px;background:${s.color}"></span>${s.name}</span>`).join('');
     const chart = echarts.init(ctx.el.querySelector('.sv-ag-ring') as HTMLElement);
     chart.setOption({
       textStyle: { fontFamily: t.fontSans },
-      title: { text: overall === null ? NA : `${overall}%`, subtext: 'Overall agreement', left: 'center', top: '39%', textStyle: { fontSize: 28, fontWeight: 800, color: t.ink[0] }, subtextStyle: { fontSize: 10, color: t.ink[3] } },
+      title: { text: overall === null ? NA : `${overall}%`, subtext: 'Mean agreement', left: 'center', top: '39%', textStyle: { fontSize: 28, fontWeight: 800, color: t.ink[0] }, subtextStyle: { fontSize: 10, color: t.ink[3] } },
       tooltip: { trigger: 'item', formatter: '{b}<br/><b>{c}%</b>' },
       series: [{ type: 'pie', radius: ['46%', '68%'], center: ['50%', '46%'], avoidLabelOverlap: true,
         label: { show: true, position: 'outside', formatter: '{c}%', fontSize: 11, color: t.ink[1] },

@@ -1,6 +1,10 @@
 id: sv-compliance
-title: Clinical-guideline compliance
+title: Malaria testing by month
 kind: chart
+description: >-
+  Malaria rapid diagnostic tests performed each month for the selected region,
+  with the facilities that reported them and, in a stockout month with
+  measured days, the estimated demand from the stockout demand model.
 requires:
   subject: PRG
   verb: read

@@ -1,13 +1,18 @@
 /**
- * Service top-line KPIs (Service §0).
- * Tile 1 is "Indicators meeting target": met / eligible from the gateway's M6
- * measure (same rows as the indicator scorecard), with the window's months as
- * its subtitle. Tiles 2-4: reporting completeness, facilities reporting,
- * indicators tracked.
+ * Service top-line KPIs (Service §0), over the period window, each with the
+ * window it covers and, when a period is set, the previous window of equal
+ * length (delta_text; delta_dir 'up' / 'down' colours only a measure where up
+ * is better, null leaves the comparison neutral).
+ * Tile 1: indicators meeting target, met / with a target (the scorecard's rows);
+ *   "Not assessed" when no indicator in scope has a target.
+ * Tile 2: reporting completeness, reports received of expected, window named.
+ * Tile 3: facility reports per month (facility x indicator reports, monthly
+ *   average; not a count of distinct facilities).
+ * Tile 4: indicators tracked (the scorecard's indicators), with how many have a target.
  *
  * DATA CONTRACT, one row per tile:
- *   metric · value (number, or 'n / m' text when unit is 'ratio', or null) ·
- *   unit:'percent'|'count'|'ratio' · subtitle · delta_text · target_text · icon
+ *   metric · value (number, or text when unit is 'ratio') · unit:'percent'|'count'|'ratio' ·
+ *   subtitle · delta_text · delta_dir:'up'|'down'|null · target_text · icon
  * reactsTo: geography · programme · period.
  */
 import type { WidgetDef } from '../../runtime/types';
@@ -40,7 +45,7 @@ const def: WidgetDef = {
         value: val,
         sub: r.subtitle ? String(r.subtitle) : undefined,
         delta: dt || undefined,
-        deltaDir: dt.startsWith('-') || dt.startsWith('▼') ? 'down' : 'up',
+        deltaDir: r.delta_dir === 'up' ? 'up' : r.delta_dir === 'down' ? 'down' : undefined,
         foot: r.target_text ? String(r.target_text) : undefined,
         icon: ICON[raw] || (raw ? `i-${raw}` : undefined),
         iconColor: accents[i % accents.length],
