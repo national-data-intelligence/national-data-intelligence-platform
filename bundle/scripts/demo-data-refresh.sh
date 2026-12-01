@@ -22,8 +22,8 @@
 #   climate     sources-up.sh up climate (generates weekly.csv if missing,
 #               starts climate-api) from the stacks home, then a health check
 #   generators  the scenario generators through their own entry points, with
-#               NHDW_SCENARIO set (DHIS2 seed_ethiopia.py incl. IDSR; HCMISWDM
-#               synthesize.py + synthesize_analytics.py + synthesize_dispatch.py)
+#               NHDW_SCENARIO set (DHIS2 seed_ethiopia.py --scenario-delta, HMIS and
+#               IDSR values the scenario changes; HCMISWDM synthesize_analytics.py only)
 #   ingest      rerun only dhis2-ingest-dvs, hcmiswdm-ingest, climate-ingest
 #   dbt         ch-raw-views -> dbt-staging -> bridge-sync -> dbt-vault ->
 #               dbt-marts -> mdm-matcher (job logs kept in the run folder)
@@ -409,8 +409,8 @@ print_plan() {
                 info "              /healthz 200; mount must be outside the runner work dir" ;;
     generators) info "generators  NHDW_SCENARIO=$SCENARIO NHDW_PROFILE=et-v3:"
                 info "              climate CSV for the IDSR coupling: generate_climate.py in the checkout, must equal the served CSV"
-                info "              (cd 0_external/sources/DHIS2 && python3 scripts/seed_ethiopia.py)   upsert, IDSR included"
-                info "              (cd 0_external/sources/HCMISWDM && python3 scripts/synthesize.py && synthesize_analytics.py && synthesize_dispatch.py)"
+                info "              (cd 0_external/sources/DHIS2 && python3 scripts/seed_ethiopia.py --scenario-delta)   only the changed values"
+                info "              (cd 0_external/sources/HCMISWDM && python3 scripts/synthesize_analytics.py)   analytics tables only"
                 info "              print the SynthMeta markers after" ;;
     ingest)     info "ingest      in-cluster reachability probe (8080, 1433, 8095), then one at a time:"
                 info "              ${INGEST_JOBS[*]} (budget ${INGEST_WAIT}s each)" ;;
@@ -537,16 +537,23 @@ step_generators() {
   log "climate CSV for the IDSR coupling matches the served CSV"
 
   export NHDW_SCENARIO="$SCENARIO" NHDW_PROFILE=et-v3
-  log "DHIS2: seed_ethiopia.py (HMIS + IDSR, upsert by fixed UIDs)"
-  ( cd "$SRC/DHIS2" && python3 scripts/seed_ethiopia.py ) 2>&1 | stamp
-  [ "${PIPESTATUS[0]}" = 0 ] || die "DHIS2 seed_ethiopia.py failed"
+  # DHIS2: push only the values the scenario changes (HMIS and IDSR) plus the
+  # dataStore markers. A full re-seed would re-push every value, touch its
+  # lastUpdated and make the next ingest copy the whole set into the lake.
+  log "DHIS2: seed_ethiopia.py --scenario-delta (only the values the scenario changes)"
+  ( cd "$SRC/DHIS2" && python3 scripts/seed_ethiopia.py --scenario-delta ) 2>&1 | stamp
+  [ "${PIPESTATUS[0]}" = 0 ] || die "DHIS2 seed_ethiopia.py --scenario-delta failed"
 
-  log "HCMISWDM: synthesize.py, synthesize_analytics.py, synthesize_dispatch.py (delete + reload)"
+  # HCMIS: only synthesize_analytics.py carries the scenario. synthesize.py
+  # (vaccine tables) still dates its history from today and must not run;
+  # synthesize_dispatch.py is not affected. Never via sources-up.sh up hcmis:
+  # its version gate would rerun all three.
+  log "HCMISWDM: synthesize_analytics.py (analytics tables, delete + reload)"
   local sa; sa="$(docker exec hcmiswdm-sqlserver printenv SA_PASSWORD)"
   [ -n "$sa" ] || die "could not read the SQL Server SA password from the container"
   ( cd "$SRC/HCMISWDM" && export HCMISWDM_SA_PASSWORD="$sa" \
-      && python3 scripts/synthesize.py && python3 scripts/synthesize_analytics.py && python3 scripts/synthesize_dispatch.py ) 2>&1 | stamp
-  [ "${PIPESTATUS[0]}" = 0 ] || die "HCMISWDM synthesizers failed"
+      && python3 scripts/synthesize_analytics.py ) 2>&1 | stamp
+  [ "${PIPESTATUS[0]}" = 0 ] || die "HCMISWDM synthesize_analytics.py failed"
   unset sa
 
   log "markers after the generators:"
