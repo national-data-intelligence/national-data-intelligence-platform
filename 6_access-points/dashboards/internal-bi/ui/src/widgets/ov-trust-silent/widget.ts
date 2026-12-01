@@ -19,7 +19,6 @@ const def: WidgetDef = {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No supply-silent facility data for the selected filters.'); return; }
     return statCard(ctx.el, {
-      subtitle: 'No HCMIS transaction in 60 days (supply, not IDSR reporting)',
       value: fmtCount(r.value),
       note: r.note ?? '',
       delta: r.delta_text ?? '',

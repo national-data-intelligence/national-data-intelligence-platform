@@ -19,7 +19,6 @@ const def: WidgetDef = {
     if (!r) { ctx.empty('No registry linkage for the selected filters.'); return; }
     const v = numOrNull(r.value);
     return statCard(ctx.el, {
-      subtitle: 'MFR facilities with a DHIS2 org unit',
       value: v === null ? naHtml() : `${v}${r.suffix ?? ''}`,
       note: r.note ?? '',
       delta: r.delta_text ?? '',
