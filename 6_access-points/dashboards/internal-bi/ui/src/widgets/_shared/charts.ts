@@ -231,7 +231,14 @@ export function paginatedTable(
   rows: Record<string, any>[],
   columns: TableColumn[],
   theme: Theme,
-  opts: { pageSize?: number; search?: boolean; sort?: boolean } = {},
+  opts: {
+    pageSize?: number; search?: boolean; sort?: boolean;
+    /** OPT-IN: the sort control's first option, naming the order the rows
+     *  arrive in (for example "Sort: priority"). Selected until the user picks
+     *  a column; picking it again restores that order. Unset keeps the old
+     *  control (column options only). */
+    defaultSortLabel?: string;
+  } = {},
 ): () => void {
   const state = { search: '', sort: null as string | null, sortDir: -1 as 1 | -1, page: 0, pageSize: opts.pageSize ?? 15 };
   const pillClass = (v: any) => {
@@ -288,13 +295,13 @@ export function paginatedTable(
       ctrls.className = 'local-controls';
       ctrls.innerHTML = [
         opts.search ? `<span class="search-row" style="max-width:220px"><span class="search-ico"><svg class="ico ico-sm"><use href="#i-search"/></svg></span><input type="text" class="search-input" placeholder="Search..." value="${state.search}"></span>` : '',
-        opts.sort ? `<span class="lc-spacer"></span><select class="tbl-sort">${columns.map(c => `<option value="${c.id}"${state.sort === c.id ? ' selected' : ''}>Sort: ${c.label}</option>`).join('')}</select>` : '',
+        opts.sort ? `<span class="lc-spacer"></span><select class="tbl-sort">${opts.defaultSortLabel ? `<option value=""${state.sort ? '' : ' selected'}>${escAttr(opts.defaultSortLabel)}</option>` : ''}${columns.map(c => `<option value="${c.id}"${state.sort === c.id ? ' selected' : ''}>Sort: ${c.label}</option>`).join('')}</select>` : '',
       ].join('');
       el.appendChild(ctrls);
       const si = ctrls.querySelector<HTMLInputElement>('.search-input');
       if (si) si.oninput = () => { state.search = si.value; state.page = 0; draw(); };
       const so = ctrls.querySelector<HTMLSelectElement>('.tbl-sort');
-      if (so) so.onchange = () => { state.sort = so.value; draw(); };
+      if (so) so.onchange = () => { state.sort = so.value || null; draw(); };
     }
     const wrap = document.createElement('div');
     wrap.className = 'scrollable';
@@ -730,7 +737,12 @@ export function dualAxisBarLine(
   el: HTMLElement,
   spec: { weeks: string[]; cases: number[]; lines: { name: string; data: number[]; color: string; dashed?: boolean }[] },
   theme: Theme,
-  opts: { fill?: boolean } = {},
+  opts: {
+    fill?: boolean;
+    /** OPT-IN axis names (left: the bars, right: the lines). Unset keeps
+     *  'cases' and 'rain / temp / hum'. */
+    leftAxisName?: string; rightAxisName?: string;
+  } = {},
 ): () => void {
   // fill: grow with the mount (flex column cards) instead of a fixed 280px —
   // avoids a dead zone under the chart when a taller neighbour stretches the row.
@@ -745,8 +757,8 @@ export function dualAxisBarLine(
     tooltip: { trigger: 'axis' },
     xAxis: { type: 'category', data: spec.weeks, axisLabel: { fontSize: 9, color: theme.ink[3], interval: Math.max(0, Math.floor(spec.weeks.length / 12) - 1), rotate: 0, hideOverlap: true } },
     yAxis: [
-      { type: 'value', name: 'cases', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
-      { type: 'value', name: 'rain / temp / hum', position: 'right', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
+      { type: 'value', name: opts.leftAxisName ?? 'cases', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
+      { type: 'value', name: opts.rightAxisName ?? 'rain / temp / hum', position: 'right', axisLabel: { fontSize: 9, color: theme.ink[3] }, splitLine: { show: false } },
     ],
     series: [
       { name: 'Cases', type: 'bar', data: spec.cases, itemStyle: { color: theme.navy['700'] }, barWidth: '50%' },
@@ -779,7 +791,8 @@ export function divergingBar(el: HTMLElement, data: { name: string; value: numbe
 
 // ── Time-series with prediction band + alarm threshold (EWARS signal) ──
 export interface SignalSeries {
-  weeks: string[]; observed: number[];
+  /** observed: null for a week without an observation (drawn as a gap, never 0). */
+  weeks: string[]; observed: (number | null)[];
   predicted: (number | null)[]; lwr: (number | null)[]; upr: (number | null)[];
   threshold: (number | null)[]; alarm: boolean[];
 }
@@ -809,7 +822,7 @@ export function timeSeriesBand(
   const w = s.weeks;
   const bandLo = s.lwr.map(v => (v == null ? null : v));
   const bandSpread = s.upr.map((v, i) => (v == null || s.lwr[i] == null ? null : v - (s.lwr[i] as number)));
-  const alarmPoints = s.alarm.map((a, i) => (a ? [i, s.observed[i]] : null)).filter(Boolean) as [number, number][];
+  const alarmPoints = s.alarm.map((a, i) => (a && s.observed[i] != null ? [i, s.observed[i]] : null)).filter(Boolean) as [number, number][];
   const intervals: [number, number][] = []; let s0 = -1;
   for (let i = 0; i < s.alarm.length; i++) { if (s.alarm[i] && s0 < 0) s0 = i; else if (!s.alarm[i] && s0 >= 0) { intervals.push([s0, i - 1]); s0 = -1; } }
   if (s0 >= 0) intervals.push([s0, s.alarm.length - 1]);

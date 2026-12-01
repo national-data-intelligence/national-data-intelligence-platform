@@ -160,6 +160,13 @@ export interface WidgetDef {
    *                        card height with its width growth (map-like widgets;
    *                        chart instances follow via their resize observers). */
   reflow?: 'width' | 'ratio';
+  /** What happens when a global filter is active that this widget's data
+   *  cannot apply (spec supports[dim] === false). Default: the card is hidden
+   *  and the section says "N widgets hidden at this scope". 'note': the card
+   *  stays and the widget states the scope it does show (see
+   *  widgets/_shared/scopeNote.ts), for core components whose wider figure is
+   *  still the right context. Opt-in per widget. */
+  unsupportedFilters?: 'hide' | 'note';
   /** Draw the widget. May return a cleanup fn (dispose charts / listeners). */
   render(ctx: WidgetCtx): void | (() => void) | Promise<void | (() => void)>;
 }

@@ -1,5 +1,5 @@
 id: dz-climate-ts
-title: Climate Drivers
+title: Cases and synthetic climate by week
 kind: chart
 requires:
   subject: PRG
