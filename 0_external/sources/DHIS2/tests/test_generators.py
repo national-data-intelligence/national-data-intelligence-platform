@@ -19,6 +19,9 @@ stands in for the DHIS2 REST client and records every request.
      different scenario; nothing pushed when the markers show it was applied.
   5. --scenario-delta refuses (before any write) on a DHIS2 whose markers show
      the corrections have not been pushed.
+  6. --org-unit-names sends only the units whose name differs, with every
+     other field as DHIS2 holds it, as an UPDATE-only atomic import; its dry
+     run sends nothing; it refuses when a built unit is missing in DHIS2.
 
 Stdlib only. Run: python3 0_external/sources/DHIS2/tests/test_generators.py
 """
@@ -334,6 +337,81 @@ class GeneratorContracts(unittest.TestCase):
             rc, _ = run_main(se, ["--scenario-delta", "--base", "http://offline"])
         self.assertIn("Run --correction-delta first", str(rc))
         self.assertFalse([c for c in Recorder.calls if c[0] in ("POST", "PUT")])
+
+    def test_6_org_unit_names(self):
+        with env():
+            se = load(SEED, "seed_ou")
+        L = se.load_json
+        units, _, _ = se.build_orgunits(L("regions.json"), L("zones.json"), L("woredas.json"),
+                                        L("facilities.json"))
+        target = next(u for u in units if u["code"] == "WOR-BG-222259")
+
+        class OURecorder(Recorder):
+            live: dict = {}
+            sent: list = []
+
+            def get(self, path, **params):
+                Recorder.calls.append(("GET", path, None, 0))
+                rows = list(OURecorder.live.values())
+                if params.get("filter", "").startswith("id:in:["):
+                    ids = params["filter"][len("id:in:["):-1].split(",")
+                    rows = [OURecorder.live[i] for i in ids if i in OURecorder.live]
+                return {"organisationUnits": [dict(r) for r in rows]}
+
+            def post(self, path, body, **params):
+                OURecorder.sent.append((path, body, params))
+                Recorder.calls.append(("POST", path, body, 0))
+                return {"status": "OK", "response": {"status": "OK", "stats": {"updated": 1}}}
+
+        def live_copy():
+            out = {}
+            for u in units:
+                o = {"id": u["id"], "code": u["code"], "name": u["name"], "shortName": u["shortName"],
+                     "level": 4 if u["code"].startswith("WOR-") else 5, "openingDate": "2026-07-11",
+                     "description": "kept as held"}
+                if "parent" in u:
+                    o["parent"] = {"id": u["parent"]["id"]}
+                out[u["id"]] = o
+            out[target["id"]]["name"] = out[target["id"]]["shortName"] = "undulu Woreda"
+            return out
+
+        se.Dhis2 = OURecorder
+        # dry run: reads, writes the list, sends nothing
+        OURecorder.live, OURecorder.sent, Recorder.calls = live_copy(), [], []
+        rc, log = run_main(se, ["--org-unit-names", "--dry-run", str(self.out / "ou"),
+                                "--base", "http://offline"])
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(OURecorder.sent, [])
+        with open(self.out / "ou" / "org_unit_names.csv") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([(r["code"], r["old_name"], r["new_name"]) for r in rows],
+                         [("WOR-BG-222259", "undulu Woreda", target["name"])])
+        # live: one atomic UPDATE of that unit, only name and shortName changed
+        OURecorder.live, OURecorder.sent, Recorder.calls = live_copy(), [], []
+        rc, log = run_main(se, ["--org-unit-names", "--base", "http://offline"])
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(len(OURecorder.sent), 1)
+        path, body, params = OURecorder.sent[0]
+        self.assertEqual(path, "/api/metadata")
+        self.assertEqual((params.get("importStrategy"), params.get("atomicMode")), ("UPDATE", "ALL"))
+        (sent,) = body["organisationUnits"]
+        held = OURecorder.live[target["id"]]
+        self.assertEqual({k for k in sent if sent[k] != held.get(k)}, {"name", "shortName"})
+        self.assertEqual((sent["name"], sent["openingDate"], sent["description"]),
+                         (target["name"], "2026-07-11", "kept as held"))
+        self.assertIn("pushed 1 org units:", log)
+        # a second run finds nothing to rename
+        OURecorder.live[target["id"]].update(name=target["name"], shortName=target["shortName"])
+        OURecorder.sent = []
+        rc, log = run_main(se, ["--org-unit-names", "--base", "http://offline"])
+        self.assertEqual((rc, OURecorder.sent), (0, []))
+        self.assertIn("already match", log)
+        # a unit missing in DHIS2: refused, nothing sent
+        OURecorder.live = live_copy()
+        del OURecorder.live[target["id"]]
+        rc, _ = run_main(se, ["--org-unit-names", "--base", "http://offline"])
+        self.assertIn("needs a full seed", str(rc))
+        self.assertEqual(OURecorder.sent, [])
 
 
 if __name__ == "__main__":

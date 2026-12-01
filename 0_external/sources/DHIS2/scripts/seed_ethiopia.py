@@ -45,11 +45,23 @@ write it reads the two markers: it refuses when they name another scenario
 and pushes nothing when they show the corrections already applied (--force
 pushes again). With --dry-run DIR it writes the lists to DIR instead and
 contacts nothing.
+
+Org-unit names: --org-unit-names renames the org units whose name or short
+name in DHIS2 differs from the entity-model build (for example a woreda display
+name corrected in build_sample.py) and changes nothing else. A full metadata
+run (--skip-values) would also re-import every data element, the HMIS data set
+and every org unit, and it would move each facility's opening date to the run
+date. This mode reads each changed unit with all its owned fields, replaces
+only name and shortName, and imports it with importStrategy=UPDATE (never
+create) and atomicMode=ALL. It refuses when a built unit is missing in DHIS2 or
+sits under another parent (that is a full seed's job). With --dry-run DIR it
+still reads DHIS2 (GET only) and writes DIR/org_unit_names.csv; nothing pushed.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import csv
 import hashlib
 import json
 import math
@@ -367,6 +379,14 @@ def chunks(seq, size):
 
 def log(msg: str) -> None:
     print(f"[seed_ethiopia] {msg}", flush=True)
+
+
+def import_count(summary) -> dict:
+    """The importCount of a dataValueSets or registrations ImportSummary (2.40
+    wraps it in a WebMessage `response`). Logged per batch, so a caller can
+    compare what DHIS2 accepted with what a dry run said would be sent."""
+    summary = summary or {}
+    return summary.get("response", summary).get("importCount", {})
 
 
 def upsert(api: Dhis2, resource: str, uid: str, payload: dict) -> str:
@@ -922,8 +942,9 @@ def scenario_delta(args, seed, scenario, regions, zones, woredas, facilities,
     BATCH = 5000
     hv = [v for v, _ in hmis_delta]
     for batch in chunks(hv, BATCH):
-        api.post("/api/dataValueSets", {"dataValues": batch},
-                 importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        summary = api.post("/api/dataValueSets", {"dataValues": batch},
+                           importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        log(f"pushed {len(batch)} HMIS dataValues: {import_count(summary)}")
     log(f"pushed {len(hv)} HMIS dataValues")
     iv = [v for v, _ in idsr_delta]
     for batch in chunks(iv, BATCH):
@@ -1063,8 +1084,9 @@ def correction_delta(args, seed, scenario, regions, zones, woredas, facilities,
     BATCH = 5000
     hv = [v for v, _ in hmis_delta]
     for batch in chunks(hv, BATCH):
-        api.post("/api/dataValueSets", {"dataValues": batch},
-                 importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        summary = api.post("/api/dataValueSets", {"dataValues": batch},
+                           importStrategy="CREATE_AND_UPDATE", dryRun="false")
+        log(f"pushed {len(batch)} HMIS dataValues: {import_count(summary)}")
     log(f"pushed {len(hv)} HMIS dataValues")
     if completeness:
         cc_id, _ = idsr_new_mod.discover_defaults(idsr_api)          # read-only GET
@@ -1083,6 +1105,64 @@ def correction_delta(args, seed, scenario, regions, zones, woredas, facilities,
     put_marker(api, "hmis", hmis_mark)
     idsr_new_mod.put_marker(idsr_api, "idsr", idsr_mark)
     log(f"markers {MARKER_NAMESPACE}/hmis, {MARKER_NAMESPACE}/idsr written. DONE.")
+    return 0
+
+
+# --- Org-unit names ------------------------------------------------------
+def org_unit_names(args, regions, zones, woredas, facilities) -> int:
+    """Rename the org units whose name or short name in DHIS2 differs from the
+    build; nothing else changes (see the module docstring)."""
+    units, _, _ = build_orgunits(regions, zones, woredas, facilities)
+    api = Dhis2(args.base, args.user, args.password)
+    api.ping()
+    live = {o["id"]: o for o in api.get(
+        "/api/organisationUnits", fields="id,code,name,shortName,level,parent[id]",
+        paging="false").get("organisationUnits", [])}            # read-only GET
+    missing = [u["code"] for u in units if u["id"] not in live]
+    moved = [u["code"] for u in units if u["id"] in live
+             and (live[u["id"]].get("parent") or {}).get("id") != (u.get("parent") or {}).get("id")]
+    if missing or moved:
+        raise SystemExit(f"org-unit names: {len(missing)} unit(s) missing in DHIS2 {missing[:5]}, "
+                         f"{len(moved)} under another parent {moved[:5]}; that needs a full seed, "
+                         "not a rename; nothing pushed")
+    changes = [(u, live[u["id"]]) for u in units
+               if live[u["id"]].get("name") != u["name"]
+               or live[u["id"]].get("shortName") != u["shortName"]]
+    log(f"org-unit names: {len(changes)} of {len(units)} org units differ from the build")
+    for u, o in changes:
+        log(f"  {u['code']} (level {o.get('level')}): {o.get('name')!r} -> {u['name']!r}")
+    if args.dry_run:
+        out = Path(args.dry_run); out.mkdir(parents=True, exist_ok=True)
+        with open(out / "org_unit_names.csv", "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["orgUnit", "code", "level", "old_name", "new_name",
+                        "old_short_name", "new_short_name"])
+            for u, o in changes:
+                w.writerow([u["id"], u["code"], o.get("level"), o.get("name"), u["name"],
+                            o.get("shortName"), u["shortName"]])
+        log(f"dry run: list written to {out / 'org_unit_names.csv'} (nothing pushed)")
+        return 0
+    if not changes:
+        log("org-unit names already match the build; nothing pushed")
+        return 0
+    ids = [u["id"] for u, _ in changes]
+    full = {o["id"]: o for o in api.get(
+        "/api/organisationUnits", filter=f"id:in:[{','.join(ids)}]",
+        fields=":owner", paging="false").get("organisationUnits", [])}   # read-only GET
+    if set(full) != set(ids):
+        raise SystemExit(f"org-unit names: read back {len(full)} of {len(ids)} units; nothing pushed")
+    payload = []
+    for u, _ in changes:
+        o = dict(full[u["id"]])
+        o["name"], o["shortName"] = u["name"], u["shortName"]
+        payload.append(o)
+    report = api.post("/api/metadata", {"organisationUnits": payload},
+                      importStrategy="UPDATE", atomicMode="ALL", flushMode="OBJECT")
+    report = report.get("response", report) if isinstance(report, dict) else {}
+    log(f"pushed {len(payload)} org units: {report.get('stats', {})}")
+    if report.get("status") not in (None, "OK"):
+        raise SystemExit(f"org-unit names: DHIS2 import status {report.get('status')}")
+    log("org-unit names DONE.")
     return 0
 
 
@@ -1105,9 +1185,12 @@ def main() -> int:
                          "(percentages, IDSR zeros, missing reports, registrations), plus the markers")
     ap.add_argument("--force", action="store_true",
                     help="with --correction-delta: push even when the markers show it was applied")
+    ap.add_argument("--org-unit-names", action="store_true",
+                    help="rename only the org units whose name differs from the build; "
+                         "nothing else changes (with --dry-run DIR: read DHIS2, write the list)")
     args = ap.parse_args()
-    if args.scenario_delta and args.correction_delta:
-        ap.error("--scenario-delta and --correction-delta are separate runs")
+    if sum(map(bool, (args.scenario_delta, args.correction_delta, args.org_unit_names))) > 1:
+        ap.error("--scenario-delta, --correction-delta and --org-unit-names are separate runs")
     scenario = load_scenario()
 
     seed = load_random_seed()
@@ -1134,6 +1217,8 @@ def main() -> int:
         log(f"scenario {scenario['name']} enabled; testing share from the HCMIS "
             f"balance: {scenario['_testing_share']}")
 
+    if args.org_unit_names:
+        return org_unit_names(args, regions, zones, woredas, facilities)
     if args.scenario_delta:
         return scenario_delta(args, seed, scenario, regions, zones, woredas,
                               facilities, indicators, months)
