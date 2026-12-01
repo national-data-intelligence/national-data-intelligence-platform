@@ -1671,11 +1671,15 @@ FETCHERS["ov-disease-snapshot"] = Fetcher(
         f"JOIN worreg ON worreg.woreda_uid = m.district "
         f"LEFT JOIN rn ON rn.region_id = worreg.region_id "
         f"WHERE m.year * 100 + m.week = {_IDSR_ANCHOR_YW} GROUP BY 1), "
-        f"flagged AS (SELECT al.*, lbl.dl FROM al JOIN lbl ON lbl.disease_code = al.disease WHERE al.f = 1), "
+        # cases of each disease in the anchor week, so the card can draw one bar per flagged disease
+        f"dc AS (SELECT b.disease_code, CAST(sum(b.new_cases) AS bigint) AS c FROM b CROSS JOIN cl "
+        f"WHERE b.week_start = cl.week_start GROUP BY 1), "
+        f"flagged AS (SELECT al.*, lbl.dl, COALESCE(dc.c, 0) AS c FROM al JOIN lbl ON lbl.disease_code = al.disease "
+        f"LEFT JOIN dc ON dc.disease_code = al.disease WHERE al.f = 1), "
         # dl tiebreaks: alarm-prob ties must not reshuffle the top-3 across calls
-        f"top3 AS (SELECT dl, region, ap FROM flagged ORDER BY ap DESC, dl LIMIT 3), "
+        f"top3 AS (SELECT dl, region, ap, c FROM flagged ORDER BY ap DESC, dl LIMIT 3), "
         f"tp AS (SELECT CAST((SELECT count(*) FROM flagged) AS bigint) AS alert_count, "
-        f"(SELECT array_agg(array[dl, region] ORDER BY ap DESC, dl) FROM top3) AS top_alerts) "
+        f"(SELECT array_agg(array[dl, region, CAST(c AS varchar)] ORDER BY ap DESC, dl) FROM top3) AS top_alerts) "
         f"SELECT cl.cases_latest_week AS new_cases, cl.week_start AS data_through, "
         f"cl.cases_partial_week, cl.partial_week_start, cl.partial_week_days, "
         f"tp.alert_count, tp.top_alerts, '{p['model']}' AS alert_model FROM cl CROSS JOIN tp"))
