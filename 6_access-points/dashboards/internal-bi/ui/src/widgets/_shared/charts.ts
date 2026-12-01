@@ -9,6 +9,7 @@ import * as echarts from 'echarts';
 import type { Theme } from '../../runtime/types';
 import { normRegion, geoNameFor, REGION_MAP, REGION_CTX_MAP } from './geo';
 import { naHtml } from './format';
+import { detailsCellHtml, bindDetails, escHtml } from './details';
 
 /** EWARS alarm-probability risk ramp (semantic, like status colours — NOT the
  *  accent). low→high: pale green · green · amber · orange · red. Aligned to the
@@ -216,6 +217,11 @@ export interface TableColumn {
    *  omitted the cell value itself is the href. Only http(s) URLs render as an
    *  <a> — anything else falls back to a muted dash (scheme validation). */
   href?: string;
+  /** Compact per-row details: id of a companion row field holding longer
+   *  detail text (counts, formulas). The cell keeps its short value and gets a
+   *  small "Details" button that expands the text in place. Rows without that
+   *  field show the value alone. */
+  details?: string;
 }
 
 /** Client-paginated / searchable / sortable table. Owns its own view state in a
@@ -252,6 +258,11 @@ export function paginatedTable(
       return ok
         ? `<td${sa}><a href="${escAttr(raw)}" target="_blank" rel="noopener" style="color:${theme.navy['700'] || '#1d3557'};font-weight:600;text-decoration:none">${label}</a></td>`
         : `<td${sa}><span style="color:${theme.ink[3]}">—</span></td>`;
+    }
+    if (col.details) {
+      const d = r[col.details];
+      const summary = v != null && v !== '' ? String(v) : naHtml();
+      return `<td${sa}>${d != null && d !== '' ? detailsCellHtml({ summary, text: String(d) }) : summary}</td>`;
     }
     return `<td${sa}>${v != null && v !== '' ? v : naHtml()}</td>`;
   };
@@ -318,6 +329,8 @@ export function paginatedTable(
     }
   };
   draw();
+  // Per-row details: one delegated listener on the table root survives redraws.
+  if (columns.some(c => c.details)) return bindDetails(el);
   return () => { /* pure DOM, nothing to dispose */ };
 }
 
