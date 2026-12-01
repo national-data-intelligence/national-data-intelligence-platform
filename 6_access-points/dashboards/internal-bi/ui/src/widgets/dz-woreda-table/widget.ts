@@ -56,7 +56,6 @@ const def: WidgetDef = {
     ];
 
     ctx.el.innerHTML = `
-      <p class="widget-lead" style="color:var(--ink-3);font-size:.8rem;margin:0 0 .6rem">Ranked by incidence over the last ${weeks} among woredas whose cases rose; ties by cases.</p>
       <div class="dz-wt-tbl"></div>`;
     const mount = ctx.el.querySelector<HTMLElement>('.dz-wt-tbl')!;
     return paginatedTable(mount, shaped, columns, ctx.theme, { search: true, sort: true });

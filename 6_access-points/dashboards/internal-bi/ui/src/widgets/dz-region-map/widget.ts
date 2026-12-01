@@ -8,7 +8,7 @@
  * week (page period, default 4 weeks) per 100,000 people of the woredas that
  * report into IDSR, not the whole region (the feed covers 1 to 6 woredas per
  * region). Colours are fixed numeric classes (written below, scaled to the
- * window length) in one muted hue on a neutral basemap; a region without a
+ * window length) in the live map colours (green to red); a region without a
  * value is hatched, never drawn as low. There is no legend panel: the hue
  * carries the scale, and the tooltip gives the value, its class and the
  * denominator (IDSR woredas and their people).
@@ -57,6 +57,8 @@ const lc = (s: string) => s.replace(/^[A-Z][a-z]/, c => c.toLowerCase());
 // 70-80, 80-90, 90 and above.
 const BURDEN_BREAKS_4W = [25, 50, 100, 200];
 const PCT_BREAKS = [50, 70, 80, 90];
+// The live map's colours: burden green to red, the other measures the amber scale.
+const BURDEN_RAMP = ['#2E9E5B', '#8CC152', '#F6C544', '#E8853A', '#C0392B'];
 
 
 const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
@@ -117,6 +119,8 @@ const def: WidgetDef = {
 
     // Window length in weeks (from the data), for the incidence classes.
     let windowWeeks = 4;
+    const rampFor = (m: Metric): string[] =>
+      m === 'burden' ? BURDEN_RAMP : [t.amber(0), t.amber(0.34), t.amber(0.67), t.amber(1)];
     const breaksFor = (m: Metric): number[] =>
       m === 'burden' ? BURDEN_BREAKS_4W.map(b => Math.round(b * windowWeeks / 4)) : PCT_BREAKS;
     const classOf = (m: Metric, v: number | null): string => {
@@ -130,7 +134,6 @@ const def: WidgetDef = {
       <style>
         .dzm{display:flex;flex-direction:column;height:100%;gap:.5rem;font-family:${t.fontSans}}
         .dzm-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
-        .dzm-sub{font-size:.78rem;color:${t.ink[2]};line-height:1.28;max-width:56ch}
         .dzm-seg .ico{margin-right:.32rem}
         /* the map takes most of the width and is taller; the panel stays readable */
         .dzm-main{display:grid;grid-template-columns:minmax(0,1.2fr) 360px;gap:.7rem;flex:1;min-height:452px}
@@ -177,7 +180,6 @@ const def: WidgetDef = {
       </style>
       <div class="dzm">
         <div class="dzm-head">
-          <div class="dzm-sub"></div>
           <div class="seg dzm-seg">
             <button data-metric="burden" class="active"><svg class="ico ico-sm"><use href="#i-chart-bar"/></svg>Incidence</button>
             <button data-metric="readiness"><svg class="ico ico-sm"><use href="#i-shield-check"/></svg>Response stock</button>
@@ -233,7 +235,7 @@ const def: WidgetDef = {
       if (v === null) { badge.style.display = 'none'; }
       else {
         badge.style.display = '';
-        badge.style.background = tint(classColorFor(v, breaksFor(metric)), 0.35);
+        badge.style.background = tint(classColorFor(v, breaksFor(metric), rampFor(metric)), 0.35);
         badge.style.color = t.ink[0];
         badge.textContent = `${m.bands[classIndex(v, breaksFor(metric)) ?? 0]} ${lc(m.label)}`;
       }
@@ -304,18 +306,9 @@ const def: WidgetDef = {
         height: 420,
         focusRegion: mapFocus,
         selected: selectedName || mapFocus,
-        classBreaks: breaks, basemap: 'neutral', noData: 'hatch', selectStyle: 'outline',
+        classBreaks: breaks, classColors: rampFor(metric), noData: 'hatch',
       }, t, geo);
 
-      // Measure and period, so the colours can be read without a caption.
-      const stockMonth = first.stock_month ? fmtMonth(first.stock_month) : NA;
-      const lastN = `last ${windowWeeks} week${windowWeeks === 1 ? '' : 's'}`;
-      const measure = metric === 'burden'
-        ? `Incidence per 100,000, ${lastN} to the week of ${dataThrough ? esc(fmtDate(dataThrough)) : NA}`
-        : metric === 'readiness'
-          ? `Share of commodities with at least 1 month of stock, ${esc(stockMonth)}`
-          : `IDSR reports received of those expected, ${lastN}`;
-      q<HTMLElement>('.dzm-sub').innerHTML = `${measure}${focusName ? `. Focused on <b>${esc(focusName)}</b>` : ''}`;
 
       // RANKED LIST: national Top 5 regions, or (single scope) that region's woredas.
       const listHost = q<HTMLElement>('.dzm-top5-list');
@@ -324,7 +317,7 @@ const def: WidgetDef = {
       const bar = (name: string, v: number, max: number, cls: string, attrs: string) =>
         `<div class="${cls}" ${attrs}>
             <span class="n" title="${esc(name)}">${esc(name)}</span>
-            <span class="track"><span style="width:${Math.max(4, Math.round((v / Math.max(1, max)) * 100))}%;background:${classColorFor(v, breaks)}"></span></span>
+            <span class="track"><span style="width:${Math.max(4, Math.round((v / Math.max(1, max)) * 100))}%;background:${classColorFor(v, breaks, rampFor(metric))}"></span></span>
             <span class="val">${esc(m.fmt(v))}</span></div>`;
       if (useWoreda && metric === 'burden') {
         const wRanked = wPresent.slice(0, 5);
@@ -354,7 +347,7 @@ const def: WidgetDef = {
       // SUMMARY strip.
       const chip = (icon: string, col: string) =>
         `<span class="dzm-sumchip" style="background:${tint(col, 0.12)};color:${col}"><svg class="ico"><use href="#${icon}"/></svg></span>`;
-      const badge = (v: number) => `<span class="dzm-sumbadge" style="background:${tint(classColorFor(v, breaks), 0.35)};color:${t.ink[0]}">${esc(m.fmt(v))}</span>`;
+      const badge = (v: number) => `<span class="dzm-sumbadge" style="background:${tint(classColorFor(v, breaks, rampFor(metric)), 0.35)};color:${t.ink[0]}">${esc(m.fmt(v))}</span>`;
       if (useWoreda && metric === 'burden') {
         const wVals = wPresent.map(w => Number(w.burden_incidence_100k));
         const topW = wPresent[0];
