@@ -23,7 +23,8 @@ Two pipelines, each producing a set of tables in `s3://nhdw-raw/dhis2/`:
 
 | Table | DHIS2 endpoint | Watermark | Notes |
 |---|---|---|---|
-| `data_value_sets` | `/api/dataValueSets` | `lastUpdated` | The fact rows. Tagged with `data_set` id. |
+| `data_value_sets` | `/api/dataValueSets` | `lastUpdated` | The fact rows. Tagged with `data_set` id. Requested with `includeDeleted`; a value deleted in DHIS2 lands with `value` NULL, so the warehouse stops counting it. |
+| `complete_data_set_registrations` | `/api/completeDataSetRegistrations` | none (full snapshot, replaced each run) | One row per received report (dataSet, period, org unit). With the `data_sets__organisation_units` assignment from `metadata` it gives received against expected reports. |
 
 We deliberately **do not** consume `/api/analytics.json` — see the rationale in `0_external/sources/DHIS2/README.md` § "On `/api/analytics.json` (and why we don't use it)".
 

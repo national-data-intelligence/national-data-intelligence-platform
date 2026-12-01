@@ -44,3 +44,55 @@ models:
             - org_unit
             - category_option_combo
             - attribute_option_combo
+
+  - name: stg_dhis2__data_sets__organisation_units
+    description: "dataSet org-unit assignment: one row per (data_set_id, org_unit_id), from each dataSet's latest metadata load. The expected side of received against expected reports."
+    columns:
+      - name: data_set_id
+        description: "DHIS2 dataSet id (11-char UID)."
+        data_tests:
+          - not_null
+      - name: data_set_code
+        description: "dataSet code (HMIS_MONTHLY, IDSR_WEEKLY)."
+      - name: org_unit_id
+        description: "DHIS2 organisationUnit id the dataSet is assigned to."
+        data_tests:
+          - not_null
+      - name: source_record_hash
+        data_tests:
+          - not_null
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - data_set_id
+            - org_unit_id
+
+  - name: stg_dhis2__complete_data_set_registrations
+    description: "DHIS2 complete data set registrations: one row per received report (data_set, period, org_unit, attribute_option_combo) from the latest ingest snapshot. completion_date is the time DHIS2 recorded the registration; for synthetic data it is the push time, not a submission time."
+    columns:
+      - name: data_set
+        description: "DHIS2 dataSet id."
+        data_tests:
+          - not_null
+      - name: period
+        description: "DHIS2 period code (e.g. '2026W26', '202606')."
+        data_tests:
+          - not_null
+      - name: org_unit
+        description: "DHIS2 organisationUnit id that sent the report."
+        data_tests:
+          - not_null
+      - name: completed
+        description: "Registration flag as delivered by DHIS2 (a registration can be held with completed = false)."
+      - name: completion_date
+        description: "Time DHIS2 recorded for the registration."
+      - name: source_record_hash
+        data_tests:
+          - not_null
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - data_set
+            - period
+            - org_unit
+            - attribute_option_combo

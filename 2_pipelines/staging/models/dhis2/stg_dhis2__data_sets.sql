@@ -1,11 +1,15 @@
 /*
     DHIS2 data sets — collections of data elements reported at a period type.
     Dedupes on `id`.
+
+    _dlt_id and _dlt_load_id are read but not projected: listing them here
+    makes the raw-view job give an absent data_sets table an empty view that
+    still has them, which stg_dhis2__data_sets__organisation_units joins on.
 */
 {{ config(materialized='view') }}
 
 WITH src AS (
-    SELECT id, code, name, period_type, category_combo__id AS category_combo_id, last_updated
+    SELECT id, code, name, period_type, category_combo__id AS category_combo_id, last_updated, _dlt_id, _dlt_load_id
     FROM {{ source('raw', 'dhis2__data_sets') }}
 ),
 hashed AS (

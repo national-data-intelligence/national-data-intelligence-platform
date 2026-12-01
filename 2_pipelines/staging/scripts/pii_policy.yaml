@@ -27,6 +27,10 @@ tables:
 
   # ── dhis2 ───────────────────────────────────────────────────
   dhis2/category_combos: { drop: [] }
+  dhis2/complete_data_set_registrations:
+    drop:
+      - stored_by  # Data-entry username (DHIS2 storedBy), as dhis2/data_value_sets.stored_by
+      - last_updated_by  # Username of the last change (DHIS2 lastUpdatedBy); same reason
   dhis2/category_combos__categories: { drop: [] }
   dhis2/category_combos__category_option_combos: { drop: [] }
   dhis2/category_option_combos: { drop: [] }

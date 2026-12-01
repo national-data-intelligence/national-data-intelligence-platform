@@ -11,6 +11,15 @@ Strategy:
        updated since the watermark.
     4. Yield each dataValue, tagged with the source dataSet id.
 
+Deleted values: the request sets includeDeleted, and a value DHIS2 has deleted
+is yielded with value NULL. Its lastUpdated is later than the stored row's,
+so staging's last-write-wins dedupe keeps the NULL and the vault records the
+value as gone (the marts already skip NULL values). Without this a deleted
+value would never reach the lake and the warehouse would keep it for ever.
+
+The same pipeline run also pulls completeDataSetRegistrations (see
+complete_registrations.py), so the dhis2-ingest-dvs job carries both.
+
 We do NOT use `/api/analytics.json` — see 0_external/sources/DHIS2/README.md "On
 /api/analytics.json (and why we don't use it)".
 """
@@ -27,6 +36,7 @@ from ..destination import build_destination
 from ..manifest import build_manifest, measure_partition, write_manifest
 from ..lineage import emit_source_lineage
 from ._client import DHIS2Client
+from .complete_registrations import complete_data_set_registrations
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +91,7 @@ def data_value_sets(
             "dataSet": ds["id"],
             "orgUnit": root_ou["id"],
             "children": "true",
+            "includeDeleted": "true",
         }
         if cfg.dhis2_dev_start_date and cfg.dhis2_dev_end_date:
             params["startDate"] = cfg.dhis2_dev_start_date
@@ -100,7 +111,7 @@ def data_value_sets(
                 "org_unit": dv.get("orgUnit"),
                 "category_option_combo": dv.get("categoryOptionCombo"),
                 "attribute_option_combo": dv.get("attributeOptionCombo"),
-                "value": dv.get("value"),
+                "value": None if dv.get("deleted") else dv.get("value"),
                 "stored_by": dv.get("storedBy"),
                 "created": dv.get("created"),
                 "last_updated": dv.get("lastUpdated"),
@@ -123,7 +134,8 @@ def run(cfg: Config) -> dict:
     watermark_advanced_to = None
 
     t0 = time.time()
-    load_info = pipeline.run(data_value_sets(cfg), loader_file_format="parquet")
+    load_info = pipeline.run([data_value_sets(cfg), complete_data_set_registrations(cfg)],
+                             loader_file_format="parquet")
     elapsed = time.time() - t0
 
     # Pull watermark out of the pipeline state for the manifest.

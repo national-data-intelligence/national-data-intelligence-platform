@@ -67,6 +67,8 @@ jobs:
         run: bash bundle/scripts/test-rebuild-guards.sh
       - name: HCMIS generator contract (requested gives the days without stock; history ends with periods.json)
         run: python3 0_external/sources/HCMISWDM/scripts/test_synthesize.py
+      - name: DHIS2 and IDSR generator contracts (percentages, reporting completeness, delta pushes)
+        run: python3 0_external/sources/DHIS2/tests/test_generators.py
       - name: PCT forecast model contract (elmis_consumption_forecast)
         run: |
           pip install --quiet mlflow==2.18.0 pandas==2.2.3 numpy==1.26.4 pyyaml==6.0.2
