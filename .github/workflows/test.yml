@@ -8,7 +8,8 @@ name: Tests (policy · data units · gateway · admin UI)
 #   data-units  MDM matcher passes + the security-seed loader's provenance
 #               contract (psycopg3 delete-sync) + the nhdw_ref vocabulary
 #               parity suite — against a real Postgres with pg_trgm
-#   gateway     the whole app imports + the masking-primitive contract
+#   gateway     the whole app imports + the masking-primitive contract +
+#               scope fails closed when a widget, report or export cannot apply it
 #   mdm         MDM against real Postgres 16 + Trino 476 (synthetic fixtures):
 #               workspace reads (gate, counts, comparison, history, no
 #               coordinates / phone outside the steward compare) and
@@ -98,6 +99,8 @@ jobs:
         run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_masking.py
       - name: every profile copy deck resolves with no {token} left
         run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_profile_placeholders.py
+      - name: scope fails closed (widgets, spec, reports, exports)
+        run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_scope_fail_closed.py
 
   mdm:
     runs-on: ubuntu-latest
