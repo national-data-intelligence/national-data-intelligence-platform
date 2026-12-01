@@ -12,6 +12,7 @@ import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { iconCard } from '../_shared/charts';
 import { moneyM } from '../_shared/reference';
 import { naHtml, numOrNull } from '../_shared/format';
+import { TOOLTIPS } from '../_shared/tooltips/resource';
 
 // A NULL value renders as NA, never as 0; a ratio ('26 / 34') stays text.
 const fmt = (raw: unknown, unit: string) => {
@@ -44,20 +45,29 @@ const def: WidgetDef = {
     const LABEL: Record<string, string> = {
       adequacy: 'Stock Availability', mos: 'Avg Months of Stock', stockout: 'Commodities under 1 month',
     };
-    const card = (r: any) =>
-      iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] });
+    const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+    // Each metric sits straight on the Commodity Status card (no inner card);
+    // its meaning is in the hover text.
+    const card = (r: any) => {
+      const tip = TOOLTIPS[`rm-statboard:${String(r.kind)}`] ?? '';
+      return `<div class="rm-sb-tile"${tip ? ` title="${esc(tip)}"` : ''}>${iconCard(t, { label: LABEL[String(r.kind)] ?? String(r.label ?? ''), value: fmt(r.value, String(r.unit ?? '')), icon: ICON[String(r.kind)] ?? 'i-chart-bar', color: t.navy['600'] })}</div>`;
+    };
 
     ctx.el.style.cssText = 'display:flex;flex-direction:column;height:100%';
     ctx.el.innerHTML = `
-      <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:.8rem">${stats.map(card).join('')}</div>
+      <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:1rem 1.6rem">${stats.map(card).join('')}</div>
       ${integ.length ? `<div style="margin-top:.8rem;padding-top:.7rem;border-top:1px solid ${t.line}">
         <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:${t.ink[3]};margin-bottom:.5rem">Facility Integrity</div>
         <div style="display:flex;gap:1.4rem">
           ${integ.map(r => `<div>
             <div style="font-size:1.15rem;font-weight:800;color:${t.ink[0]};font-variant-numeric:tabular-nums">${fmt(r.value, String(r.unit ?? 'count'))}</div>
-            <div style="font-size:.72rem;color:${t.ink[3]}">${r.label}</div></div>`).join('')}
+            <div style="font-size:.8rem;color:${t.ink[3]}">${r.label}</div></div>`).join('')}
         </div>
       </div>` : ''}`;
+    ctx.el.querySelectorAll<HTMLElement>('.rm-sb-tile').forEach(w => {
+      const c = w.firstElementChild as HTMLElement | null;
+      if (c) Object.assign(c.style, { background: 'transparent', boxShadow: 'none', border: '0', borderRadius: '0', padding: '0' });
+    });
     return () => { /* pure DOM */ };
   },
 };
