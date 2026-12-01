@@ -11,6 +11,17 @@ The in-cluster DHIS2 ingestor then pulls them like any other dataSet.
 Finally chains seed_population_dhis2.py (annual POP-TOTAL denominators per
 woreda) so the whole DHIS2 fact seed stays a single entry point.
 
+Demonstration scenario: NHDW_SCENARIO=<name> adds the scenario's single-woreda
+outbreak (0_external/sources/scenarios/<name>.json) on top of the baseline.
+The extra cases and deaths come from a separate random stream seeded from the
+scenario name, so every other value is exactly what the generator writes
+without it. The scenario name and SYNTH_VERSION are recorded in the DHIS2
+dataStore (namespace nhdw-synth, key idsr).
+
+Dry run: --dry-run DIR writes the dataValues it would push (and the marker) to
+DIR, reading the woredas from the entity-model build instead of DHIS2. Nothing
+is sent anywhere.
+
 Replaces the retired CSV-append path (generate_idsr_dhis2.py -> bundle
 seed CSVs), which only worked while seed-minio was the ingestion stand-in.
 
@@ -51,6 +62,12 @@ REPO_ROOT = _repo_root()
 RNG = random.Random(20260703)
 ROOT = Path(__file__).resolve().parent
 CLIMATE_CSV = REPO_ROOT / "bundle/seeds/sources/climate/weekly.csv"
+SCENARIO_DIR = ROOT.parent / "scenarios"
+
+# Marker version stamped into the DHIS2 dataStore (nhdw-synth/idsr). 1 was the
+# generator before it carried a marker; 2 adds the optional scenario.
+SYNTH_VERSION = 2
+MARKER_NAMESPACE = "nhdw-synth"
 
 N_WEEKS = 53
 DS_CODE = "IDSR_WEEKLY"
@@ -164,7 +181,58 @@ N_WOREDAS = {"OR": 6, "AM": 6, "TI": 4, "SO": 4, "SI": 3, "SW": 3, "SE": 3, "CE"
 def region_weight(field, pop_w, malaria, belt, lowland):
     return {"malaria": malaria, "belt": belt, "lowland": lowland, "pop": pop_w / 35.0, "": 1.0}[field]
 
-def _binom(n, p): return sum(1 for _ in range(n) if RNG.random() < p)
+def _binom(n, p, rng=None):
+    rng = rng or RNG
+    return sum(1 for _ in range(n) if rng.random() < p)
+
+
+# ── demonstration scenario ──────────────────────────────────────────────────
+def load_scenario():
+    """The scenario named by NHDW_SCENARIO, or None (the default)."""
+    name = os.environ.get("NHDW_SCENARIO", "").strip()
+    if not name or name.lower() in ("none", "off"):
+        return None
+    spec = SCENARIO_DIR / f"{name}.json"
+    if not spec.is_file():
+        raise SystemExit(f"NHDW_SCENARIO={name}: no scenario file at {spec}")
+    sc = json.loads(spec.read_text())
+    if sc.get("name") != name:
+        raise SystemExit(f"{spec}: name {sc.get('name')!r} does not match NHDW_SCENARIO={name}")
+    return sc
+
+
+def woreda_outbreaks(scenario):
+    """{(disease, woreda_code): [(year, first_week, last_week, center, magnitude, width)]}.
+    Single-woreda counterpart of the region-wide OUTBREAKS list."""
+    out = defaultdict(list)
+    if scenario and scenario.get("idsr"):
+        o = scenario["idsr"]
+        out[(o["disease"], o["woreda"])].append(
+            (int(o.get("year", 2026)), int(o["first_week"]), int(o["last_week"]),
+             int(o["center_week"]), float(o["magnitude"]), float(o.get("width_weeks", 3))))
+    return out
+
+
+def scenario_rng(scenario):
+    """The scenario's own random stream: seeded from its name, never from RNG."""
+    return random.Random(f"{scenario['name']}|idsr") if scenario else None
+
+
+def marker(scenario):
+    return {"generator": "seed_idsr_dhis2", "synth_version": SYNTH_VERSION,
+            "scenario": scenario["name"] if scenario else None,
+            "synthetic": True}
+
+
+def put_marker(api, key, payload):
+    """Create or replace one dataStore entry (PUT updates, POST creates)."""
+    path = f"/api/dataStore/{MARKER_NAMESPACE}/{key}"
+    try:
+        api._req("PUT", path, body=payload)
+    except RuntimeError as e:
+        if "-> 404" not in str(e):
+            raise
+        api._req("POST", path, body=payload)
 
 
 def load_climate():
@@ -192,16 +260,125 @@ def fetch_woredas(api):
     return picked
 
 
+def _ou_uid(*parts: str) -> str:
+    """Copy of seed_ethiopia.make_uid: the UID that seeder gives each org unit."""
+    digest = hashlib.sha256("::".join(parts).encode()).digest()
+    n = int.from_bytes(digest[:9], "big")
+    alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    alnum = alpha + "0123456789"
+    out = alpha[n % len(alpha)]; n //= len(alpha)
+    for _ in range(10):
+        out += alnum[n % len(alnum)]; n //= len(alnum)
+    return out
+
+
+def woredas_from_build():
+    """Dry-run stand-in for fetch_woredas(): the same level-4 woredas DHIS2 holds
+    after seed_ethiopia.py, read from the entity-model build, same selection."""
+    build = Path(os.environ.get("NHDW_ENTITY_BUILD", "").strip()
+                 or REPO_ROOT / "bundle/seeds/entity-model/_build")
+    by_region = defaultdict(list)
+    for w in json.loads((build / "woredas.json").read_text()):
+        code = w["woreda_id"]
+        if code.startswith("WOR-"):
+            by_region[code.split("-")[1]].append((_ou_uid("ou", "woreda", code), code))
+    picked = {}
+    for reg, lst in by_region.items():
+        lst.sort(key=lambda t: t[1])
+        picked[reg] = lst[:N_WOREDAS.get(reg, 3)]
+    return picked
+
+
 def discover_defaults(api):
     cc = api.get("/api/categoryCombos.json", filter="name:eq:default", fields="id").get("categoryCombos", [])
     coc = api.get("/api/categoryOptionCombos.json", filter="name:eq:default", fields="id").get("categoryOptionCombos", [])
     return (cc[0]["id"] if cc else DEFAULT_CC), (coc[0]["id"] if coc else None)
 
 
+def build_values(woredas, de_id, scenario=None):
+    """Every IDSR dataValue, in push order. Baseline draws come from RNG exactly
+    as before; a scenario only ADDS cases/deaths drawn from its own stream."""
+    rain, base_rain = load_climate()
+    weeks = iso_weeks()
+    week_nums = {wk: int(wk.split("W")[1]) for wk, _ in weeks}
+    ob = defaultdict(list)
+    for dz, rg, cw, mag in OUTBREAKS:
+        ob[(dz, rg)].append((cw, mag))
+    wob = woreda_outbreaks(scenario)
+    srng = scenario_rng(scenario)
+
+    values = []
+    for reg, (pop_w, malaria, belt, lowland) in REGION_ATTR.items():
+        if reg not in woredas:
+            continue
+        br = base_rain.get(reg, 60.0)
+        # NOTE: the per-disease baseline was unpacked into `base`, SHADOWING the
+        # function's DHIS2 base URL; the chained seed_population(base, ...) then got
+        # a float and crashed. Renamed to base_rate (bug found 2026-07-07).
+        for dz, label, prog, field, base_rate, cfr, season_fn, lag, sign in DISEASES:
+            rw = region_weight(field, pop_w, malaria, belt, lowland)
+            if rw <= 0.01:
+                continue
+            for (ou_uid, code) in woredas[reg]:
+                for wk, mon in weeks:
+                    wnum = week_nums[wk]; s = season_fn(wnum)
+                    cm = 1.0
+                    if sign != 0:
+                        prev = rain.get((reg, ((wnum - lag - 1) % 53) + 1), br)
+                        cm = max(0.3, 1.0 + sign * 0.6 * (prev - br) / max(br, 1.0))
+                    om = 1.0
+                    for cwk, mag in ob.get((dz, reg), []):
+                        om += mag * _bump(wnum, cwk, 3)
+                    lam = base_rate * rw * (pop_w / max(1, len(woredas[reg]))) * 0.6 * s * cm * om
+                    cases = int(RNG.gauss(lam, max(1.0, lam ** 0.5)))
+                    # deaths are drawn only for a reported week, as before, so
+                    # RNG advances exactly as it did without a scenario
+                    deaths = _binom(cases, cfr) if cases > 0 else 0
+                    cases = max(cases, 0)
+                    extra_mean = 0.0
+                    for yr, w0, w1, cwk, mag, width in wob.get((dz, code), []):
+                        if mon.isocalendar()[0] == yr and w0 <= wnum <= w1:
+                            extra_mean += lam * mag * _bump(wnum, cwk, width)
+                    if extra_mean > 0:
+                        extra = max(0, int(srng.gauss(extra_mean, max(1.0, extra_mean ** 0.5))))
+                        cases += extra
+                        deaths += _binom(extra, cfr, srng)
+                    if cases <= 0:
+                        continue
+                    values.append({"dataElement": de_id[(dz, "C")], "period": wk,
+                                   "orgUnit": ou_uid, "value": str(cases)})
+                    if deaths > 0:
+                        values.append({"dataElement": de_id[(dz, "D")], "period": wk,
+                                       "orgUnit": ou_uid, "value": str(deaths)})
+    return values
+
+
+def element_ids():
+    return {(dz, metric): uid(f"IDSR-{dz}-{metric}")
+            for dz, *_ in DISEASES for metric in ("C", "D")}
+
+
+def dry_run(out_dir):
+    """Write what seed_idsr() would push, without DHIS2."""
+    scenario = load_scenario()
+    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    values = build_values(woredas_from_build(), element_ids(), scenario)
+    with open(out / "idsr_datavalues.csv", "w") as f:
+        f.write("dataElement,period,orgUnit,value\n")
+        for v in values:
+            f.write(f'{v["dataElement"]},{v["period"]},{v["orgUnit"]},{v["value"]}\n')
+    (out / "idsr_marker.json").write_text(json.dumps(marker(scenario), indent=2) + "\n")
+    log(f"dry run: {len(values)} dataValues, scenario={marker(scenario)['scenario']} -> {out}")
+    return 0
+
+
 def seed_idsr(base=None, user=None, password=None):
     """Seed IDSR weekly disease surveillance into a live DHIS2. Called as the final
     step of the DHIS2 source seed (seed_ethiopia.py) so IDSR is part of the DHIS2
     seed, not a separate step; also runnable standalone for dev."""
+    scenario = load_scenario()
+    if scenario:
+        log(f"scenario {scenario['name']} enabled")
     base = base or os.environ.get("DHIS2_BASE_URL", "http://localhost:8080")
     user = user or os.environ.get("DHIS2_ADMIN_USER", "admin")
     password = password or os.environ.get("DHIS2_ADMIN_PASSWORD", "district")
@@ -256,45 +433,7 @@ def seed_idsr(base=None, user=None, password=None):
     log("opened IDSR dataset periods (full-object PUT)")
 
     # 3) data values --------------------------------------------------------
-    rain, base_rain = load_climate()
-    weeks = iso_weeks()
-    week_nums = {wk: int(wk.split("W")[1]) for wk, _ in weeks}
-    ob = defaultdict(list)
-    for dz, rg, cw, mag in OUTBREAKS:
-        ob[(dz, rg)].append((cw, mag))
-
-    values, total = [], 0
-    for reg, (pop_w, malaria, belt, lowland) in REGION_ATTR.items():
-        if reg not in woredas:
-            continue
-        br = base_rain.get(reg, 60.0)
-        # NOTE: the per-disease baseline was unpacked into `base`, SHADOWING the
-        # function's DHIS2 base URL — the chained seed_population(base,…) then got
-        # a float and crashed. Renamed to base_rate (bug found 2026-07-07).
-        for dz, label, prog, field, base_rate, cfr, season_fn, lag, sign in DISEASES:
-            rw = region_weight(field, pop_w, malaria, belt, lowland)
-            if rw <= 0.01:
-                continue
-            for (ou_uid, code) in woredas[reg]:
-                for wk, mon in weeks:
-                    wnum = week_nums[wk]; s = season_fn(wnum)
-                    cm = 1.0
-                    if sign != 0:
-                        prev = rain.get((reg, ((wnum - lag - 1) % 53) + 1), br)
-                        cm = max(0.3, 1.0 + sign * 0.6 * (prev - br) / max(br, 1.0))
-                    om = 1.0
-                    for cwk, mag in ob.get((dz, reg), []):
-                        om += mag * _bump(wnum, cwk, 3)
-                    lam = base_rate * rw * (pop_w / max(1, len(woredas[reg]))) * 0.6 * s * cm * om
-                    cases = int(RNG.gauss(lam, max(1.0, lam ** 0.5)))
-                    if cases <= 0:
-                        continue
-                    deaths = _binom(cases, cfr)
-                    values.append({"dataElement": de_id[(dz, "C")], "period": wk,
-                                   "orgUnit": ou_uid, "value": str(cases)})
-                    if deaths > 0:
-                        values.append({"dataElement": de_id[(dz, "D")], "period": wk,
-                                       "orgUnit": ou_uid, "value": str(deaths)})
+    values, total = build_values(woredas, de_id, scenario), 0
 
     BATCH = 5000
     imported = ignored = 0
@@ -308,6 +447,8 @@ def seed_idsr(base=None, user=None, password=None):
         log(f"  pushed {total}/{len(values)} (imported+updated={imported}, ignored={ignored})...")
     log(f"DONE. {len(elements)} elements, dataSet {DS_CODE}, "
         f"{imported} dataValues imported ({ignored} ignored).")
+    put_marker(api, "idsr", marker(scenario))
+    log(f"marker {MARKER_NAMESPACE}/idsr: {marker(scenario)}")
 
     # 4) annual population denominators — sibling seeder, chained here the same
     # way seed_ethiopia.py chains this file, so one DHIS2 seed entry point
@@ -328,5 +469,9 @@ if __name__ == "__main__":
     ap.add_argument("--base", default=os.environ.get("DHIS2_BASE_URL", "http://localhost:8080"))
     ap.add_argument("--user", default=os.environ.get("DHIS2_ADMIN_USER", "admin"))
     ap.add_argument("--password", default=os.environ.get("DHIS2_ADMIN_PASSWORD", "district"))
+    ap.add_argument("--dry-run", metavar="DIR",
+                    help="write the dataValues and marker to DIR; contact nothing")
     a = ap.parse_args()
+    if a.dry_run:
+        raise SystemExit(dry_run(a.dry_run))
     raise SystemExit(seed_idsr(a.base, a.user, a.password))
