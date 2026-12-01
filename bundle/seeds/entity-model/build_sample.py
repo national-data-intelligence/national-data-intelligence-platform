@@ -166,6 +166,21 @@ def _short_hash(s: str, n: int = 6) -> str:
     return hashlib.sha1(s.encode("utf-8")).hexdigest()[:n]
 
 
+def _display_case(name: str) -> str:
+    """Display casing for a registry name that arrives in lower case.
+
+    The MFR export carries some woreda names in lower case ("undulu Woreda",
+    "ann lemo woreda"). A name whose first letter is lower case gets each
+    lower-case word capitalised ("Undulu Woreda", "Ann Lemo Woreda"); a name
+    that already starts with a capital is left exactly as it is. Display only:
+    the woreda_id hash and every join key keep the raw registry string.
+    """
+    if not name or not name[:1].islower():
+        return name
+    return " ".join(w[:1].upper() + w[1:] if w[:1].islower() else w
+                    for w in name.split(" "))
+
+
 def load_model() -> dict:
     with open(MODEL_PATH) as f:
         return yaml.safe_load(f)
@@ -362,7 +377,8 @@ def stratified_facility_sample(model: dict, mfr: list[dict]) -> tuple[list[dict]
         zone = f.get("zone") or ""
         wkey = (f["region_id"], zone, f["woreda"])
         if wkey not in woredas:
-            disp = f["woreda"]
+            # Display name only; the woreda_id below hashes the raw string.
+            disp = _display_case(f["woreda"])
             if zone and _bare_woreda.match(disp.strip()):
                 disp = f"{zone} · {disp}"
             woredas[wkey] = {
