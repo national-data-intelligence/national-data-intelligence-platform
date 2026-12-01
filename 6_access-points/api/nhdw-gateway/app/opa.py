@@ -27,6 +27,28 @@ class Decision:
         return self.allow
 
 
+def _lst(v) -> list[str]:
+    """A scope value set or list as a JSON-ready list (sets sorted)."""
+    if v is None:
+        return []
+    return sorted(v) if isinstance(v, (set, frozenset)) else list(v)
+
+
+def context_scope(user: UserCtx,
+                  scope: dict[str, Any] | None) -> dict[str, list[str]]:
+    """The scope decide() pushes into OPA's input.context, keyed by dimension:
+    the DB/PAT scope, else the token's geography/programme claims. OPA's
+    scope_row_filter turns each non-empty entry into a row_filter dimension,
+    so this is also the row_filter an allowed decision will carry. The spec
+    route uses it to leave out widgets the data route would refuse."""
+    sc = scope or {}
+    return {
+        "geography": _lst(sc.get("geography")) or _lst(user.geographies),
+        "programme": _lst(sc.get("programme")) or _lst(user.programs),
+        "facility":  _lst(sc.get("facility")),
+    }
+
+
 async def decide(user: UserCtx, *, action: str, resource: str,
                  attributes: dict[str, Any] | None = None,
                  scope: dict[str, list[str]] | None = None,
@@ -47,14 +69,10 @@ async def decide(user: UserCtx, *, action: str, resource: str,
     reaches OPA and nothing is masked — callers reading classified marts MUST
     pass it.
     """
-    sc = scope or {}
     # user_scope loads values as sets; OPA input is JSON, and a set is not
-    # JSON-serializable. Normalize every scope dimension to a sorted list so the
-    # row-level path works regardless of whether the caller passes sets or lists.
-    def _lst(v) -> list[str]:
-        if v is None:
-            return []
-        return sorted(v) if isinstance(v, (set, frozenset)) else list(v)
+    # JSON-serializable. context_scope normalizes every scope dimension to a
+    # sorted list so the row-level path works with sets or lists.
+    ctx = context_scope(user, scope)
     payload = {
         "input": {
             "user":   {"role": user.primary_role, "name": user.username,
@@ -68,9 +86,9 @@ async def decide(user: UserCtx, *, action: str, resource: str,
                                      for n, s in sorted((columns or {}).items())]},
             "context": {
                 "purpose_of_use": user.purpose_of_use,
-                "geographies":    _lst(sc.get("geography")) or _lst(user.geographies),
-                "programs":       _lst(sc.get("programme")) or _lst(user.programs),
-                "facilities":     _lst(sc.get("facility")),
+                "geographies":    ctx["geography"],
+                "programs":       ctx["programme"],
+                "facilities":     ctx["facility"],
             },
         }
     }

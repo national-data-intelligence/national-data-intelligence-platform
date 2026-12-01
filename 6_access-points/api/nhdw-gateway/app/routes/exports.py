@@ -5,6 +5,7 @@ import csv
 import datetime as dt
 import io
 import json
+import logging
 import time
 from typing import Any
 
@@ -13,10 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from ..auth import UserCtx, get_user
 from .. import mart_attrs, masking, minio_client, ops_db, opa, permissions, trino_client
 from ..mart_attrs import MartAttrsMissing
-from ..dimensions import columns_for
+from ..dimensions import SCOPE_REFUSAL_MESSAGE_MART, columns_for, unmapped_scope
 from ..settings import settings
 
 router = APIRouter(prefix="/api/exports", tags=["exports"])
+log = logging.getLogger("gateway.routes.exports")
 
 
 def _render(payload: dict[str, Any], fmt: str) -> tuple[bytes, str]:
@@ -102,6 +104,21 @@ async def export_mart(schema: str, table: str, request: Request,
             "SELECT column_name FROM marts.information_schema.columns "
             f"WHERE table_schema = '{schema}' AND table_name = '{table}'")
         _mcols = {r["column_name"] for r in _cr.get("rows", [])}
+        # Fail closed: a scope dimension the mart has no column for would
+        # otherwise be skipped below and the export would carry unscoped rows.
+        _gaps = unmapped_scope(decision.row_filter, _mcols)
+        if _gaps:
+            log.info("scope refusal: export mart=%s dimensions=%s", mart, ",".join(_gaps))
+            await ops_db.log_policy_decision(
+                user=user, action="export.mart", resource=mart, decision="deny",
+                rule_hits=decision.rule_hits,
+                explanation={"reason": "scope not applicable", "dimensions": _gaps})
+            await ops_db.log_gateway_query(
+                user=user, method="POST", path=f"/api/exports/marts/{mart}",
+                mart_scope=[mart], filters={}, row_count=None, byte_count=None,
+                latency_ms=0, http_status=403, policy_decision="deny",
+                denied_reason="scope not applicable")
+            raise HTTPException(403, SCOPE_REFUSAL_MESSAGE_MART)
         for _dim, _vals in (decision.row_filter or {}).items():
             if not _vals:
                 continue
