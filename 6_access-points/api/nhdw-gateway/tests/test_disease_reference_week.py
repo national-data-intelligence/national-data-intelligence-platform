@@ -126,7 +126,7 @@ async def main() -> None:
 
     print("6. source strip")
     sql = await sql_for("ov-source-pulse")
-    check("ov-source-pulse: eLMIS history left off", "source <> 'eLMIS-hist'" in sql)
+    check("ov-source-pulse: eLMIS history and mBrana left off", "source NOT IN ('eLMIS-hist', 'mBrana')" in sql)
     check("ov-source-pulse: freshness from mart_source_health", "mart_source_health" in sql)
     check("ov-source-pulse: never reads the IDSR case column", "cases_reported" not in sql)
     check("ov-source-pulse: exempt for programme only", set(fetchers.SCOPE_EXEMPT["ov-source-pulse"]) == {"programme"})
