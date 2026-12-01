@@ -99,6 +99,56 @@ models:
       - dbt_utils.expression_is_true:
           expression: "reports_received IS NULL OR reports_expected IS NULL OR reports_received <= reports_expected"
 
+  - name: mart_source_health
+    description: |
+      One row per source feed (DHIS2, IDSR, HCMIS, EthioEMR, MFR, eLMIS-hist,
+      Climate, mBrana) with the data period (first and last business date),
+      the last load (newest load time on the source's raw vault records; lake
+      manifests are not readable from the warehouse), the source's own last
+      change time where it stamps one, and a status from the written rule:
+      Not loaded (no rows), Archive (data period ends before the reference
+      period starts), Not connected (the latest bridge run did not copy the
+      source into landing), Behind source (source changed after the last
+      load), Current. No rule uses the wall clock: a period ending with the
+      reference period is not a fault. Backs the Overview source strip.
+    columns:
+      - name: source
+        tests: [not_null, unique]
+      - name: status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Current', 'Behind source', 'Not connected', 'Archive', 'Not loaded']
+      - name: status_reason
+        description: "The rule that set the status, in words."
+        tests: [not_null]
+      - name: data_period_start
+        description: "First business date the warehouse holds (NULL for the registry snapshot)."
+      - name: data_period_end
+        description: "Last business date the warehouse holds (NULL for the registry snapshot)."
+      - name: data_period_note
+        description: "What the period dates are (or why there is none)."
+        tests: [not_null]
+      - name: rows_held
+        description: "Current records the warehouse holds for the source."
+      - name: last_loaded_at
+        description: "Newest load time on the source's raw vault records: the latest load that brought a new or changed record. Not a lake manifest time."
+      - name: last_loaded_basis
+        description: "What last_loaded_at is, in words."
+        tests: [not_null]
+      - name: landing_copied_at
+        description: "Newest bridge copy time of the source's landing table. A copy time, used only for the Not connected rule; never a refresh date."
+      - name: source_last_changed_at
+        description: "Newest change time the source stamped on the data held (DHIS2 lastUpdated, FHIR meta.lastUpdated, eLMIS modified date). NULL where the source reports none."
+      - name: source_last_changed_note
+        description: "Where source_last_changed_at comes from, or why it is NULL."
+        tests: [not_null]
+      - name: snapshot_date
+        description: "For a snapshot source with no business period (MFR): the date of the copy the warehouse holds."
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "data_period_start IS NULL OR data_period_end IS NULL OR data_period_start <= data_period_end"
+
   - name: mart_registry_linkage
     description: |
       One row per MFR facility (conformed facility with at least one MFR

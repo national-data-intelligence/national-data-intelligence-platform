@@ -130,6 +130,20 @@
   description: "Feature frame for disease forecasting models (region × week)."
 
 # ── Service performance (bi_service) ────────────────────────────────────
+- schema_name: bi_idsr
+  table_name: mart_idsr_reporting_woreda_week
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "IDSR reporting per woreda x ISO week: expected (dataSet assignment), received (registration), explicit zero or no submission."
+- schema_name: bi_idsr
+  table_name: mart_idsr_reporting_completeness
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "IDSR weekly reporting completeness per region x ISO week: received against expected woreda-weeks."
 - schema_name: bi_service
   table_name: mart_programme_cascade
   subject: PRG
@@ -139,6 +153,13 @@
   description: "Programme cascades (HIV/TB/MNCH/NCD) — stepwise attainment by region."
 
 # ── Data quality (bi_quality) ───────────────────────────────────────────
+- schema_name: bi_service
+  table_name: mart_service_demand_estimate
+  subject: PRG
+  data_class: DC.PRO
+  granularity: aggregate
+  default_sensitivity: default
+  description: "Delivered service volume and the estimated demand where a hub stockout cut the month (an estimate), per region x indicator x month."
 - schema_name: bi_quality
   table_name: mart_data_quality
   subject: PRG
@@ -155,6 +176,13 @@
   description: "One row per MFR facility: whether a DHIS2 facility org unit resolves to it (registry linkage)."
 
 # ── Supply chain (bi_supply) ────────────────────────────────────────────
+- schema_name: bi_quality
+  table_name: mart_source_health
+  subject: PRG
+  data_class: DC.PRF
+  granularity: aggregate
+  default_sensitivity: default
+  description: "One row per source feed: data period, last load, source last change and status (Current, Behind source, Not connected, Archive, Not loaded)."
 - schema_name: bi_supply
   table_name: mart_priority_concern
   subject: PRG
@@ -183,6 +211,20 @@
   granularity: aggregate
   default_sensitivity: default
   description: "Stockout episodes (gaps-and-islands) per commodity × region."
+- schema_name: bi_supply
+  table_name: mart_supply_stockout_days
+  subject: PRD
+  data_class: DC.STK
+  granularity: aggregate
+  default_sensitivity: default
+  description: "Days without stock per hub x commodity x month (derived from requested and issued, or the whole month where only month-end stock is known)."
+- schema_name: bi_supply
+  table_name: mart_supply_stockout_region_month
+  subject: PRD
+  data_class: DC.STK
+  granularity: aggregate
+  default_sensitivity: default
+  description: "A region's days without supply per commodity x month (hub days weighted by the hub's share)."
 - schema_name: bi_supply
   table_name: mart_supply_stockout_forecast
   subject: PRD
