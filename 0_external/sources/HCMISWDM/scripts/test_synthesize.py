@@ -9,6 +9,9 @@
   2. The analytics output is the same on every run.
   3. synthesize.py writes no vaccine row dated after the periods.json reference
      period, and its purchase orders are placed by the last day of it.
+  4. Wastage (expired + damaged over received, the rate the Resource page
+     shows, banded High at 10 percent and Low under 3) spreads by commodity
+     class: at least three commodities in each band over the last 12 months.
 
 Run: python3 0_external/sources/HCMISWDM/scripts/test_synthesize.py
 """
@@ -139,10 +142,31 @@ def test_vaccine_history_ends_with_reference_period() -> None:
         check(seen[t] > 0 and late[t] == 0, f"Vaccine.{t}: {seen[t]} rows, none dated after {last_day}")
 
 
+def test_wastage_spread_by_class() -> None:
+    print("wastage spreads by commodity class")
+    mod = load("synthesize_analytics", SCENARIO)
+    rows = [dict(zip(FACT_COLS, re.search(r"VALUES \((.*)\);$", ln).group(1).split(", ")))
+            for ln in fact_rows(mod)]
+    last12 = sorted({v["date"][:6] for v in rows})[-12:]
+    waste: dict = defaultdict(int)
+    recv: dict = defaultdict(int)
+    for v in rows:
+        if v["date"][:6] in last12:
+            waste[v["item"]] += int(v["expired"]) + int(v["damaged"])
+            recv[v["item"]] += int(v["received"])
+    bands: dict = defaultdict(int)
+    for item, rc in recv.items():
+        rate = 100.0 * waste[item] / rc
+        bands["High" if rate >= 10 else "Moderate" if rate >= 3 else "Low"] += 1
+    for band in ("High", "Moderate", "Low"):
+        check(bands[band] >= 3, f"{bands[band]} commodities in the {band} wastage band")
+
+
 if __name__ == "__main__":
     test_requested_gives_days_without_stock()
     test_baseline_requested_equals_issued()
     test_same_output_every_run()
     test_vaccine_history_ends_with_reference_period()
+    test_wastage_spread_by_class()
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'all passed'}")
     sys.exit(1 if FAILS else 0)
