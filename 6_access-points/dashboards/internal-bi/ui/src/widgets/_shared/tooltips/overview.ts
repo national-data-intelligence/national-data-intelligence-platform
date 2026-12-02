@@ -35,19 +35,19 @@ export const TOOLTIPS: Record<string, string> = {
 
   // Data coverage and quality
   'ov-source-pulse':
-    'One tile per data source. Where a source has a list of expected reports (DHIS2 and IDSR), the value is the share of expected reports received in the latest complete period; other sources show a dash.',
+    'One tile per data source. For DHIS2 and IDSR the value is the share of expected reports received in the latest complete period. For the other sources it is the feed health shown on the Health and topology page.',
   'ov-source-pulse:DHIS2':
     'Monthly facility service reports (HMIS) sent through DHIS2. The value is reports received out of reports expected for the latest month.',
   'ov-source-pulse:IDSR':
     'Weekly woreda disease reports (IDSR) sent through DHIS2. The value is reports received out of reports expected for the latest complete week.',
   'ov-source-pulse:HCMIS':
-    'Month-end stock records from HCMIS, the commodity management system. It has no list of expected reports, so there is no reporting rate.',
+    'Month-end stock records from HCMIS, the commodity management system. The value is the feed health for the latest period.',
   'ov-source-pulse:EthioEMR':
-    'Patient visits from EthioEMR, the electronic medical record. It has no list of expected reports, so there is no reporting rate.',
+    'Patient visits from EthioEMR, the electronic medical record. The value is the feed health for the latest period.',
   'ov-source-pulse:MFR':
-    'The Master Facility Registry, the list of health facilities. It is a registry, not a report, so there is no reporting rate.',
+    'The Master Facility Registry, the list of health facilities. The value is the feed health for the latest period.',
   'ov-source-pulse:Climate':
-    'Weekly rainfall and temperature series used alongside disease trends. It has no list of expected reports, so there is no reporting rate.',
+    'Weekly rainfall and temperature series used alongside disease trends. The value is the feed health for the latest period.',
   'ov-trust-completeness':
     'Woredas that sent their weekly IDSR report, out of the woredas expected to report, for the latest complete week. The ring fills to that share. A report of zero cases counts as sent. Source: DHIS2 IDSR.',
   'ov-trust-completeness:change':

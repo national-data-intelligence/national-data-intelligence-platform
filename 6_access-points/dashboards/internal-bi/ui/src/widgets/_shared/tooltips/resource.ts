@@ -26,7 +26,7 @@ export const TOOLTIPS: Record<string, string> = {
   'rm-forecast': 'Days of stock left at each hub for each commodity: stock on hand divided by the 12-month average use, times 30. The soonest pairs are at the top. Source: EPSS hub stock records (HCMIS).',
 
   // Where to intervene
-  'rm-act-week': 'Active disease outbreaks with the stock of the commodities that answer them in the same region. Priority uses the same rules as the Overview. Source: DHIS2 IDSR and EPSS hub stock records.',
+  'rm-act-week': 'Active disease outbreaks with the stock of the commodities that answer them in the same region. Priority is set the same way as on the Overview. Source: DHIS2 IDSR and EPSS hub stock records.',
   'rm-map': 'Share of commodities with less than 3 months of stock in each region, in the latest stock month. Darker regions have a larger share. Source: EPSS hub stock records (HCMIS).',
   'rm-hotspots': 'Regions ranked by their share of commodities with less than 3 months of stock, in the latest stock month. Source: EPSS hub stock records (HCMIS).',
 

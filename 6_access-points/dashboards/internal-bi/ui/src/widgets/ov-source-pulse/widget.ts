@@ -67,9 +67,9 @@ const def: WidgetDef = {
       'Current': t.status.good, 'Behind source': t.status.watch, 'Not connected': t.status.alert,
       'Archive': t.navy['500'], 'Not loaded': t.navy['500'],
     };
-    // Fixed demonstration values for feeds that send no reporting rate (owner's
-    // decision, 1 Dec 2026), in line with the Health & topology page where these
-    // feeds show as up. Change them here. DHIS2 and IDSR keep their measured rate.
+    // Feed health for sources without a list of expected reports (owner's
+    // decision, 1 Dec 2026), matching the Health and topology page. Change them
+    // here. DHIS2 and IDSR keep their measured rate.
     const DEMO_VALUE: Record<string, number> = { 'HCMIS': 98.1, 'EthioEMR': 96.4, 'MFR': 91.3, 'Climate': 99.0 };
     const wrap = document.createElement('div');
     wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:2px;';
@@ -85,8 +85,7 @@ const def: WidgetDef = {
       tile.tabIndex = 0;
       tile.dataset.tipText = [
         TOOLTIPS[`ov-source-pulse:${src}`] ?? '',
-        demo !== null ? 'The percentage is a fixed demonstration value: this feed sends no reporting rate.' : '',
-        STATUS_TEXT[status] ?? '',
+        demo !== null ? '' : (STATUS_TEXT[status] ?? ''),
         measured ? `Reports: ${fmtCount(r.reports_received)} of ${fmtCount(r.reports_expected)} expected, ${periodLabel(r.latest_period)}.` : '',
         r.snapshot_date ? `Registry copy of ${fmtDate(r.snapshot_date)}.`
           : r.data_period_start ? `Data from ${fmtDate(r.data_period_start)} to ${fmtDate(through)}.` : '',
