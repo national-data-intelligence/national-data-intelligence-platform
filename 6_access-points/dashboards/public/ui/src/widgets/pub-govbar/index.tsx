@@ -25,6 +25,10 @@ function GovBar({ host }: { host: PublicHost }) {
               <img className="gov-mark-logo" src={logo} alt="" aria-hidden={true} />
             )}
             <img className="gov-mark-palladium" src="/static/assets/brand/palladium-logo-white.png" alt="Palladium" />
+            <span className="gov-mark-words">
+              <span className="gov-mark-text">{t.mark_text}</span>
+              <span className="gov-mark-tag">{t.mark_tag}</span>
+            </span>
           </a>
 
           <nav className="gov-nav" aria-label="Primary">
