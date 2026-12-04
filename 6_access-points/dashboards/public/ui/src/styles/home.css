@@ -60,6 +60,9 @@
     filter: brightness(0) invert(1) drop-shadow(0 2px 14px rgba(255,255,255,0.32));
     transform: scale(1.04);
   }
+  .gov-mark-palladium {
+    height: 30px; width: auto; display: block; flex-shrink: 0;
+  }
   .gov-mark-text {
     font-family: var(--font-serif);
     font-size: 1.32rem; font-weight: 600;

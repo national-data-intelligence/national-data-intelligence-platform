@@ -17,7 +17,7 @@
     "strip_series": "Public Series",
     "strip_owner": "{country.name}",
     "eyebrow": "Public health information service",
-    "headline_lead": "{country.name}'s health data,",
+    "headline_lead": "Country's health data,",
     "headline_accent": "in one place.",
     "headline_native": "",
     "lede": "A single trusted entrance to dashboards, open data, and the analytic consoles that power public-health decisions, from a national bulletin down to a single {geography.admin3.singular_lower} in any of the {geography.admin1.count} {geography.admin1.plural_lower}.",
