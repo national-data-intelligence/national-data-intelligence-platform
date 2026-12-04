@@ -118,3 +118,7 @@ export const ARTICLES: Article[] = [
 ];
 
 export const ARTICLE_CATEGORIES = ['PHEM', 'Press', 'Advisory', 'Programme', 'Research'] as const;
+
+/** Display name for a category. The stored value stays as the database allows
+ *  (PHEM); the page shows a country-neutral word. */
+export const categoryLabel = (c: string): string => (c === 'PHEM' ? 'Surveillance' : c);
