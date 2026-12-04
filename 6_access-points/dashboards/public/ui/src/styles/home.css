@@ -61,7 +61,7 @@
     transform: scale(1.04);
   }
   .gov-mark-palladium {
-    height: 30px; width: auto; display: block; flex-shrink: 0;
+    width: 34px; height: 34px; display: block; flex-shrink: 0; object-fit: contain;
   }
   .gov-mark-text {
     font-family: var(--font-serif);
