@@ -9,7 +9,7 @@
   },
 
   "workshop": {
-    "footer_owner": "{ministry.name} · {country.official_name}"
+    "footer_owner": "{ministry.name}"
   },
 
   "empty": {
