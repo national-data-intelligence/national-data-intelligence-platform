@@ -18,6 +18,7 @@ on:
       - 'bundle/seed-pack/app/security/**'
       - '7_security/scripts/**'
       - '7_security/opa/**'                       # policy source → regen + reload
+      - '7_security/keycloak/themes/**'           # sign-in theme baked into nhdw/keycloak
       - 'bundle/roles/**'                         # role YAMLs → reseed + policy regen
       - '2_pipelines/ml/registry/validators.py'   # baked into nhdw/gateway
       - 'bundle/scripts/ci-redeploy.sh'
