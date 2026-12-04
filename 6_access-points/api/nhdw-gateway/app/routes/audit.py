@@ -3,12 +3,27 @@ Admin Audit page. Only one page of rows crosses the wire per request; the KPI
 aggregates are computed over the whole filtered set inside the same query."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import UserCtx, get_user
-from .. import ops_db
+from .. import ops_db, permissions
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
+
+# The access log names people (username, full name, email, client IP), so only
+# operations roles may read it: Security Officer and Super-User hold view_audit,
+# System Admin and the other ops roles reach it through the Admin console
+# (view_ops_console). Anonymous and every non-ops role get 403.
+_AUDIT_CAPABILITIES = {"view_audit", "view_ops_console"}
+
+
+async def _require_audit_reader(user: UserCtx) -> None:
+    pool = await ops_db.ensure_pool()
+    async with pool.acquire() as conn:
+        rids = await permissions._resolve_role_ids(conn, user)
+        caps = await permissions._role_capabilities(conn, rids)
+    if not _AUDIT_CAPABILITIES & set(caps):
+        raise HTTPException(403, "missing capability: view_audit")
 
 
 @router.get("/events")
@@ -26,6 +41,7 @@ async def events(
     sort: str = Query("ts"),
     dir: str = Query("desc", pattern="^(asc|desc)$"),
 ) -> dict:
+    await _require_audit_reader(user)
     return await ops_db.paginated_audit(
         q=(q.strip() or None) if q else None,
         decision=decision, method=method, status_class=status_class,

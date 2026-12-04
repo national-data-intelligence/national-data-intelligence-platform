@@ -101,6 +101,9 @@ jobs:
         run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_profile_placeholders.py
       - name: scope fails closed (widgets, spec, reports, exports)
         run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_scope_fail_closed.py
+
+      - name: Gateway access log is readable by operations roles only
+        run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_audit_requires_capability.py
       - name: Overview and Disease anchor on the last complete week
         run: cd 6_access-points/api/nhdw-gateway && python3 tests/test_disease_reference_week.py
 
