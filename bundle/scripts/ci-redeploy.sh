@@ -41,6 +41,10 @@ COMPONENTS=(
   # DAGs are BAKED into the airflow image (5_orchestrator/Dockerfile) — a DAG
   # change must rebuild + restart it or the scheduler keeps the old code
   "5_orchestrator|nhdw/airflow:1.0.0|Dockerfile|$REPO/5_orchestrator|airflow"
+  # The sign-in theme is BAKED into the keycloak image (7_security/keycloak/Dockerfile).
+  # Themes only: realm and seed edits go through the reseed path and must never
+  # restart keycloak. Realms and users live in postgres, so a restart keeps them.
+  "7_security/keycloak/themes|nhdw/keycloak:1.0.0|Dockerfile|$REPO/7_security/keycloak|keycloak"
 )
 # paths whose change triggers a catalog/RBAC reseed (no image rebuild)
 RESEED_GLOBS=("6_access-points/dashboards/internal-bi/catalog" "bundle/seed-pack/app/security" "6_access-points/dashboards/public/static/articles" "7_security/scripts/" "bundle/roles/")
