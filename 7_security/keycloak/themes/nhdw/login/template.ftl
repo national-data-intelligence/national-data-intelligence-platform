@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Sign in · National Data Intelligence Platform</title>
+  <title>Sign in · National Health Intelligence Platform</title>
   <link rel="icon" type="image/png" href="${url.resourcesPath}/img/palladium-icon-32.png"/>
   <#if properties.styles?has_content>
     <#list properties.styles?split(' ') as style>
@@ -17,7 +17,7 @@
   <div class="stage">
     <div class="brand">
       <img class="brand-logo" src="${url.resourcesPath}/img/palladium-logo-white.png" alt="Palladium"/>
-      <div class="brand-sub">National Data Intelligence Platform</div>
+      <div class="brand-sub">National Health Intelligence Platform</div>
     </div>
 
     <main class="card" role="main">
