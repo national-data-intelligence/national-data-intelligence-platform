@@ -16,6 +16,7 @@ on:
       - '6_access-points/**'
       - '5_orchestrator/**'                       # DAGs baked into nhdw/airflow
       - 'bundle/seed-pack/app/security/**'
+      - 'bundle/seed-pack/app/articles/**'          # public newsroom seed → reseed
       - '7_security/scripts/**'
       - '7_security/opa/**'                       # policy source → regen + reload
       - '7_security/keycloak/themes/**'           # sign-in theme baked into nhdw/keycloak

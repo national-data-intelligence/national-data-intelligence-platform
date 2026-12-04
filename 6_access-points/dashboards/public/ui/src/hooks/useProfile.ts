@@ -89,7 +89,7 @@ export type Copy = Record<string, any>;
  *  copy/public.json and is merged OVER this. */
 export const BUNDLED_COPY: Copy = {
   govbar: {
-    skip: 'Skip to content', mark_text: 'Data Intelligence Center',
+    skip: 'Skip to content', mark_text: 'Health Intelligence Center',
     mark_tag: 'Powered by Palladium',
     nav: { home: 'Home', data: 'Open data', articles: 'Articles' },
     request_access: 'Request access', dashboards: 'Dashboards',

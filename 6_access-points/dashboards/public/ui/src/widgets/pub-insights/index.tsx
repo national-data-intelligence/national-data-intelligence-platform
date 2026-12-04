@@ -73,7 +73,7 @@ function adaptKpis(d: WidgetData | null): KPI[] | undefined {
       deltaText: delta == null ? 'no prior month'
         : `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}pp MoM`,
       target: target == null ? ''
-        : `${String(latest.target_source || 'HSDIP')} target ${dir === 'lower_better' ? '≤' : ''}${target}%`,
+        : `National target ${dir === 'lower_better' ? '≤' : ''}${target}%`,
       conf: latest.facilities_reporting != null
         ? `${Number(latest.facilities_reporting).toLocaleString('en-US')} facilities reporting` : undefined,
       def: latest.definition ? String(latest.definition) : undefined,

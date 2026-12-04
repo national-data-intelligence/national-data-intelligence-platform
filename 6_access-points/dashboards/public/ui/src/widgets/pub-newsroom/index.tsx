@@ -8,7 +8,7 @@
  * helpers are COPIED (repetition over shared coupling, per the house rule), not
  * imported. Real data via useArticles (CMS); reads setPage/setArticle from the host.
  */
-import { type Article } from '../../data/articles';
+import { categoryLabel, type Article } from '../../data/articles';
 import { useProfile } from '../../hooks/useProfile';
 import { useArticles } from '../../hooks/useArticles';
 import type { PublicWidget, PublicHost } from '../../runtime/types';
@@ -61,7 +61,7 @@ function Newsroom({ host }: { host: PublicHost }) {
           <article key={a.id} className="nw-card">
             <button className="nw-card-btn" onClick={() => open(a)}>
               <span className="nw-card-top">
-                <span className={`nw-tag nw-tag--${catTone(a.category)}`}>{a.category}</span>
+                <span className={`nw-tag nw-tag--${catTone(a.category)}`}>{categoryLabel(a.category)}</span>
                 <span className="nw-date">{fmtDate(a.date)}</span>
               </span>
               <h3 className="nw-card-title">{a.title}</h3>

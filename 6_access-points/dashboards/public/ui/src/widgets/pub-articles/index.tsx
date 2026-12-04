@@ -15,7 +15,7 @@
  * accent; borderless soft cards.
  */
 import { useMemo, useState, useEffect } from 'react';
-import { ARTICLE_CATEGORIES, type Article } from '../../data/articles';
+import { ARTICLE_CATEGORIES, categoryLabel, type Article } from '../../data/articles';
 import { useArticles } from '../../hooks/useArticles';
 import { useProfile } from '../../hooks/useProfile';
 import type { PublicWidget, PublicHost } from '../../runtime/types';
@@ -172,7 +172,7 @@ function Articles({ host }: { host: PublicHost }) {
               <div className="nw-slide-main">
                 <p className="nw-slide-kicker">
                   <span className="nw-slide-flag">Featured</span>
-                  <span className={`nw-tag nw-tag--${catTone(feat.category)}`}>{feat.category}</span>
+                  <span className={`nw-tag nw-tag--${catTone(feat.category)}`}>{categoryLabel(feat.category)}</span>
                 </p>
                 <h2 className="nw-slide-h2">
                   <button className="nw-slide-title" onClick={() => open(feat)}>{feat.title}</button>
@@ -231,7 +231,7 @@ function Articles({ host }: { host: PublicHost }) {
               <svg className="ico"><use href="#i-flag" /></svg>
               <select aria-label="Category" value={category} onChange={(e) => { setCategory(e.target.value); onAnyFilter(); }}>
                 <option value="all">All categories</option>
-                {ARTICLE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {ARTICLE_CATEGORIES.map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}
               </select>
             </span>
             <span className="od-field">
@@ -273,7 +273,7 @@ function Articles({ host }: { host: PublicHost }) {
               <article key={a.id} className="nw-card">
                 <button className="nw-card-btn" onClick={() => open(a)}>
                   <span className="nw-card-top">
-                    <span className={`nw-tag nw-tag--${catTone(a.category)}`}>{a.category}</span>
+                    <span className={`nw-tag nw-tag--${catTone(a.category)}`}>{categoryLabel(a.category)}</span>
                     <span className="nw-date">{fmtDate(a.date)}</span>
                   </span>
                   <h3 className="nw-card-title">{a.title}</h3>

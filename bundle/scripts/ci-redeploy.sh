@@ -47,7 +47,7 @@ COMPONENTS=(
   "7_security/keycloak/themes|nhdw/keycloak:1.0.0|Dockerfile|$REPO/7_security/keycloak|keycloak"
 )
 # paths whose change triggers a catalog/RBAC reseed (no image rebuild)
-RESEED_GLOBS=("6_access-points/dashboards/internal-bi/catalog" "bundle/seed-pack/app/security" "6_access-points/dashboards/public/static/articles" "7_security/scripts/" "bundle/roles/")
+RESEED_GLOBS=("6_access-points/dashboards/internal-bi/catalog" "bundle/seed-pack/app/security" "bundle/seed-pack/app/articles" "6_access-points/dashboards/public/static/articles" "7_security/scripts/" "bundle/roles/")
 
 changed_input="${1:-all}"
 if [ "$changed_input" = "all" ]; then

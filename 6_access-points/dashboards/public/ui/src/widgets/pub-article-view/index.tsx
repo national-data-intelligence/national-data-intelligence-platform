@@ -9,6 +9,7 @@
  * sets the article first).
  */
 import type { PublicWidget, PublicHost } from '../../runtime/types';
+import { categoryLabel } from '../../data/articles';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -31,7 +32,7 @@ function ArticleView({ host }: { host: PublicHost }) {
         </button>
 
         <div className="rd-kicker">
-          <span className="rd-cat">{article.category}</span>
+          <span className="rd-cat">{categoryLabel(article.category)}</span>
           <span className="sep">·</span>
           <span className="rd-date">{fmtDate(article.date)}</span>
           <span className="sep">·</span>
