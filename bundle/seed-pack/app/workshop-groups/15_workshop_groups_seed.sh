@@ -21,17 +21,17 @@ ON CONFLICT (kc_sub) DO NOTHING;
 
 WITH seed(name, description, visibility) AS (
     VALUES
-        ('EPHI Surveillance',
-         'Ethiopian Public Health Institute · disease surveillance, outbreak detection, EWARS+.',
+        ('Surveillance Unit',
+         'National Public Health Institute · disease surveillance, outbreak detection, early warning.',
          'open'),
         ('MoH M&E',
-         'Federal Ministry of Health · Monitoring & Evaluation directorate. Cascade indicators, dashboards.',
+         'Ministry of Health · Monitoring & Evaluation directorate. Cascade indicators, dashboards.',
          'open'),
         ('EWARS Working Group',
-         'Cross-org working group on early-warning forecasting (EPHI + MoH + EPSS + academia).',
+         'Cross-organisation working group on early-warning forecasting (public health institute, ministry, supply agency and academia).',
          'open'),
-        ('AAU Research',
-         'Addis Ababa University · School of Public Health. Doctoral + postdoc research on Ethiopia health data.',
+        ('University Research',
+         'University School of Public Health · doctoral and postdoc research on national health data.',
          'open')
 )
 INSERT INTO ops_artifact.workshop_group (id, name, description, owner,
@@ -52,8 +52,8 @@ INSERT INTO ops_artifact.workshop_group_member (group_id, kc_sub, role, joined_a
 SELECT g.id, m.kc_sub::uuid, m.role, now()
 FROM g
 JOIN (VALUES
-    ('EPHI Surveillance',     'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'admin'),
-    ('EPHI Surveillance',     '11111111-2222-3333-4444-555555555555', 'member'),
+    ('Surveillance Unit',     'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'admin'),
+    ('Surveillance Unit',     '11111111-2222-3333-4444-555555555555', 'member'),
     ('MoH M&E',               '11111111-2222-3333-4444-555555555555', 'admin'),
     ('MoH M&E',               'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'member'),
     ('EWARS Working Group',   'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'admin'),
@@ -67,7 +67,7 @@ JOIN (VALUES
     -- bini (the owner's demo analyst login) joins too, so the group project
     -- + its shared datasets are visible on the default demo account.
     ('EWARS Working Group',   '22222222-3333-4444-5555-666666666666', 'member'),
-    ('AAU Research',          'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'member')
+    ('University Research',          'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'member')
 ) AS m(group_name, kc_sub, role) ON g.name = m.group_name
 ON CONFLICT (group_id, kc_sub) DO NOTHING;
 

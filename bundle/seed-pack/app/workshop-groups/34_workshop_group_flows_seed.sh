@@ -24,7 +24,7 @@ INSERT INTO ops_artifact.workshop_group_invite (group_id, invitee, invited_by, m
 SELECT g.id, '22222222-3333-4444-5555-666666666666'::uuid,
        '00000000-0000-0000-0000-000000005555'::uuid,
        'Join us on the surveillance work — your dashboards would be a great fit.', 'pending'
-FROM ops_artifact.workshop_group g WHERE g.name = 'EPHI Surveillance'
+FROM ops_artifact.workshop_group g WHERE g.name = 'Surveillance Unit'
 ON CONFLICT (group_id, invitee) DO NOTHING;
 
 -- (2) join-request from genet.e to bini's group → bini's inbox (request)
