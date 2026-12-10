@@ -47,6 +47,26 @@ function humaniseRole(code: string): string {
     .join(' ');
 }
 
+/* ---- Superset "further exploration" deep-link (role-gated external tool) ----
+ * Visible ONLY to data analysts (R-CONS-ANA) and super users (R-SUPER). Opens the
+ * already-deployed Superset behind the shared moh-staff Keycloak session, so the
+ * click auto-logs-in with no second prompt. SUPERSET_PAGE_SLUG maps each BI page to
+ * a matching Superset dashboard slug so the link lands on content for the page the
+ * user is on; an unmapped page opens Superset home (still logged in). The slug map is
+ * populated as the per-page Superset dashboards are published. */
+const SUPERSET_ROLES = ['R-SUPER', 'R-CONS-ANA'];
+const SUPERSET_PAGE_SLUG: Record<string, string> = {
+  // overview / disease / resource / control-tower / service / export
+  // filled in as per-page Superset dashboards are published.
+};
+function supersetHref(pageId: string): string {
+  const host = (typeof window !== 'undefined' && window.location.host) || '';
+  const base = `https://superset.${host.replace(/^internal-bi\./, '')}`;
+  const login = `${base}/login/keycloak`;
+  const slug = SUPERSET_PAGE_SLUG[pageId];
+  return slug ? `${login}?next=${encodeURIComponent(`/superset/dashboard/${slug}/`)}` : login;
+}
+
 export default function Topbar() {
   const { app, state, setNotifPanel, setActive } = useBiApp();
   const { user, logout } = useAuth();
@@ -59,6 +79,9 @@ export default function Topbar() {
   const displayName = user?.full_name || user?.username || 'Signed in';
   const displayRole = (user?.primary_role && ROLE_TITLES[user.primary_role]) ||
                       (user?.primary_role ? humaniseRole(user.primary_role) : '');
+  // Role-gated "explore in Superset" affordance (analysts + super users only).
+  const supersetRoles = user?.roles ?? (user?.primary_role ? [user.primary_role] : []);
+  const showSuperset = supersetRoles.some(r => SUPERSET_ROLES.includes(r));
   return (
     <header className="bi-topbar">
       <div className="tb-title">
@@ -68,6 +91,21 @@ export default function Topbar() {
         )}
       </div>
       <div className="tb-actions">
+        {showSuperset && (
+          <a className="btn btn-sm btn-ghost tb-superset"
+             href={supersetHref(state.active)} target="_blank" rel="noreferrer"
+             title="Explore this data further in Superset (analyst tooling)"
+             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18" />
+              <rect x="7" y="11" width="3" height="6" />
+              <rect x="12" y="7" width="3" height="10" />
+              <rect x="17" y="13" width="3" height="4" />
+            </svg>
+            <span>Explore in Superset</span>
+          </a>
+        )}
         <button className="tb-iconbtn" onClick={() => setNotifPanel(!state.notifPanel)} title="Alert notifications" style={{ position: 'relative' }}>
           <svg className="ico"><use href="#i-bell" /></svg>
           {state.alertNotifUnread > 0 && (
