@@ -1,0 +1,57 @@
+# Mailpit — the demo SMTP sink for ALL outbound mail on the demo cluster.
+#
+# Both mail paths are pointed here so the demo can SHOW mail actually landing
+# without anything leaving the box:
+#   - the gateway alert evaluator (routes/alerts.py -> app/mailer.py) emails a
+#     subscription owner when a metric crosses their threshold;
+#   - Alertmanager (observability) emails on infrastructure alerts when
+#     AM_EMAIL_ENABLED=1.
+# Point SMTP_* (gateway + Alertmanager smarthost) at mailpit:1025 and read the
+# inbox at :8025. No auth, ephemeral (emptyDir) — a lab sink, never a real relay.
+# In production, point SMTP_* at a real relay and drop this manifest.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  namespace: nhdw
+  labels: { app: mailpit, tier: platform }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: mailpit } }
+  template:
+    metadata: { labels: { app: mailpit, tier: platform } }
+    spec:
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.21
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: smtp, containerPort: 1025 }
+            - { name: http, containerPort: 8025 }
+          env:
+            - { name: MP_MAX_MESSAGES, value: "500" }
+            - { name: MP_SMTP_AUTH_ACCEPT_ANY, value: "1" }
+            - { name: MP_SMTP_AUTH_ALLOW_INSECURE, value: "1" }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8025 }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests: { cpu: "10m", memory: "24Mi" }
+            limits:   { cpu: "250m", memory: "128Mi" }
+      volumes:
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: nhdw
+  labels: { app: mailpit, tier: platform }
+spec:
+  selector: { app: mailpit }
+  ports:
+    - { name: smtp, port: 1025, targetPort: 1025 }
+    - { name: http, port: 8025, targetPort: 8025 }

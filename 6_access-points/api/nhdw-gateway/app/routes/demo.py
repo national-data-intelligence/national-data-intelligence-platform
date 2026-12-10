@@ -41,10 +41,12 @@ import time
 import uuid
 from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, Body, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from . import profile as profile_route
+from .. import demo_overlay, mailer
 from ..settings import settings
 
 log = logging.getLogger("gateway.demo")
@@ -358,7 +360,78 @@ ACTIONS: list[dict[str, Any]] = [
         "blast_radius": "writes incident rows; deduped by fingerprint, so a re-run "
                         "updates rather than accumulates",
     },
+    {
+        "id": "scenario-outbreak",
+        "label": "Inject a disease-outbreak event",
+        "description": "Raises a live outbreak signal (default: Cholera in Oromia) that "
+                       "appears on the Disease Surveillance page and fires an alert email. "
+                       "Optional body: {disease_code, disease_label, region_id, region_name, "
+                       "magnitude, email}.",
+        "deep_link": "/#disease",
+        "reversible": True,
+        "blast_radius": "read-layer overlay only (ops_workspace.demo_scenario); the real "
+                        "marts are untouched. 'Clear demo scenarios' removes it. Sends one "
+                        "alert email to the on-box mock inbox (Mailpit).",
+    },
+    {
+        "id": "scenario-infra",
+        "label": "Inject an infrastructure event",
+        "description": "Takes a non-critical platform component offline (scales it to 0) so "
+                       "the admin Topology lights it up as down and an infra alert email is "
+                       "sent. Optional body: {target, component, email}.",
+        "deep_link": "/admin/topology",
+        "reversible": True,
+        "blast_radius": "scales ONE deployment to 0 (default dbt-docs — a docs viewer, not a "
+                        "data-path service). 'Clear demo scenarios' scales it back up. Sends "
+                        "one alert email to the on-box mock inbox (Mailpit).",
+    },
+    {
+        "id": "scenario-clear",
+        "label": "Clear demo scenarios",
+        "description": "Removes every active demo scenario overlay and scales any downed "
+                       "infra component back up — the dashboards snap back to the true "
+                       "warehouse.",
+        "deep_link": "/",
+        "reversible": True,
+        "blast_radius": "deletes demo_scenario rows and restores replica counts; no real "
+                        "data is affected either way.",
+    },
 ]
+
+
+# Default alert recipients (overridable per-call via the action body). Mail is
+# redirected to the on-box Mailpit sink on the demo cluster, so these never reach
+# a real inbox — they are the "to" line shown on screen.
+_DEF_OUTBREAK_EMAIL = getattr(settings, "DEMO_ALERT_EMAIL", "") or "idsr-duty@moh.gov.et"
+_DEF_INFRA_EMAIL = getattr(settings, "DEMO_ALERT_EMAIL", "") or "platform-ops@moh.gov.et"
+# Infra target: a deliberately non-critical deployment to take offline for the demo.
+_DEF_INFRA_TARGET = getattr(settings, "DEMO_INFRA_TARGET", "") or "dbt-docs"
+
+
+async def _scale(name: str, replicas: int, ns: str | None = None) -> bool:
+    """Set replicas on a Deployment via the gateway's in-cluster ServiceAccount
+    (reuses topology's kube helpers). Best-effort: a failure is logged, never
+    raised, so the rest of the demo action still runs."""
+    try:
+        from . import topology
+        api = topology._kube_api()
+        token = topology._kube_token()
+        if not api or not token:
+            return False
+        ns = ns or topology._kube_ns()
+        url = f"{api}/apis/apps/v1/namespaces/{ns}/deployments/{name}/scale"
+        patch = {"spec": {"replicas": max(0, min(20, int(replicas)))}}
+        headers = {"Authorization": f"Bearer {token}",
+                   "Content-Type": "application/strategic-merge-patch+json"}
+        async with httpx.AsyncClient(timeout=8, verify=topology._kube_ca()) as c:
+            r = await c.patch(url, json=patch, headers=headers)
+        if r.status_code >= 400:
+            log.warning("demo scale %s->%s rejected: %s", name, replicas, r.text[:200])
+            return False
+        return True
+    except Exception:                                           # noqa: BLE001
+        log.warning("demo scale %s->%s failed", name, replicas, exc_info=True)
+        return False
 
 
 @router.get("/actions")
@@ -368,6 +441,7 @@ async def list_actions() -> dict[str, Any]:
 
 @router.post("/action/{action_id}")
 async def run_action(action_id: str,
+                     body: dict[str, Any] | None = Body(default=None),
                      x_demo_token: str | None = Header(default=None,
                                                        alias="X-Demo-Token")) -> dict[str, Any]:
     _require_control(x_demo_token)
@@ -389,6 +463,71 @@ async def run_action(action_id: str,
             _stage(job, "run", "done",
                    f"{summary.get('findings', 0)} findings · "
                    f"{summary.get('open_flags', 0)} open")
+        elif action_id == "scenario-outbreak":
+            b = body or {}
+            disease = str(b.get("disease_code") or "CHOL")
+            dlabel = str(b.get("disease_label") or "Cholera")
+            region = str(b.get("region_id") or "OR")
+            region_name = str(b.get("region_name") or {
+                "OR": "Oromia", "SO": "Somali", "AM": "Amhara", "TI": "Tigray",
+                "AF": "Afar", "AA": "Addis Ababa", "DD": "Dire Dawa",
+                "SN": "SNNPR", "BG": "Benishangul-Gumuz", "GA": "Gambela",
+                "HA": "Harari", "SW": "South West"}.get(region, region))
+            magnitude = int(b.get("magnitude") or 1200)
+            recipient = str(b.get("email") or _DEF_OUTBREAK_EMAIL).strip()
+            await demo_overlay.set_scenario(
+                demo_overlay.KIND_DISEASE, f"{disease}:{region}",
+                {"disease_code": disease, "disease_label": dlabel, "region_id": region,
+                 "region_name": region_name, "magnitude": magnitude,
+                 "weeks": int(b.get("weeks") or 2), "cfr_pct": float(b.get("cfr_pct") or 1.8)},
+                label=f"{dlabel} outbreak — {region_name}", by="demo-console")
+            subject = f"IDSR ALERT: {dlabel} outbreak signal — {region_name}"
+            text = (f"An IDSR outbreak signal has crossed the alert threshold.\n\n"
+                    f"Disease:   {dlabel} ({disease})\n"
+                    f"Region:    {region_name} ({region})\n"
+                    f"New cases (latest week): ~{magnitude}\n"
+                    f"Status:    ACTIVE — field investigation recommended.\n\n"
+                    f"View: https://internal-bi.20.84.70.78.nip.io/#disease\n"
+                    f"— NHDW disease-surveillance alerting")
+            sent = await mailer.send(recipient, subject, text)
+            _stage(job, "run", "done",
+                   f"outbreak overlay live ({dlabel} / {region_name}); alert email → "
+                   f"{recipient} ({'sent' if sent else 'send failed'})")
+        elif action_id == "scenario-infra":
+            b = body or {}
+            target = str(b.get("target") or _DEF_INFRA_TARGET)
+            component = str(b.get("component") or target)
+            recipient = str(b.get("email") or _DEF_INFRA_EMAIL).strip()
+            scaled = await _scale(target, 0)
+            await demo_overlay.set_scenario(
+                demo_overlay.KIND_INFRA, target,
+                {"target": target, "component": component, "prev_replicas": 1},
+                label=f"Infrastructure event — {component} offline", by="demo-console")
+            subject = f"INFRASTRUCTURE ALERT: {component} is DOWN"
+            text = (f"A platform component has gone unreachable.\n\n"
+                    f"Component:  {component}\n"
+                    f"Deployment: {target}\n"
+                    f"State:      0 replicas available\n"
+                    f"The topology view shows the component offline; operator action or "
+                    f"auto-recovery required.\n\n"
+                    f"View: https://admin.20.84.70.78.nip.io/#topology\n"
+                    f"— NHDW platform monitoring")
+            sent = await mailer.send(recipient, subject, text)
+            _stage(job, "run", "done",
+                   f"{component} scaled to 0 ({'ok' if scaled else 'scale failed'}); "
+                   f"alert email → {recipient} ({'sent' if sent else 'send failed'})")
+        elif action_id == "scenario-clear":
+            cleared = await demo_overlay.clear()
+            restored: list[str] = []
+            for s in cleared:
+                if s.get("kind") == demo_overlay.KIND_INFRA:
+                    tgt = (s.get("params") or {}).get("target")
+                    if tgt:
+                        if await _scale(tgt, int((s.get("params") or {}).get("prev_replicas", 1))):
+                            restored.append(tgt)
+            _stage(job, "run", "done",
+                   f"cleared {len(cleared)} scenario(s)"
+                   + (f"; restored {', '.join(restored)}" if restored else ""))
         _finish(job, "succeeded")
     except Exception as exc:                                    # noqa: BLE001
         log.exception("demo: action %s failed", action_id)

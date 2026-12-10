@@ -49,7 +49,7 @@ spec:
                 smtp_from: "${SMTP_FROM:-alerts@nhdw.moh.gov.et}"
                 smtp_auth_username: "${SMTP_USER}"
                 smtp_auth_password: "${SMTP_PASS:-}"
-                smtp_require_tls: true
+                smtp_require_tls: ${SMTP_REQUIRE_TLS:-true}
               route:
                 group_by: ["alertname", "service"]
                 group_wait: 30s
@@ -65,7 +65,7 @@ spec:
                   email_configs:
                     - to: "${SMTP_USER}"
                       send_resolved: true
-                      require_tls: true
+                      require_tls: ${SMTP_REQUIRE_TLS:-true}
               inhibit_rules:
                 - source_matchers: [ 'severity = "critical"' ]
                   target_matchers: [ 'severity = "warning"' ]
@@ -98,6 +98,9 @@ spec:
             - { name: SMTP_USER, valueFrom: { secretKeyRef: { name: smtp-secrets, key: SMTP_USER, optional: true } } }
             - { name: SMTP_PASS, valueFrom: { secretKeyRef: { name: smtp-secrets, key: SMTP_PASS, optional: true } } }
             - { name: SMTP_FROM, valueFrom: { secretKeyRef: { name: smtp-secrets, key: SMTP_FROM, optional: true } } }
+            # Demo sink (Mailpit) speaks plaintext SMTP — SMTP_TLS=false in smtp-secrets
+            # turns off require_tls so the smarthost is reachable. Defaults true (real relay).
+            - { name: SMTP_REQUIRE_TLS, valueFrom: { secretKeyRef: { name: smtp-secrets, key: SMTP_TLS, optional: true } } }
           volumeMounts:
             - { name: config, mountPath: /rendered }
       containers:
