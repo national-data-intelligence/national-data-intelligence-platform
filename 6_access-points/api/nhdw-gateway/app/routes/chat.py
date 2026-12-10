@@ -211,8 +211,35 @@ async def _compute_user_tools(dashboard_id: str, user: UserCtx,
         if req_cap and req_cap not in caps:
             rejected_reasons.append(f"{t['id']}: missing capability '{req_cap}'")
             continue
-        exposed.append(t)
+        exposed.append(_enrich_tool(t))
     return exposed, rejected_reasons
+
+
+def _enrich_tool(t: dict) -> dict:
+    """Request-time description enrichment. For `author_alert` we inject the
+    LIVE metric catalogue (keys + scope option values + threshold kinds) into
+    the tool description so the model emits CANONICAL metric keys / scope values
+    rather than free text. The cached catalogue dict is never mutated — we work
+    on a copy."""
+    if t.get("id") != "author_alert":
+        return t
+    from .. import alert_metrics
+    lines = ["", "METRIC CATALOGUE — use these EXACT metric keys and scope values:"]
+    for m in alert_metrics.catalogue():
+        th = m["threshold"]
+        rng = (f"{th['min']}..{th['max']}" if th["max"] is not None
+               else f">= {th['min']}")
+        dims = []
+        for d in m["scope_dims"]:
+            vals = "|".join(o["value"] for o in d["options"]) if d["options"] else "<any>"
+            dims.append(f"{d['key']} ({d['label']}): {vals}|all")
+        lines.append(
+            f"- metric='{m['key']}' — {m['label']} (unit {m['unit']}, "
+            f"threshold {th['kind']} {rng}, default op '{m['default_op']}'); "
+            f"scope dims → " + " ; ".join(dims))
+    t2 = dict(t)
+    t2["description"] = (t.get("description", "") + "\n" + "\n".join(lines))
+    return t2
 
 
 def _to_ollama_tools(catalogue: list[dict]) -> list[dict]:
@@ -323,10 +350,44 @@ async def _exec_describe_mart(args: dict, user: UserCtx) -> dict:
             "columns": result.get("rows") or result.get("columns") or []}
 
 
+async def _exec_author_alert(args: dict, user: UserCtx) -> dict:
+    """Create an alert subscription for the SIGNED-IN user over any metric in
+    the registry. Validates the proposed rule against app/alert_metrics (via the
+    same validate_rule the REST create path uses) and then creates it through
+    the EXISTING in-process subscription-create endpoint — identical auth +
+    upsert + audit as a UI-authored subscription. The subscription is always
+    owner-scoped (notifies the caller only); the chip never sets a recipient."""
+    from .alerts import create_subscription, AlertSubIn   # lazy: avoid route-cycle
+    if not getattr(user, "kc_sub", None):
+        return {"ok": False, "error": "you must be signed in to create an alert"}
+    a = args or {}
+    scope = {str(k): str(v) for k, v in (a.get("scope") or {}).items()}
+    op = (str(a.get("op")).strip() or None) if a.get("op") is not None else None
+    try:
+        body = AlertSubIn(
+            metric=str(a.get("metric") or "alarm_probability"),
+            scope=scope, op=op, threshold=a.get("threshold"),
+            cadence=str(a.get("cadence") or "realtime"))
+    except Exception as exc:                               # noqa: BLE001 (pydantic)
+        return {"ok": False, "error": f"invalid alert rule: {exc}"}
+    try:
+        sub = await create_subscription(user=user, body=body)
+    except HTTPException as exc:
+        return {"ok": False, "error": exc.detail, "status": exc.status_code}
+    scope_txt = ", ".join(f"{k}={v}" for k, v in (sub.get("scope") or {}).items()
+                          if v and v != "all") or "all"
+    return {"ok": True, "subscription": sub,
+            "confirmation": (f"Alert created: {sub.get('metric_label')} "
+                             f"{sub.get('op')} {sub.get('threshold')}"
+                             f"{sub.get('unit') or ''} where {scope_txt} "
+                             f"({sub.get('cadence')}). You'll be emailed when it fires.")}
+
+
 GATEWAY_EXECUTORS = {
     "run_sql":       _exec_run_sql,
     "list_marts":    _exec_list_marts,
     "describe_mart": _exec_describe_mart,
+    "author_alert":  _exec_author_alert,
 }
 
 

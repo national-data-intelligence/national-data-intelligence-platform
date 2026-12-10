@@ -1,10 +1,11 @@
-"""alert_evaluation — fires disease-surveillance alert notifications.
+"""alert_evaluation — fires metric alert notifications.
 
-Every active ``ops_workspace.subscription`` is matched against the LATEST
-forecast's alarm probability (the same signal the dz-* disease widgets render);
-a crossing writes an owner-scoped ``ops_workspace.alert_notification``
-(idempotent per forecast week) and best-effort emails the owner via the
-centralised gateway mailer (external Google SMTP relay).
+Every active ``ops_workspace.subscription`` is matched against its METRIC's
+latest signal (the metric registry in the gateway — disease outbreak alarm
+probability, the commodity stockout rate, months-of-supply, …); a crossing
+writes an owner-scoped ``ops_workspace.alert_notification`` (idempotent per
+signal period) and best-effort emails the owner via the centralised gateway
+mailer (external Google SMTP relay).
 
 The matching + firing logic lives in the GATEWAY (``routes/alerts.py`` →
 ``POST /api/alerts/evaluate``) — the one place that already owns the

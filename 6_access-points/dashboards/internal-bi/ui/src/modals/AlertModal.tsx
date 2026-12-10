@@ -1,36 +1,90 @@
 /**
- * Alert-subscription modal — REAL backend (/gw/alerts/subscriptions).
+ * Alert-subscription modal — REAL backend (/gw/alerts/subscriptions), now
+ * METRIC-DRIVEN. The alertable metrics come from GET /gw/alerts/metrics (the
+ * server-side registry: disease outbreak probability, commodity stockout rate,
+ * months of supply, …), so this one form authors an alert over ANY metric, not
+ * just disease. The scope fields + threshold unit are rendered dynamically from
+ * the chosen metric's catalogue entry.
  *
- * Self-subscription: "notify ME when alarm probability on <disease × geography>
- * crosses <threshold>". The recipient is the signed-in user's own email (the
- * evaluator resolves it) — NOT arbitrary addresses. That is the correct, secure
- * model: free-form recipient emails are an abuse vector (subscribe a victim to
- * spam) and need verification; team notification, if wanted, belongs as a
- * Keycloak-group feature, not this form. Opened from the topbar bell or a
- * disease widget's Subscribe button (host.openSubscribe pre-fills disease+geo).
- * CRUD via authFetch; biApp.loadAlertSubs() refreshes the cache that drives the
- * list + the topbar badge.
+ * Self-subscription: "notify ME when <metric> on <scope> crosses <threshold>".
+ * The recipient is the signed-in user's own email (the evaluator resolves it) —
+ * NOT arbitrary addresses (free-form recipients are an abuse vector that needs
+ * verification; team notification belongs to a Keycloak-group feature). Opened
+ * from the topbar bell or a disease widget's Subscribe button (host.openSubscribe
+ * pre-fills disease+region on the disease metric). CRUD via authFetch;
+ * biApp.loadAlertSubs() refreshes the cache that drives the list + topbar badge.
+ *
+ * "Let the assistant set this up" hands authoring to the chip (ChatbotPanel),
+ * which translates plain language into a rule against the same registry.
  */
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useBiApp } from '../useBiApp';
-import { REGIONS, DISEASES, scopeLabels } from '../biApp';
 import { authFetch } from '../api/useAuth';
+
+type ScopeDim = { key: string; label: string; free_text: boolean; options: { value: string; label: string }[] };
+type ThresholdSpec = { kind: string; min: number; max: number | null; step: number; default: number; display: string };
+type Metric = {
+  key: string; label: string; unit: string; description: string;
+  default_op: string; ops: string[]; threshold: ThresholdSpec; scope_dims: ScopeDim[];
+};
+
+const OP_LABEL: Record<string, string> = { '>=': '≥', '>': '>', '<=': '≤', '<': '<' };
 
 export default function AlertModal() {
   const { state, app, setAlertModal } = useBiApp();
-  const [disease, setDisease] = useState<string>(app.alertDisease || 'all');
-  const [geography, setGeography] = useState<string>(app.alertGeo || 'all');
-  const [threshold, setThreshold] = useState<number>(app.alertThresh ?? 0.6);
+  const [metrics, setMetrics] = useState<Metric[] | null>(null);
+  const [metricKey, setMetricKey] = useState<string>('alarm_probability');
+  const [scope, setScope] = useState<Record<string, string>>({});
+  const [op, setOp] = useState<string>('>=');
+  const [threshold, setThreshold] = useState<number>(0.6);
   const [cadence, setCadence] = useState<string>(app.alertNotify || 'realtime');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string>('');
 
+  const metric = useMemo(() => metrics?.find(m => m.key === metricKey) || null, [metrics, metricKey]);
+
+  // Load the registry once; seed the form from the click context (disease
+  // widgets pre-fill disease+region on the disease metric).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await authFetch('/gw/alerts/metrics');
+        const j = r.ok ? await r.json() : { metrics: [] };
+        if (cancelled) return;
+        const ms: Metric[] = j.metrics || [];
+        setMetrics(ms);
+        const m = ms.find(x => x.key === 'alarm_probability') || ms[0];
+        if (m) applyMetric(m, { disease: app.alertDisease || 'all', geography: app.alertGeo || 'all' });
+      } catch { if (!cancelled) setMetrics([]); }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function applyMetric(m: Metric, seed?: Record<string, string>) {
+    setMetricKey(m.key);
+    setOp(m.default_op);
+    setThreshold(m.threshold.default);
+    const s: Record<string, string> = {};
+    for (const d of m.scope_dims) s[d.key] = (seed && seed[d.key]) || 'all';
+    setScope(s);
+  }
+  function onMetricChange(key: string) {
+    const m = metrics?.find(x => x.key === key); if (m) applyMetric(m);
+  }
+
+  const isPercent = metric?.threshold.display === 'percent';
+  const unitSuffix = metric ? (metric.unit === '%' ? '%' : ` ${metric.unit}`) : '';
+  const thrDisplay = isPercent ? `${(threshold * 100).toFixed(0)}%` : `${threshold}${unitSuffix}`;
+
   async function subscribe() {
+    if (!metric) return;
     setBusy(true); setMsg('');
     try {
       const r = await authFetch('/gw/alerts/subscriptions', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ disease, geography, metric: 'alarm_probability', op: '>=', threshold, cadence }),
+        body: JSON.stringify({ metric: metric.key, scope, op, threshold, cadence }),
       });
       if (!r.ok) { const j = await r.json().catch(() => ({})); setMsg(j.detail || `Could not subscribe (${r.status}).`); }
       else { setMsg('✓ Subscribed. You’ll be emailed when this alert fires.'); await app.loadAlertSubs(); }
@@ -49,45 +103,100 @@ export default function AlertModal() {
     await app.loadAlertSubs();
   }
 
+  // Hand off to the assistant chip: open it with a plain-language starter built
+  // from the current form so the user can tweak + send for guided authoring.
+  function askAssistant() {
+    const parts: string[] = [];
+    for (const d of metric?.scope_dims || []) {
+      const v = scope[d.key];
+      if (v && v !== 'all') {
+        const opt = d.options.find(o => o.value === v);
+        parts.push(`${d.label.toLowerCase()} ${opt?.label || v}`);
+      }
+    }
+    const where = parts.length ? ` for ${parts.join(' and ')}` : '';
+    const prompt = `Set up an alert: notify me when ${metric?.label || 'this metric'}${where} is ${OP_LABEL[op] || op} ${thrDisplay}.`;
+    setAlertModal(false);
+    window.dispatchEvent(new CustomEvent('nhdw-assistant-open', { detail: { prompt } }));
+  }
+
   const subs: any[] = state.alertSubs || [];
+  const scopeSummary = (s: any): string => {
+    const sc = s.scope || {};
+    const vals = Object.entries(sc)
+      .filter(([, v]) => v && v !== 'all')
+      .map(([, v]) => String(v));
+    return vals.length ? vals.join(' · ') : 'All in scope';
+  };
+  const thrSummary = (s: any): string => {
+    const t = Number(s.threshold ?? 0);
+    return (s.unit === '%') ? `${(t * 100).toFixed(0)}%` : `${t}${s.unit ? ' ' + s.unit : ''}`;
+  };
 
   return (
     <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) setAlertModal(false); }}>
-      <div className="modal" style={{ maxWidth: '640px' }}>
+      <div className="modal" style={{ maxWidth: '660px' }}>
         <div className="modal-hdr">
           <h2><svg className="ico"><use href="#i-bell" /></svg> Alert subscriptions</h2>
-          <p>Get an email when alarm probability crosses your threshold, sent to your own account.</p>
+          <p>Get an email when a metric you care about crosses your threshold, sent to your own account.</p>
         </div>
         <div className="modal-body">
 
-          <div className="grid grid-2 gap-lg">
-            <div className="field-group">
-              <label>1 · Disease</label>
-              <select value={disease} onChange={(e) => setDisease(e.target.value)}>
-                <option value="all">All diseases in scope</option>
-                {DISEASES.map((d: any) => <option key={d.key} value={d.key}>{d.name}</option>)}
-              </select>
-            </div>
-            <div className="field-group">
-              <label>2 · Geography</label>
-              <select value={geography} onChange={(e) => setGeography(e.target.value)}>
-                <option value="all">{scopeLabels.allGeography} (national)</option>
-                {REGIONS.map((r: { code: string; name: string }) => <option key={r.code} value={r.code}>{r.name}</option>)}
-              </select>
-            </div>
+          <div className="field-group">
+            <label>1 · Metric</label>
+            <select value={metricKey} onChange={(e) => onMetricChange(e.target.value)} disabled={!metrics}>
+              {(metrics || []).map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+            {metric && <div className="text-xs muted" style={{ marginTop: '0.25rem' }}>{metric.description}</div>}
           </div>
+
+          {/* Dynamic scope fields for the selected metric */}
+          {metric && metric.scope_dims.length > 0 && (
+            <div className={`grid gap-lg ${metric.scope_dims.length > 1 ? 'grid-2' : ''}`}>
+              {metric.scope_dims.map((d, i) => (
+                <div className="field-group" key={d.key}>
+                  <label>{i + 2} · {d.label}</label>
+                  {d.free_text ? (
+                    <input value={scope[d.key] === 'all' ? '' : (scope[d.key] || '')} placeholder={`Any ${d.label.toLowerCase()}`}
+                           onChange={(e) => setScope({ ...scope, [d.key]: e.target.value.trim() || 'all' })} />
+                  ) : (
+                    <select value={scope[d.key] || 'all'} onChange={(e) => setScope({ ...scope, [d.key]: e.target.value })}>
+                      <option value="all">All {d.label.toLowerCase()}</option>
+                      {d.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="grid grid-2 gap-lg">
             <div className="field-group">
-              <label>3 · Alert threshold · <strong>{(threshold * 100).toFixed(0) + '%'}</strong> alarm probability</label>
-              <input type="range" min="0.10" max="0.95" step="0.05" value={String(threshold)}
-                     onChange={(e) => setThreshold(Number(e.target.value))} style={{ width: '100%' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--ink-4)', marginTop: '0.2rem' }}>
-                <span>10%</span><span>50%</span><span>95%</span>
+              <label>Condition · <strong>{OP_LABEL[op] || op} {thrDisplay}</strong></label>
+              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                <select value={op} onChange={(e) => setOp(e.target.value)} style={{ width: '5.5rem' }}>
+                  {(metric?.ops || ['>=', '>', '<=', '<']).map(o => <option key={o} value={o}>{OP_LABEL[o] || o}</option>)}
+                </select>
+                {isPercent ? (
+                  <input type="range" min={metric?.threshold.min ?? 0} max={metric?.threshold.max ?? 1}
+                         step={metric?.threshold.step ?? 0.05} value={String(threshold)}
+                         onChange={(e) => setThreshold(Number(e.target.value))} style={{ flex: 1 }} />
+                ) : (
+                  <input type="number" min={metric?.threshold.min ?? 0}
+                         max={metric?.threshold.max ?? undefined} step={metric?.threshold.step ?? 1}
+                         value={String(threshold)} onChange={(e) => setThreshold(Number(e.target.value))}
+                         style={{ flex: 1 }} />
+                )}
               </div>
+              {isPercent && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--ink-4)', marginTop: '0.2rem' }}>
+                  <span>{((metric?.threshold.min ?? 0) * 100).toFixed(0)}%</span>
+                  <span>{((metric?.threshold.max ?? 1) * 100).toFixed(0)}%</span>
+                </div>
+              )}
             </div>
             <div className="field-group">
-              <label>4 · Frequency</label>
+              <label>Frequency</label>
               <div className="seg" style={{ width: '100%' }}>
                 {['realtime', 'daily', 'weekly'].map(c => (
                   <button key={c} className={cadence === c ? 'active' : ''} onClick={() => setCadence(c)} style={{ flex: 1 }}>
@@ -98,9 +207,12 @@ export default function AlertModal() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <button className="btn btn-primary" onClick={subscribe} disabled={busy}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn btn-primary" onClick={subscribe} disabled={busy || !metric}>
               <svg className="ico"><use href="#i-plus" /></svg> {busy ? 'Subscribing…' : 'Subscribe'}
+            </button>
+            <button className="btn btn-ghost" onClick={askAssistant} disabled={!metric} title="Describe the alert in plain language and let the assistant set it up">
+              ✨ Let the assistant set this up
             </button>
             <span className="text-xs muted">Notifications go to your account email.</span>
           </div>
@@ -116,11 +228,11 @@ export default function AlertModal() {
                 {subs.map((s: any) => (
                   <div key={s.id} className="sub-row" style={{ opacity: s.status === 'paused' ? 0.55 : 1 }}>
                     <span className="sub-meta">
-                      <span>{app.diseaseLabelForSub?.(s.disease)}</span>
+                      <span>{s.metric_label || s.metric}</span>
                       <span className="sep">·</span>
-                      <span>{s.geography === 'all' ? scopeLabels.allGeography : s.geography}</span>
+                      <span>{scopeSummary(s)}</span>
                       <span className="sep">·</span>
-                      <span>≥ <strong>{((s.threshold ?? 0) * 100).toFixed(0) + '%'}</strong></span>
+                      <span>{OP_LABEL[s.op] || s.op || '≥'} <strong>{thrSummary(s)}</strong></span>
                       <span className="sep">·</span>
                       <span>{app.notifyLabelForSub?.(s.cadence)}</span>
                       {s.status === 'paused' && <><span className="sep">·</span><span className="text-xs muted">paused</span></>}
@@ -137,7 +249,7 @@ export default function AlertModal() {
                 ))}
               </div>
             ) : (
-              <p className="muted text-sm">No subscriptions yet. Set the scope above and click Subscribe.</p>
+              <p className="muted text-sm">No subscriptions yet. Pick a metric and condition above and click Subscribe.</p>
             )}
           </div>
 

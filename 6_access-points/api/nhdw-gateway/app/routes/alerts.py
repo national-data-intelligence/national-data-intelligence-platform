@@ -23,8 +23,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import UserCtx, get_user
 from ..settings import settings
-from ..fetchers import _ml_latest_run
-from .. import ops_db, trino_client, mailer
+from .. import ops_db, mailer, alert_metrics
 # Admin surfaces gated by RBAC capability, NOT opa.decide (no rego rule for
 # admin.* verbs → denies under OPA_ENFORCE). opa.decide stays imported for any
 # data-plane use.
@@ -215,39 +214,63 @@ async def delete_routing_rule(
 # manager (st-alert-subs) both drive these. Fired notifications land in
 # ops_workspace.alert_notification (evaluator DAG, P3.1 slice 2).
 
+# A subscription is now authored over ANY alertable metric (see
+# app/alert_metrics.py), not just disease. The firing rule is
+# {metric, scope:{dim:value,…}, op, threshold, cadence}. The legacy
+# disease/geography top-level fields stay accepted (the disease widgets +
+# older clients still send them) and are folded into `scope` on write, so
+# existing disease subscriptions validate + fire unchanged.
 class AlertSubIn(BaseModel):
-    disease:   str   = Field(default="all", max_length=60)
-    geography: str   = Field(default="all", max_length=80)
     metric:    str   = Field(default="alarm_probability", max_length=60)
-    op:        str   = Field(default=">=", pattern=r"^(>=|>|<=|<)$")
-    threshold: float = Field(ge=0, le=1)
+    scope:     dict[str, str] = Field(default_factory=dict)
+    op:        str | None = Field(default=None, pattern=r"^(>=|>|<=|<)$")
+    threshold: float
     cadence:   str   = Field(default="realtime",
                              pattern="^(realtime|daily|weekly)$")
+    # legacy fields (disease-widget Subscribe button / older callers)
+    disease:   str | None = Field(default=None, max_length=60)
+    geography: str | None = Field(default=None, max_length=80)
 
 
 class AlertSubPatch(BaseModel):
     status: str = Field(pattern="^(active|paused)$")
 
 
-def _signature(disease: str, geography: str, metric: str) -> str:
-    """Stable identity for dedup: one subscription per (owner, disease, geo,
-    metric). Re-subscribing the same scope updates it rather than duplicating."""
-    return f"disease:{disease}|geo:{geography}|metric:{metric}"
+def _signature(metric: str, scope: dict[str, str]) -> str:
+    """Stable identity for dedup: one subscription per (owner, metric, scope).
+    Re-subscribing the same scope updates it rather than duplicating. The
+    disease metric keeps its ORIGINAL signature format so already-stored disease
+    rows upsert in place rather than forking a duplicate."""
+    if metric == "alarm_probability":
+        return (f"disease:{scope.get('disease', 'all')}"
+                f"|geo:{scope.get('geography', 'all')}|metric:{metric}")
+    md = alert_metrics.get(metric)
+    dims = md.scope_dims if md else ()
+    parts = "|".join(f"{d.key}:{scope.get(d.key, 'all')}" for d in dims)
+    return f"metric:{metric}|{parts}"
 
 
-def _shape_sub(r: dict[str, Any]) -> dict[str, Any]:
+def _parse_spec(r: dict[str, Any]) -> dict[str, Any]:
     import json as _json
     spec = r.get("trigger_spec")
     if isinstance(spec, str):
         try: spec = _json.loads(spec)
         except Exception: spec = {}
-    spec = spec or {}
+    return spec or {}
+
+
+def _shape_sub(r: dict[str, Any]) -> dict[str, Any]:
+    spec = _parse_spec(r)
+    metric = spec.get("metric", "alarm_probability")
+    md = alert_metrics.get(metric)
+    scope = alert_metrics.effective_scope(spec, md) if md else dict(spec.get("scope") or {})
     return {
         "id":            str(r["id"]),
-        "disease":       spec.get("disease", "all"),
-        "geography":     spec.get("geography", "all"),
-        "metric":        spec.get("metric", "alarm_probability"),
-        "op":            spec.get("op", ">="),
+        "metric":        metric,
+        "metric_label":  md.label if md else metric,
+        "unit":          md.unit if md else "",
+        "scope":         scope,
+        "op":            spec.get("op", md.default_op if md else ">="),
         "threshold":     spec.get("threshold"),
         "cadence":       spec.get("cadence", "realtime"),
         "channels":      list(r.get("channels") or ["email"]),
@@ -255,7 +278,21 @@ def _shape_sub(r: dict[str, Any]) -> dict[str, Any]:
         "created_at":    r["created_at"].isoformat() if r.get("created_at") else None,
         "last_fired_at": r["last_fired_at"].isoformat() if r.get("last_fired_at") else None,
         "fire_count":    r.get("fire_count", 0),
+        # legacy keys — the disease modal + st-alert-subs still read these.
+        "disease":       scope.get("disease", "all"),
+        "geography":     scope.get("geography", scope.get("region", "all")),
     }
+
+
+@router.get("/metrics")
+async def alert_metric_catalogue(
+        user: UserCtx = Depends(get_user)) -> dict[str, Any]:
+    """The declarative catalogue of alertable metrics (app/alert_metrics.py):
+    key, label, unit, the mart it reads, the scope dimensions it supports (with
+    option lists), the default comparator and the threshold bounds/kind. Drives
+    the internal-bi + admin alert-authoring surfaces and the assistant chip.
+    Authenticated-only; it is catalogue metadata, not data."""
+    return {"metrics": alert_metrics.catalogue()}
 
 
 @router.get("/subscriptions")
@@ -287,10 +324,27 @@ async def create_subscription(
     if not user.kc_sub:
         raise HTTPException(401, "authenticated session required")
     import json as _json
-    sig = _signature(body.disease, body.geography, body.metric)
-    trigger = {"disease": body.disease, "geography": body.geography,
-               "metric": body.metric, "op": body.op,
-               "threshold": body.threshold, "cadence": body.cadence}
+    # Fold any legacy disease/geography fields into the generic scope, then
+    # validate the whole rule against the metric registry (unknown metric,
+    # out-of-bounds threshold, unknown/invalid scope dim → 400).
+    scope_in = dict(body.scope or {})
+    if body.disease is not None and "disease" not in scope_in:
+        scope_in["disease"] = body.disease
+    if body.geography is not None and "geography" not in scope_in:
+        scope_in["geography"] = body.geography
+    try:
+        metric, scope, op, threshold = alert_metrics.validate_rule(
+            body.metric, scope_in, body.op, body.threshold)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    sig = _signature(metric, scope)
+    trigger: dict[str, Any] = {"metric": metric, "scope": scope, "op": op,
+                               "threshold": threshold, "cadence": body.cadence}
+    # Keep the pre-generalization top-level disease/geography keys for the
+    # disease metric so any older reader still finds them.
+    if metric == "alarm_probability":
+        trigger["disease"] = scope.get("disease", "all")
+        trigger["geography"] = scope.get("geography", "all")
     pool = await ops_db.ensure_pool()
     async with pool.acquire() as conn:
         # Upsert on (owner, widget_signature): re-subscribing the same scope
@@ -344,108 +398,44 @@ async def delete_subscription(
     return {"id": sub_id, "deleted": True}
 
 
-# ─── Alert evaluation + fired notifications (P3.1 slice 2) ───────────────────
-# The evaluator computes, per (disease_code, region_id) at the LATEST forecast
-# week, the peak alarm probability — the SAME signal the dz-* disease widgets
-# render (max alarm_prob over the region's woredas; "any woreda in alarm ⇒ the
-# region is flagged"). Each active subscription is matched against that signal;
-# a crossing fires an owner-scoped ops_workspace.alert_notification (idempotent
-# per forecast week via the uq_alert_notification_dedup unique index) and best-
-# effort emails the owner. Scheduling = the alert_evaluation Airflow DAG (runs
-# after ml_batch_predict); admins can also trigger it on demand.
-#
-# Reconciliation (the widget/model/subscription vocabularies differ — one place):
-#   subscription.disease   UI key ('cholera'/'malaria'/…) OR mart code → mart code
-#   subscription.geography region NAME ('Oromia'/…)        OR region_id → region_id
-#   mart_idsr_disease_weekly bridges woreda_uid → region_id; ml_predictions keys
-#   alarm_prob by (disease=code, district=woreda_uid).
-
-# UI disease key → mart disease_code (only diseases with a surveillance forecast).
-_DISEASE_CODE = {
-    "cholera": "CHOL", "awd": "CHOL", "measles": "MEA", "malaria": "MAL",
-    "meningitis": "MEN", "dengue": "DENG", "yellowfever": "YF",
-    "typhoid": "TYPH", "tetanus": "NNT",
-}
-# mart disease_code → display label (notification message).
-_CODE_LABEL = {
-    "CHOL": "Cholera (AWD)", "MEA": "Measles", "MAL": "Malaria",
-    "MEN": "Meningitis", "DENG": "Dengue fever", "YF": "Yellow fever",
-    "TYPH": "Typhoid fever", "NNT": "Neonatal tetanus",
-    "TB": "Tuberculosis", "RELF": "Relapsing fever",
-}
-# SPA region name → mart region_id (2-letter org-unit code).
-_REGION_ID = {
-    "Addis Ababa": "AA", "Afar": "AF", "Amhara": "AM", "Benishangul Gumuz": "BG",
-    "Central Ethiopia": "CE", "Dire Dawa": "DD", "Gambella": "GA",
-    "Harari": "HA", "Oromia": "OR", "Sidama": "SI", "Somali": "SO",
-    "South Ethiopia": "SE", "South West Ethiopia": "SW", "Tigray": "TI",
-}
-_REGION_NAME = {v: k for k, v in _REGION_ID.items()}
+# ─── Alert evaluation + fired notifications (P3.1 slice 2, generalized) ──────
+# Each active subscription names a METRIC (app/alert_metrics.py). The evaluator
+# resolves each metric's live signal ONCE per run (the per-metric signal
+# resolver reads the right mart through Trino — disease alarm probability, the
+# supply stockout rate, months-of-supply, …), then matches every subscription's
+# scope + comparator against it (alert_metrics.match_subscription). A crossing
+# fires an owner-scoped ops_workspace.alert_notification (idempotent per period
+# via the uq_alert_notification_dedup unique index) and best-effort emails the
+# owner. Scheduling = the alert_evaluation Airflow DAG; admins can also trigger
+# it on demand. The disease path is byte-identical to before — it is just one
+# entry in the registry now.
 
 
-def _resolve_codes(token: str, present: set[str]) -> list[str]:
-    """Subscription disease token → mart disease_code(s) that have a signal.
-    'all' → every disease present; a UI key or a raw code → that code; an
-    unmappable token → [] (no signal ⇒ never fires — honest)."""
-    if not token or token == "all":
-        return sorted(present)
-    code = _DISEASE_CODE.get(token) or (
-        token.upper() if token.upper() in _CODE_LABEL else None)
-    return [code] if code and code in present else []
-
-
-def _resolve_regions(token: str, present: set[str]) -> list[str]:
-    if not token or token == "all":
-        return sorted(present)
-    reg = _REGION_ID.get(token) or (
-        token.upper() if token.upper() in _REGION_NAME else None)
-    return [reg] if reg and reg in present else []
-
-
-def _cmp(op: str, value: float, thr: float) -> bool:
-    return {">=": value >= thr, ">": value > thr,
-            "<=": value <= thr, "<": value < thr}.get(op, value >= thr)
-
-
-async def _alarm_signal() -> tuple[dict[tuple[str, str], tuple[float, int]],
-                                   set[str], set[str]]:
-    """Latest-week peak alarm probability per (disease_code, region_id), read
-    through Trino (cross-catalog: marts + ops) — identical to the dz-* fetchers.
-    Returns (cells, diseases_present, regions_present)."""
-    model = settings.ALERT_EVAL_MODEL or "ears"
-    sql = (
-        f"WITH ml AS ({_ml_latest_run(model)}), "
-        f"mlx AS (SELECT max(year * 100 + week) AS yw FROM ml), "
-        f"scope AS (SELECT DISTINCT woreda_uid, region_id, disease_code "
-        f'FROM marts.bi_idsr."mart_idsr_disease_weekly") '
-        f"SELECT s.disease_code AS disease_code, s.region_id AS region_id, "
-        f"max(m.alarm_prob) AS alarm_prob, "
-        f"max(m.year * 100 + m.week) AS signal_period "
-        f"FROM ml m CROSS JOIN mlx "
-        f"JOIN scope s ON s.woreda_uid = m.district AND s.disease_code = m.disease "
-        f"WHERE m.year * 100 + m.week = mlx.yw GROUP BY 1, 2")
-    res = await trino_client.query(sql)
-    cells: dict[tuple[str, str], tuple[float, int]] = {}
-    diseases: set[str] = set()
-    regions: set[str] = set()
-    for r in res.get("rows", []):
-        code, reg = r.get("disease_code"), r.get("region_id")
-        if code is None or reg is None:
-            continue
-        prob = float(r["alarm_prob"]) if r.get("alarm_prob") is not None else 0.0
-        period = int(r["signal_period"]) if r.get("signal_period") is not None else 0
-        cells[(code, reg)] = (prob, period)
-        diseases.add(code)
-        regions.add(reg)
-    return cells, diseases, regions
+def _email_for(md, hit: dict, s) -> tuple[str, str]:
+    """Subject + body for a fired alert's owner email. The disease metric keeps
+    its ORIGINAL wording; every other metric gets a generic (but honest) note."""
+    name = s["full_name"] or ""
+    if md.key == "alarm_probability":
+        code = hit["scope"].get("disease")
+        reg = hit["scope"].get("geography")
+        dlabel = alert_metrics._CODE_LABEL.get(code, code)
+        rname = alert_metrics._REGION_NAME.get(reg, reg)
+        return (f"[NHDW alert] {dlabel} — {rname}",
+                f"Hello {name},\n\n{hit['message']}\n\n"
+                f"You are receiving this because you subscribed to "
+                f"disease-surveillance alerts on the NHDW dashboard.\n")
+    return (f"[NHDW alert] {md.label}",
+            f"Hello {name},\n\n{hit['message']}\n\n"
+            f"You are receiving this because you subscribed to NHDW "
+            f"{md.label} alerts on the dashboard.\n")
 
 
 async def _run_evaluation() -> dict[str, Any]:
-    """Match every active subscription against the latest alarm signal + fire
-    idempotent notifications (per forecast week). Best-effort email per firing."""
-    import json as _json
-    cells, diseases, regions = await _alarm_signal()
+    """Match every active subscription against its metric's latest signal + fire
+    idempotent notifications (per signal period). Best-effort email per firing.
+    Each metric's signal is resolved at most ONCE per run and cached."""
     evaluated = fired = emailed = 0
+    signals: dict[str, alert_metrics.Signal] = {}
     pool = await ops_db.ensure_pool()
     async with pool.acquire() as conn:
         subs = await conn.fetch("""
@@ -457,67 +447,54 @@ async def _run_evaluation() -> dict[str, Any]:
         """)
         for s in subs:
             evaluated += 1
-            spec = s["trigger_spec"]
-            if isinstance(spec, str):
-                try: spec = _json.loads(spec)
-                except Exception: spec = {}
-            spec = spec or {}
-            thr = spec.get("threshold")
-            if thr is None:
+            spec = _parse_spec(s)
+            metric = spec.get("metric") or "alarm_probability"
+            md = alert_metrics.get(metric)
+            if md is None:
+                continue                                # unknown metric ⇒ no signal
+            if metric not in signals:
+                try:
+                    signals[metric] = await md.signal()
+                except Exception as exc:                # noqa: BLE001
+                    log.warning("alert signal for metric %s failed: %s", metric, exc)
+                    signals[metric] = alert_metrics.Signal(cells={}, present={})
+            hits = alert_metrics.match_subscription(spec, signals)
+            if not hits:
                 continue
-            thr = float(thr)
-            op = spec.get("op", ">=")
-            codes = _resolve_codes(spec.get("disease", "all"), diseases)
-            regs = _resolve_regions(spec.get("geography", "all"), regions)
             want_email = "email" in list(s["channels"] or ["email"])
             any_new = False
-            for code in codes:
-                for reg in regs:
-                    cell = cells.get((code, reg))
-                    if not cell:
-                        continue
-                    prob, period = cell
-                    if not _cmp(op, prob, thr):
-                        continue
-                    dlabel = _CODE_LABEL.get(code, code)
-                    rname = _REGION_NAME.get(reg, reg)
-                    yr, wk = period // 100, period % 100
-                    msg = (f"{dlabel} alarm probability reached {round(prob * 100)}% "
-                           f"in {rname} (threshold {op} {round(thr * 100)}%), "
-                           f"forecast week {yr}-W{wk:02d}.")
-                    row = await conn.fetchrow("""
-                        INSERT INTO ops_workspace.alert_notification
-                          (subscription_id, owner, disease, geography, metric,
-                           metric_value, threshold, signal_period, message)
-                        VALUES ($1, $2, $3, $4, 'alarm_probability',
-                                $5, $6, $7, $8)
-                        ON CONFLICT (subscription_id, disease, geography, signal_period)
-                        DO NOTHING
-                        RETURNING id;
-                    """, s["id"], s["owner"], code, reg, prob, thr, period, msg)
-                    if row is None:
-                        continue                       # already fired this week
-                    fired += 1
-                    any_new = True
-                    if want_email and s["email"]:
-                        ok = await mailer.send(
-                            s["email"],
-                            f"[NHDW alert] {dlabel} — {rname}",
-                            f"Hello {s['full_name'] or ''},\n\n{msg}\n\n"
-                            f"You are receiving this because you subscribed to "
-                            f"disease-surveillance alerts on the NHDW dashboard.\n")
-                        if ok:
-                            emailed += 1
-                            await conn.execute(
-                                "UPDATE ops_workspace.alert_notification "
-                                "SET emailed = true WHERE id = $1;", row["id"])
+            for h in hits:
+                row = await conn.fetchrow("""
+                    INSERT INTO ops_workspace.alert_notification
+                      (subscription_id, owner, disease, geography, metric,
+                       metric_value, threshold, signal_period, message)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    ON CONFLICT (subscription_id, disease, geography, signal_period)
+                    DO NOTHING
+                    RETURNING id;
+                """, s["id"], s["owner"], h["disease_slot"], h["geography_slot"],
+                     h["metric"], h["value"], h["threshold"], h["period"],
+                     h["message"])
+                if row is None:
+                    continue                            # already fired this period
+                fired += 1
+                any_new = True
+                if want_email and s["email"]:
+                    subject, bodytext = _email_for(md, h, s)
+                    ok = await mailer.send(s["email"], subject, bodytext)
+                    if ok:
+                        emailed += 1
+                        await conn.execute(
+                            "UPDATE ops_workspace.alert_notification "
+                            "SET emailed = true WHERE id = $1;", row["id"])
             if any_new:
                 await conn.execute("""
                     UPDATE ops_workspace.subscription
                        SET fire_count = fire_count + 1, last_fired_at = now()
                      WHERE id = $1;
                 """, s["id"])
-    return {"subscriptions_evaluated": evaluated, "cells": len(cells),
+    return {"subscriptions_evaluated": evaluated,
+            "signals": {k: len(v.cells) for k, v in signals.items()},
             "notifications_fired": fired, "emails_sent": emailed}
 
 
@@ -555,13 +532,19 @@ async def evaluate_alerts(
 
 
 def _shape_notif(r: dict[str, Any]) -> dict[str, Any]:
+    metric = r.get("metric") or "alarm_probability"
+    md = alert_metrics.get(metric)
+    dis_label, region_name = alert_metrics.notif_labels(
+        metric, r.get("disease"), r.get("geography"))
     return {
         "id":            str(r["id"]),
         "disease":       r.get("disease"),
-        "disease_label": _CODE_LABEL.get(r.get("disease"), r.get("disease")),
+        "disease_label": dis_label,
         "geography":     r.get("geography"),
-        "region_name":   _REGION_NAME.get(r.get("geography"), r.get("geography")),
-        "metric":        r.get("metric"),
+        "region_name":   region_name,
+        "metric":        metric,
+        "metric_label":  md.label if md else metric,
+        "unit":          md.unit if md else "",
         "value":         float(r["metric_value"]) if r.get("metric_value") is not None else None,
         "threshold":     float(r["threshold"]) if r.get("threshold") is not None else None,
         "signal_period": r.get("signal_period"),

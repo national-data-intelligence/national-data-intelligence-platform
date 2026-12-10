@@ -84,6 +84,19 @@ export default function ChatbotPanel() {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
   }, [turns, busy]);
 
+  // Open the panel on demand (e.g. the AlertModal's "Let the assistant set this
+  // up" button dispatches `nhdw-assistant-open` with a plain-language starter).
+  // We pre-fill the draft rather than auto-send so the user reviews/edits first.
+  useEffect(() => {
+    function onOpen(e: Event) {
+      setOpen(true);
+      const prompt = (e as CustomEvent)?.detail?.prompt;
+      if (typeof prompt === 'string' && prompt) setDraft(prompt);
+    }
+    window.addEventListener('nhdw-assistant-open', onOpen as EventListener);
+    return () => window.removeEventListener('nhdw-assistant-open', onOpen as EventListener);
+  }, []);
+
   const send = useCallback(async (text?: string) => {
     const q = (text ?? draft).trim();
     if (!q || busy) return;
