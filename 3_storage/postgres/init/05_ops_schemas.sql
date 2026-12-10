@@ -235,6 +235,33 @@ VALUES
    'Supply chain', 'bi_supply', 'mart_resource_allocation', 'csv')
 ON CONFLICT (id) DO NOTHING;
 
+-- Demo SCENARIO overlay (see 6_access-points/api/nhdw-gateway/app/demo_overlay.py).
+-- A reversible, clearly-tagged holder for live demo scenarios (disease outbreak,
+-- infrastructure event). The gateway appends synthetic rows to mart READ results
+-- from here on their way to the browser — the real marts are NEVER mutated and a
+-- single "clear" empties this table. This is the owner-authorised exception to the
+-- "seed sources only" rule, scoped to the demo scenario path alone. The gateway
+-- role (ops_gateway) has no CREATE on ops_workspace, so the table is created here
+-- by the schema owner and granted to the gateway below.
+CREATE TABLE IF NOT EXISTS ops_workspace.demo_scenario (
+    id          text        PRIMARY KEY,
+    kind        text        NOT NULL,          -- disease_outbreak | infra_event
+    scope_key   text        NOT NULL,          -- e.g. CHOL:SO  (one active per kind+scope)
+    params      jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    label       text,
+    active      boolean     NOT NULL DEFAULT true,
+    created_by  text,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_demo_scenario_active
+    ON ops_workspace.demo_scenario (kind, scope_key) WHERE active;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ops_gateway') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ops_workspace.demo_scenario TO ops_gateway;
+    END IF;
+END $$;
+
 -- ---------------------------------------------------------------------------
 -- ops_governance
 -- ---------------------------------------------------------------------------

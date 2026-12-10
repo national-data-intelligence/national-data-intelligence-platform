@@ -34,29 +34,38 @@ _ensured = False
 
 
 async def _ensure() -> None:
+    """Make sure ops_workspace.demo_scenario exists. The gateway role (ops_gateway)
+    holds only DML grants on ops_workspace — it has NO CREATE on the schema, and
+    `CREATE TABLE IF NOT EXISTS` is refused on privilege grounds even when the table
+    already exists. So in a seeded system the table is created by the DB owner in
+    05_ops_schemas.sql and this becomes a no-op; the DDL branch only runs in a dev
+    DB where the connecting role can create it."""
     global _ensured
     if _ensured:
         return
     pool = await ops_db.ensure_pool()
     async with pool.acquire() as c:
-        await c.execute(
-            """
-            CREATE TABLE IF NOT EXISTS ops_workspace.demo_scenario (
-                id          text        PRIMARY KEY,
-                kind        text        NOT NULL,
-                scope_key   text        NOT NULL,
-                params      jsonb       NOT NULL DEFAULT '{}'::jsonb,
-                label       text,
-                active      boolean     NOT NULL DEFAULT true,
-                created_by  text,
-                created_at  timestamptz NOT NULL DEFAULT now()
+        exists = await c.fetchval(
+            "SELECT to_regclass('ops_workspace.demo_scenario') IS NOT NULL")
+        if not exists:
+            await c.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ops_workspace.demo_scenario (
+                    id          text        PRIMARY KEY,
+                    kind        text        NOT NULL,
+                    scope_key   text        NOT NULL,
+                    params      jsonb       NOT NULL DEFAULT '{}'::jsonb,
+                    label       text,
+                    active      boolean     NOT NULL DEFAULT true,
+                    created_by  text,
+                    created_at  timestamptz NOT NULL DEFAULT now()
+                )
+                """
             )
-            """
-        )
-        await c.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_demo_scenario_active "
-            "ON ops_workspace.demo_scenario (kind, scope_key) WHERE active"
-        )
+            await c.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_demo_scenario_active "
+                "ON ops_workspace.demo_scenario (kind, scope_key) WHERE active"
+            )
     _ensured = True
 
 
