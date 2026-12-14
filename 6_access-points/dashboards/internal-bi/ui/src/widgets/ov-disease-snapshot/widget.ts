@@ -21,7 +21,6 @@ import type { WidgetDef, WidgetCtx } from '../../runtime/types';
 import { fmtCount, fmtDate, numOrNull } from '../_shared/format';
 import { escHtml } from '../_shared/details';
 import { TOOLTIPS } from '../_shared/tooltips/overview';
-import { animateOnFirstView, barFill, barTrack, blueShades } from '../ov-trust-completeness/marks';
 
 const def: WidgetDef = {
   id: 'ov-disease-snapshot',
@@ -41,15 +40,16 @@ const def: WidgetDef = {
       // Thick bars, longest first, scaled to the largest of the three.
       const rows = alerts.slice().sort((a, b) => (b.cases as number) - (a.cases as number));
       const max = Math.max(1, ...rows.map(a => a.cases as number));
-      const shades = blueShades(t);
-      list = rows.map((a, i) => {
-        const color = shades[Math.min(i, shades.length - 1)];
+      // One accent hue; the track is a lighter step of the same hue.
+      const color = t.navy['700'];
+      list = rows.map((a) => {
         const tip = `${a.disease}: ${fmtCount(a.cases)} cases${week ? ` in the week of ${week}` : ''}.`
           + (a.region ? ` The alarm is highest in ${a.region}.` : '');
         const pct = Math.max(3, (100 * (a.cases as number)) / max);
-        return `<div data-tip-text="${escHtml(tip)}" style="display:flex;align-items:center;gap:.6rem;height:26px">
-          <span style="flex:0 0 38%;font-weight:600;color:${t.ink[0]};font-size:.8rem;${clamp}">${escHtml(a.disease)}</span>
-          <div style="flex:1;min-width:0">${barTrack(barFill(pct, color, ''), color, t, 16)}</div>
+        return `<div class="ovg-bar" data-tip-text="${escHtml(tip)}">
+          <span class="ovg-bar-name" style="${clamp}">${escHtml(a.disease)}</span>
+          <span class="ovg-bar-track" style="background:color-mix(in srgb, ${color} 14%, transparent)"><i style="width:${pct}%;background:${color}"></i></span>
+          <span class="ovg-bar-n">${fmtCount(a.cases)}</span>
         </div>`;
       }).join('');
     } else {
@@ -60,15 +60,17 @@ const def: WidgetDef = {
     }
     const alertCount = numOrNull(r.alert_count) ?? 0;
     const facts = week ? `New cases in the week of ${week}.` : '';
+    // Header row: alerts badge then the total, right-aligned like the figures
+    // on the left half; the flagged diseases below as the page's only bars.
     ctx.el.innerHTML = `
-      <div style="display:flex;flex-direction:column;height:100%;gap:.55rem">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-top:.25rem">
-          <div data-tip-text="${escHtml(facts)}" style="font-size:1.95rem;font-weight:800;letter-spacing:-.025em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1.1">${fmtCount(r.new_cases)}</div>
-          ${alertCount ? `<span data-tip-text="${escHtml(TOOLTIPS['ov-disease-snapshot:alerts'])}" style="flex-shrink:0;padding:.2rem .6rem;border-radius:999px;background:var(--alert-50);color:${t.status.alert};font-size:.8rem;font-weight:700">${alertCount} alert${alertCount === 1 ? '' : 's'}</span>` : ''}
+      <div class="ovg-dz">
+        <div class="ovg-dz-head">
+          ${alertCount ? `<span class="ovg-alerts" data-tip-text="${escHtml(TOOLTIPS['ov-disease-snapshot:alerts'])}" style="color:${t.status.alert}">${alertCount} alert${alertCount === 1 ? '' : 's'}</span>` : ''}
+          <div class="ovg-fig" data-tip-text="${escHtml(facts)}">${fmtCount(r.new_cases)}</div>
         </div>
-        ${list ? `<div style="margin-top:auto">${list}</div>` : ''}
+        ${list ? `<div class="ovg-dz-list">${list}</div>` : ''}
       </div>`;
-    return withCases ? animateOnFirstView(ctx.el, def.id) : () => { /* pure DOM */ };
+    return () => { /* pure DOM */ };
   },
 };
 export default def;

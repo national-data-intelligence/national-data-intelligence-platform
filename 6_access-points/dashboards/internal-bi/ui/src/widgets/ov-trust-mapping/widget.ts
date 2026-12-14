@@ -6,9 +6,11 @@
  * DATA CONTRACT (mock: ov-trust-mapping.json) single row:
  *   value:int(%) · suffix:str · note:str(target) · delta_text:str · delta_good:bool · spark:int[]
  * reactsTo: geography · programme · period.
+ * Drawn as a row of the Overview's "This week at a glance" band: figure
+ * right-aligned, note (and change, when present) under the title.
  */
 import type { WidgetDef } from '../../runtime/types';
-import { statCard } from '../_shared/charts';
+import { escHtml } from '../_shared/details';
 import { naHtml, numOrNull } from '../_shared/format';
 
 const def: WidgetDef = {
@@ -17,13 +19,13 @@ const def: WidgetDef = {
   async render(ctx) {
     const r = (await ctx.fetchData())?.[0];
     if (!r) { ctx.empty('No registry linkage for the selected filters.'); return; }
+    const t = ctx.theme;
     const v = numOrNull(r.value);
-    return statCard(ctx.el, {
-      value: v === null ? naHtml() : `${v}${r.suffix ?? ''}`,
-      note: r.note ?? '',
-      delta: r.delta_text ?? '',
-      deltaGood: r.delta_good !== false,
-    }, ctx.theme);
+    const delta = r.delta_text ? String(r.delta_text) : '';
+    const deltaColor = r.delta_good !== false ? t.status.good : t.status.alert;
+    ctx.el.innerHTML = `
+      <div class="ovg-fig">${v === null ? naHtml() : `${v}${escHtml(r.suffix ?? '')}`}</div>
+      <div class="ovg-sub">${escHtml(r.note ?? '')}${delta ? ` <span style="color:${deltaColor}">${escHtml(delta)}</span>` : ''}</div>`;
   },
 };
 export default def;

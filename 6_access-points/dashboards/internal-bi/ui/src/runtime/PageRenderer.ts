@@ -34,6 +34,7 @@ import { filterBus } from './filterBus';
 import { fetchWidgetData, fetchEntity } from './dataHook';
 import { GLOBAL_DIMS, isWidgetHiddenAtScope, packRows, filterParamsForWidget, effectiveReactsTo } from './reactivity';
 import { host } from './host';
+import { applyOverviewLayout, isOverviewPage } from './overviewLayout';
 import { cardInfoButton, infoButton, tooltipFor, closeTooltip, watchTooltips } from '../widgets/_shared/tooltips';
 
 /** Section-id slug → sprite icon (docs/final-mockkups: section markers are icons, not ①②③). */
@@ -445,6 +446,10 @@ export function renderPage(page: ResolvedPage, mount: HTMLElement): () => void {
     return () => {};
   }
   for (const s of sections) renderSection(s, page, mount, teardowns);
+  mount.classList.remove('ov-page');
+  if (isOverviewPage(page.id)) {
+    try { applyOverviewLayout(mount); } catch { /* layout is cosmetic; never block the page */ }
+  }
   return () => {
     closeTooltip();
     for (const t of teardowns) { try { t(); } catch { /* noop */ } }

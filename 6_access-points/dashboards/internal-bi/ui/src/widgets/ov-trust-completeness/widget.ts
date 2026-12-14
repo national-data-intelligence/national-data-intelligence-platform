@@ -16,7 +16,6 @@ import type { WidgetDef } from '../../runtime/types';
 import { escHtml } from '../_shared/details';
 import { fmtCount, fmtDate, fmtNum, naHtml, numOrNull } from '../_shared/format';
 import { TOOLTIPS } from '../_shared/tooltips/overview';
-import { animateOnFirstView, shareColor, ringHtml } from './marks';
 
 const def: WidgetDef = {
   id: 'ov-trust-completeness',
@@ -28,15 +27,13 @@ const def: WidgetDef = {
     const v = numOrNull(r.value);
     const d = numOrNull(r.delta_pts);
     const facts = `${fmtCount(r.received)} of ${fmtCount(r.expected)} woredas reported, week of ${fmtDate(r.week_start)}.`;
-    const center = `<span style="font-size:1.15rem;font-weight:800;letter-spacing:-.02em;color:${t.ink[0]};font-variant-numeric:tabular-nums;line-height:1">${v === null ? naHtml() : `${fmtNum(v, 1)}${escHtml(r.suffix ?? '')}`}</span>`;
-    const ring = ringHtml({ pct: v ?? 0, color: shareColor(t), t, center, tip: v === null ? '' : facts });
     const deltaColor = d === null || d >= 0 ? t.status.good : t.status.alert;
+    // Row layout (Overview "This week at a glance"): the figure right-aligned,
+    // the change on the week before under the title; the counts and week stay
+    // in the figure's tooltip (they were the ring's tooltip).
     ctx.el.innerHTML = `
-      <div style="display:flex;flex-direction:column;align-items:center;height:100%;gap:.4rem">
-        <div style="flex:1;display:flex;align-items:center;justify-content:center">${ring}</div>
-        ${d === null ? '' : `<div style="font-size:.8rem;font-weight:600;color:${deltaColor}"><span data-tip-text="${escHtml(TOOLTIPS['ov-trust-completeness:change'])}">${d >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(d), 1)} pp vs prior week</span></div>`}
-      </div>`;
-    return animateOnFirstView(ctx.el, def.id);
+      <div class="ovg-fig" data-tip-text="${escHtml(v === null ? '' : facts)}">${v === null ? naHtml() : `${fmtNum(v, 1)}${escHtml(r.suffix ?? '')}`}</div>
+      ${d === null ? '' : `<div class="ovg-sub"><span data-tip-text="${escHtml(TOOLTIPS['ov-trust-completeness:change'])}" style="color:${deltaColor}">${d >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(d), 1)} pp</span> vs prior week</div>`}`;
   },
 };
 export default def;

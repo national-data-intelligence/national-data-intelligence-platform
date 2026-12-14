@@ -300,3 +300,57 @@
   border-radius: 14px;
 }
 .map-plain { background: transparent; }
+
+/* ═══ Overview redesign (visual only; runtime/overviewLayout.ts) ═══
+   One surface per section, titles outside, one accent hue, red only for status. */
+.ov-page .ov-glance {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: var(--paper, #fff); border-radius: 14px; box-shadow: var(--shadow-1);
+}
+.ov-page .ov-glance.ov-glance-single { grid-template-columns: minmax(0, 1fr); }
+.ov-page .ov-glance-left, .ov-page .ov-glance-right { padding: .35rem 1.4rem; min-width: 0; }
+.ov-page .ov-glance-right { border-left: 1px solid var(--line, #e5e7eb); }
+.ov-page .ov-glance .widget-card {
+  background: transparent !important; box-shadow: none !important; border: 0 !important;
+  border-radius: 0 !important; padding: .95rem 0 !important; margin: 0 !important; min-height: 0 !important;
+}
+.ov-page .ov-glance-left .widget-card {
+  flex-direction: row !important; flex-wrap: wrap; align-items: center; column-gap: 1rem;
+  border-top: 1px solid var(--line, #e5e7eb) !important;
+}
+.ov-page .ov-glance-left .widget-card:first-child { border-top: 0 !important; }
+.ov-page .ov-glance-left .widget-hd { flex: 1 1 auto; order: 1; margin: 0; padding: 0; min-width: 0; }
+.ov-page .ov-glance-left .widget-body { display: contents; }
+.ov-page .ov-glance-left .ovg-fig { order: 2; margin-left: auto; }
+.ov-page .ov-glance-left .ovg-sub { order: 3; flex-basis: 100%; }
+.ov-page .ov-glance .widget-title { font-size: .85rem; font-weight: 600; font-family: inherit; }
+.ov-page .ovg-fig {
+  font-size: 1.45rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.15;
+  color: var(--ink-0, #111827); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ov-page .ovg-sub { font-size: .78rem; color: var(--ink-3, #6b7280); margin-top: .2rem; }
+.ov-page .ov-glance-right .widget-hd { margin-bottom: .2rem; }
+.ov-page .ovg-dz { display: flex; flex-direction: column; height: 100%; }
+.ov-page .ovg-dz-head { display: flex; align-items: center; justify-content: flex-end; gap: .8rem; margin-top: -1.9rem; }
+.ov-page .ovg-alerts { font-size: .78rem; font-weight: 600; }
+.ov-page .ovg-dz-list { margin-top: .6rem; }
+.ov-page .ovg-bar {
+  display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr) 3.5rem; gap: .8rem; align-items: center;
+  padding: .7rem 0; border-top: 1px solid var(--line, #e5e7eb); font-size: .82rem;
+}
+.ov-page .ovg-bar-name { color: var(--ink-0, #111827); font-weight: 500; }
+.ov-page .ovg-bar-track { display: block; height: 6px; border-radius: 3px; overflow: hidden; }
+.ov-page .ovg-bar-track > i { display: block; height: 6px; border-radius: 3px; }
+.ov-page .ovg-bar-n { text-align: right; color: var(--ink-2, #374151); font-variant-numeric: tabular-nums; }
+.ov-page .ovg-sources .ovg-src:first-child { border-left: 0 !important; }
+.ov-page .ov-pc-table .scrollable { max-height: none !important; overflow: visible !important; }
+.ov-page .ov-pc-table .pill { background: transparent !important; padding: 0 !important; font-weight: 500; }
+.ov-page .ov-pc-table .pill.watch { color: var(--ink-2, #374151); }
+.ov-page .ov-pc-table .pill.watch::before { background: var(--watch); }
+.ov-page .ov-pc-table tbody td:nth-child(3):hover { text-decoration: underline; }
+.ov-page .ov-pc-table table.dash td, .ov-page .ov-pc-table table.dash th { padding-top: .7rem; padding-bottom: .7rem; }
+@media (max-width: 900px) {
+  .ov-page .ov-glance { grid-template-columns: minmax(0, 1fr); }
+  .ov-page .ov-glance-right { border-left: 0; border-top: 1px solid var(--line, #e5e7eb); }
+}
+.ov-page .ov-glance-left .widget-body > div { display: contents; }

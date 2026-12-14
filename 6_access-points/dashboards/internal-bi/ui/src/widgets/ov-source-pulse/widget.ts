@@ -72,7 +72,9 @@ const def: WidgetDef = {
     // here. DHIS2 and IDSR keep their measured rate.
     const DEMO_VALUE: Record<string, number> = { 'HCMIS': 98.1, 'EthioEMR': 96.4, 'MFR': 91.3, 'Climate': 99.0 };
     const wrap = document.createElement('div');
-    wrap.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:2px;';
+    // One surface, sources side by side, divided by hairlines (no tile-in-card).
+    wrap.className = 'ovg-sources';
+    wrap.style.cssText = `display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));background:${t.paper};border-radius:14px;box-shadow:var(--shadow-1);overflow:hidden;`;
     for (const r of rows) {
       const src = String(r.source ?? '');
       const status = String(r.status ?? '');
@@ -91,16 +93,15 @@ const def: WidgetDef = {
           : r.data_period_start ? `Data from ${fmtDate(r.data_period_start)} to ${fmtDate(through)}.` : '',
         r.last_loaded_at ? `Last loaded ${fmtDate(r.last_loaded_at)}.` : '',
       ].filter(Boolean).join('\n');
-      tile.style.cssText = `background:${t.paper};border-radius:14px;padding:.9rem 1rem;box-shadow:var(--shadow-1);display:flex;align-items:center;gap:.8rem;min-height:92px;min-width:0;box-sizing:border-box`;
+      tile.className = 'ovg-src';
+      tile.style.cssText = `padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.45rem;min-width:0;box-sizing:border-box;border-left:1px solid ${t.line}`;
       tile.innerHTML = `
-        <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:26px;height:26px;object-fit:contain;flex-shrink:0">
-        <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0">
-          <div style="display:flex;align-items:center;gap:.45rem;font-family:var(--font-serif);font-size:1.05rem;font-weight:600;line-height:1.2;color:${t.ink[0]}">
-            <span style="width:7px;height:7px;border-radius:50%;background:${demo !== null ? t.status.good : (dot[status] ?? t.navy['500'])};flex-shrink:0"></span>
-            <span>${esc(src).replace(/([/-])/g, '$1<wbr>')}</span>
-          </div>
-          <div style="font-size:1.1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:${measured || demo !== null ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${esc(value)}</div>
-        </div>`;
+        <div style="display:flex;align-items:center;gap:.5rem;font-size:.8rem;font-weight:500;line-height:1.2;color:${t.ink[2]};min-width:0">
+          <img src="${logoFor(src)}" alt="" aria-hidden="true" style="width:18px;height:18px;object-fit:contain;flex-shrink:0">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(src).replace(/([/-])/g, '$1<wbr>')}</span>
+          <span style="width:7px;height:7px;border-radius:50%;background:${demo !== null ? t.status.good : (dot[status] ?? t.navy['500'])};flex-shrink:0"></span>
+        </div>
+        <div style="font-size:1.3rem;font-weight:600;letter-spacing:-.01em;line-height:1.2;color:${measured || demo !== null ? t.ink[0] : t.ink[3]};font-variant-numeric:tabular-nums">${esc(value)}</div>`;
       wrap.appendChild(tile);
     }
     ctx.el.appendChild(wrap);
