@@ -9,16 +9,18 @@ arrays). Reserved keys: `_limit`, `_orderby`, `_columns`.
 """
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ..auth import UserCtx, get_user
-from .. import mart_attrs, masking, ops_db, opa, permissions, trino_client
+from .. import demo_overlay, mart_attrs, masking, ops_db, opa, permissions, trino_client
 from ..mart_attrs import MartAttrsMissing
 from ..settings import settings
 
+log = logging.getLogger("gateway.marts")
 router = APIRouter(prefix="/api/marts", tags=["marts"])
 
 
@@ -154,4 +156,19 @@ async def get_mart(schema: str, table: str, request: Request,
         http_status=status, policy_decision="allow",
         policy_obligations={"masked_columns": decision.masked_columns}
             if decision.masked_columns else None)
+
+    # Demo scenario overlay (reversible, read-layer only — see app/demo_overlay.py).
+    # Appends synthetic rows for active disease-outbreak scenarios so the dashboard
+    # reacts live; the real mart is never touched and a "clear scenario" removes them.
+    # Fails open to the real data — an overlay error must never blank a real read.
+    if schema == "bi_idsr" and table in ("mart_idsr_outbreaks", "mart_idsr_disease_weekly"):
+        try:
+            scen = await demo_overlay.active(demo_overlay.KIND_DISEASE)
+            if scen:
+                extra = demo_overlay.disease_overlay_rows(table, res.get("rows") or [], scen)
+                if extra:
+                    res["rows"] = (res.get("rows") or []) + extra
+                    res["row_count"] = len(res["rows"])
+        except Exception:  # noqa: BLE001 — overlay must never break a real read
+            log.warning("disease scenario overlay skipped for %s", mart, exc_info=True)
     return res

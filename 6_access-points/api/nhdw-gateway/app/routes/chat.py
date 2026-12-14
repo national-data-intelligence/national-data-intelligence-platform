@@ -59,10 +59,21 @@ OLLAMA_URL  = os.environ.get("OLLAMA_URL", "http://host.k3d.internal:11434").rst
 # + answer), which is why it fumbled simple asks. 14b (~25 tok/s on the RTX-5080)
 # is the model; there is no in-cluster CPU path to fall back to any more.
 MODEL       = os.environ.get("NHDW_LLM_MODEL", "qwen2.5:14b")
-NUM_CTX     = int(os.environ.get("NHDW_LLM_NUM_CTX", "8192"))
+# num_ctx MUST be large enough to hold the system prompt + tool catalogue + every
+# tool result fed back across the agentic rounds. At 8192 a multi-widget question
+# overflowed the window; ollama then truncates the chat template, and qwen2.5:14b
+# answers a corrupted context by decoding into a WRONG LANGUAGE (observed: fluent
+# Thai) and burning the whole round budget. 16384 gives headroom for ~6 rounds of
+# 8000-char tool results without truncation. (RTX-5080 16GB fits 14b-q4 + this KV.)
+NUM_CTX     = int(os.environ.get("NHDW_LLM_NUM_CTX", "16384"))
 KEEP_ALIVE  = os.environ.get("NHDW_LLM_KEEP_ALIVE", "30m")
 MAX_HISTORY = int(os.environ.get("NHDW_CHAT_MAX_HISTORY", "8"))
-MAX_ROUNDS  = int(os.environ.get("NHDW_CHAT_MAX_ROUNDS", "8"))
+# Even a correct run was hitting the SPA's time cap: fewer rounds keeps the happy
+# path fast AND shrinks the window in which a degenerate generation can run away.
+MAX_ROUNDS  = int(os.environ.get("NHDW_CHAT_MAX_ROUNDS", "6"))
+# Per tool result fed back to the model. Smaller = the context window stays bounded
+# across rounds (keeps us under NUM_CTX so the template is never truncated).
+TOOL_RESULT_CAP = int(os.environ.get("NHDW_CHAT_TOOL_RESULT_CHARS", "8000"))
 # 180s (not 60): the external ollama may be COLD on the first request after an
 # idle period — loading a 14B model into VRAM before it can generate can exceed
 # 60s, which otherwise surfaces to the SPA as a misleading "model unreachable".
@@ -200,8 +211,35 @@ async def _compute_user_tools(dashboard_id: str, user: UserCtx,
         if req_cap and req_cap not in caps:
             rejected_reasons.append(f"{t['id']}: missing capability '{req_cap}'")
             continue
-        exposed.append(t)
+        exposed.append(_enrich_tool(t))
     return exposed, rejected_reasons
+
+
+def _enrich_tool(t: dict) -> dict:
+    """Request-time description enrichment. For `author_alert` we inject the
+    LIVE metric catalogue (keys + scope option values + threshold kinds) into
+    the tool description so the model emits CANONICAL metric keys / scope values
+    rather than free text. The cached catalogue dict is never mutated — we work
+    on a copy."""
+    if t.get("id") != "author_alert":
+        return t
+    from .. import alert_metrics
+    lines = ["", "METRIC CATALOGUE — use these EXACT metric keys and scope values:"]
+    for m in alert_metrics.catalogue():
+        th = m["threshold"]
+        rng = (f"{th['min']}..{th['max']}" if th["max"] is not None
+               else f">= {th['min']}")
+        dims = []
+        for d in m["scope_dims"]:
+            vals = "|".join(o["value"] for o in d["options"]) if d["options"] else "<any>"
+            dims.append(f"{d['key']} ({d['label']}): {vals}|all")
+        lines.append(
+            f"- metric='{m['key']}' — {m['label']} (unit {m['unit']}, "
+            f"threshold {th['kind']} {rng}, default op '{m['default_op']}'); "
+            f"scope dims → " + " ; ".join(dims))
+    t2 = dict(t)
+    t2["description"] = (t.get("description", "") + "\n" + "\n".join(lines))
+    return t2
 
 
 def _to_ollama_tools(catalogue: list[dict]) -> list[dict]:
@@ -312,10 +350,44 @@ async def _exec_describe_mart(args: dict, user: UserCtx) -> dict:
             "columns": result.get("rows") or result.get("columns") or []}
 
 
+async def _exec_author_alert(args: dict, user: UserCtx) -> dict:
+    """Create an alert subscription for the SIGNED-IN user over any metric in
+    the registry. Validates the proposed rule against app/alert_metrics (via the
+    same validate_rule the REST create path uses) and then creates it through
+    the EXISTING in-process subscription-create endpoint — identical auth +
+    upsert + audit as a UI-authored subscription. The subscription is always
+    owner-scoped (notifies the caller only); the chip never sets a recipient."""
+    from .alerts import create_subscription, AlertSubIn   # lazy: avoid route-cycle
+    if not getattr(user, "kc_sub", None):
+        return {"ok": False, "error": "you must be signed in to create an alert"}
+    a = args or {}
+    scope = {str(k): str(v) for k, v in (a.get("scope") or {}).items()}
+    op = (str(a.get("op")).strip() or None) if a.get("op") is not None else None
+    try:
+        body = AlertSubIn(
+            metric=str(a.get("metric") or "alarm_probability"),
+            scope=scope, op=op, threshold=a.get("threshold"),
+            cadence=str(a.get("cadence") or "realtime"))
+    except Exception as exc:                               # noqa: BLE001 (pydantic)
+        return {"ok": False, "error": f"invalid alert rule: {exc}"}
+    try:
+        sub = await create_subscription(user=user, body=body)
+    except HTTPException as exc:
+        return {"ok": False, "error": exc.detail, "status": exc.status_code}
+    scope_txt = ", ".join(f"{k}={v}" for k, v in (sub.get("scope") or {}).items()
+                          if v and v != "all") or "all"
+    return {"ok": True, "subscription": sub,
+            "confirmation": (f"Alert created: {sub.get('metric_label')} "
+                             f"{sub.get('op')} {sub.get('threshold')}"
+                             f"{sub.get('unit') or ''} where {scope_txt} "
+                             f"({sub.get('cadence')}). You'll be emailed when it fires.")}
+
+
 GATEWAY_EXECUTORS = {
     "run_sql":       _exec_run_sql,
     "list_marts":    _exec_list_marts,
     "describe_mart": _exec_describe_mart,
+    "author_alert":  _exec_author_alert,
 }
 
 
@@ -388,15 +460,49 @@ class ContinueRequest(BaseModel):
 _DEGENERATE_MARKERS = ("<|", "<tool_call>", "</tool_call>",
                        "<tool_response>", "</tool_response>")
 
+# Scripts that NEVER legitimately appear in this assistant's answers: every mart,
+# dashboard, region and commodity name in this system is Latin-script English, and
+# the system prompt is English. A high ratio of these characters is therefore not a
+# translation — it is a degenerate decode (observed: qwen2.5:14b drifting into fluent
+# Thai when its context window was corrupted). We refuse such output rather than let
+# gibberish — which `_DEGENERATE_MARKERS` can't catch because the text is *coherent* —
+# reach the UI. Ethiopic (Amharic) is deliberately NOT listed: a legitimate Amharic
+# proper noun must not trip the guard; Thai/CJK/etc. are unambiguous drift here.
+_FOREIGN_SCRIPT_RANGES = (
+    (0x0E00, 0x0E7F),   # Thai
+    (0x4E00, 0x9FFF),   # CJK Unified Ideographs
+    (0x3040, 0x30FF),   # Hiragana + Katakana
+    (0xAC00, 0xD7A3),   # Hangul syllables
+    (0x0400, 0x04FF),   # Cyrillic
+    (0x0600, 0x06FF),   # Arabic
+    (0x0590, 0x05FF),   # Hebrew
+    (0x0900, 0x097F),   # Devanagari
+)
+_FOREIGN_SCRIPT_MAX = float(os.environ.get("NHDW_CHAT_FOREIGN_SCRIPT_MAX", "0.15"))
+
+
+def _foreign_script_ratio(text: str) -> float:
+    """Fraction of the answer's *letters* that fall in a never-legitimate script.
+    Punctuation/digits/spaces are ignored so a short answer isn't skewed."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return 0.0
+    foreign = sum(1 for ch in letters
+                  if any(lo <= ord(ch) <= hi for lo, hi in _FOREIGN_SCRIPT_RANGES))
+    return foreign / len(letters)
+
 
 def _sanitize_answer(raw: str | None) -> tuple[str, bool]:
     """Return (clean_text, trustworthy). trustworthy=False when the model's answer is
-    empty or shows chat-template / tool-response leakage — a degenerate, untrustworthy
-    generation that may embed a fabricated number. The caller then emits a safe fallback."""
+    empty, shows chat-template / tool-response leakage, or decodes into a wrong-script
+    language — all degenerate, untrustworthy generations (the last may be coherent and
+    embed a fabricated number). The caller then emits a safe fallback."""
     text = (raw or "").strip()
     if not text:
         return "", False
     if any(m in text for m in _DEGENERATE_MARKERS):
+        return "", False
+    if _foreign_script_ratio(text) > _FOREIGN_SCRIPT_MAX:
         return "", False
     return text, True
 
@@ -688,7 +794,7 @@ async def _drive_one_round(session: _Session, user: UserCtx) -> dict[str, Any]:
         session.tool_calls.append({"kind": tool_name, "args": args, "result": tool_result})
         session.messages.append(msg)
         session.messages.append({"role": "tool",
-                                  "content": json.dumps(tool_result, default=str)[:12000]})
+                                  "content": json.dumps(tool_result, default=str)[:TOOL_RESULT_CAP]})
         return await _drive_one_round(session, user)
 
     # SPA-executor: validate any scope-bearing argument server-side BEFORE
@@ -883,7 +989,7 @@ async def continue_(body: ContinueRequest = Body(...),
                                 "result": tool_result})
     # Feed the result back to the model.
     session.messages.append({"role": "tool",
-                              "content": json.dumps(tool_result, default=str)[:12000]})
+                              "content": json.dumps(tool_result, default=str)[:TOOL_RESULT_CAP]})
     if tool_name == "navigate_to_page" and session.pending_write is not None \
             and session.current_page == _EXPORT_PAGE:
         w, session.pending_write = session.pending_write, None

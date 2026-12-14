@@ -12,12 +12,12 @@ default:
 R-DEC:
   - "Top-stress regions right now?"
   - "Stockouts in the next 14 days?"
-  - "Show MNCH continuum"
+  - "Alert me when stockouts top 20% in Oromia"
   - "Which programmes missed HSTP-II targets?"
 
 R-RHB-OROMIA:
   - "Resource stress in Oromia this week"
-  - "Oromia stockouts in the next 14 days"
+  - "Alert me if Oromia stockouts pass 20%"
   - "Take me to disease surveillance for Oromia"
 
 R-PD-HIV:
@@ -28,7 +28,7 @@ R-PD-HIV:
 R-CONS-ANA:
   - "Compare HIV vs TB cascade attainment"
   - "Pull weekly cases for cholera, last 12wk"
-  - "Run a query: facility coverage by woreda"
+  - "Alert me when cholera alarm tops 60% in Amhara"
   - "Draft a SQL for stockout forecast next 30 days"
 
 R-STEW:

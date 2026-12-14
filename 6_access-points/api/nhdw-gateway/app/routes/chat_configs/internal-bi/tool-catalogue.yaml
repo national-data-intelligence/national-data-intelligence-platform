@@ -137,3 +137,28 @@ tools:
       properties:
         widget_id: {type: string}
       required: [widget_id]
+
+  - id: author_alert
+    tool_group: interact
+    description: >-
+      Create an alert subscription for the signed-in user over any supported METRIC
+      (disease outbreak probability, commodity stockout rate, months of supply, …).
+      The subscription notifies ONLY the signed-in user (by email) — you never set a
+      recipient. Translate the user's plain-language request into a rule using the
+      METRIC CATALOGUE appended below: pick the right `metric` key, map the places/
+      things they named to canonical `scope` values (e.g. region 'Oromia' → 'OR',
+      a commodity to its exact catalogue name), choose the comparator `op` and a
+      numeric `threshold` in the metric's units (probability/rate as a 0..1 fraction
+      — "20%" → 0.2; counts as a plain number). ALWAYS confirm the parsed rule with
+      the user in plain words and get their yes BEFORE calling this tool. On success
+      the tool returns the created subscription; tell the user it's set.
+    executor: gateway              # gateway validates vs the registry + creates in-process
+    parameters:
+      type: object
+      properties:
+        metric:    {type: string, description: "metric key from the catalogue (e.g. 'stockout_rate')"}
+        scope:     {type: object, description: "canonical scope values, e.g. {\"region\": \"OR\"}; omit a dim or use 'all' for no filter"}
+        op:        {type: string, enum: [">=", ">", "<=", "<"], description: "comparator; omit to use the metric's default"}
+        threshold: {type: number, description: "numeric threshold in the metric's units (probability/rate 0..1, counts as a plain number)"}
+        cadence:   {type: string, enum: [realtime, daily, weekly], description: "evaluation cadence; default realtime"}
+      required: [metric, threshold]
