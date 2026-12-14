@@ -15,6 +15,14 @@ fetcher path): subject=PRD, data_class=DC.STK, granularity=aggregate. The
 caller's role scope is pushed to OPA and the returned geography row_filter is
 AND-applied to the movement/run rows (region_id), exactly like the supply
 fetchers. Warehouses + facilities (fixed reference geography) are returned whole.
+
+PROFILE PLAN. The bi_supply CT marts hold one country's supply data (Zambian
+eLMIS). A country profile whose supply chain is not in those marts may carry its
+own plan as profile data, `<profile>/ct-plan.json` (same payload shape; for et-v3
+the EPSS plan built by bundle/scripts/build-et-ct-plan.py). When the active
+profile has one, it is served instead of the marts, after the SAME OPA gate, with
+the same coordinate masking and region scope. Its lines are not warehouse rows,
+so plan decisions (which snapshot the mart row) are off: canDecide is false.
 """
 from __future__ import annotations
 
@@ -28,8 +36,100 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path as PathParam, 
 
 from ..auth import UserCtx, get_user
 from .. import mart_attrs, masking, opa, ops_db, permissions, trino_client
+from . import profile as _profile
 
 router = APIRouter(prefix="/api/ct", tags=["ct"])
+
+_PROFILE_PLAN_FILE = "ct-plan.json"
+_profile_plan_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _profile_plan() -> tuple[str, dict] | None:
+    """The active profile's own CT plan, or None (then the marts are served)."""
+    key = _profile.active_key()
+    path = _profile._safe_join(_profile.PROFILE_DIR, key, _PROFILE_PLAN_FILE)
+    if not path.is_file():
+        return None
+    mtime = path.stat().st_mtime
+    hit = _profile_plan_cache.get(key)
+    if not hit or hit[0] != mtime:
+        _profile_plan_cache[key] = (mtime, json.loads(path.read_text(encoding="utf-8")))
+    return key, _profile_plan_cache[key][1]
+
+
+def _scope_region_names(key: str, geo: list[str]) -> set[str]:
+    """Map a caller's geography scope (region code, id or name) to the region names
+    the profile plan uses. Unknown scope values match nothing (fail closed)."""
+    wanted = {str(g).strip().lower() for g in geo}
+    names: set[str] = set()
+    for r in (_profile._read_reference(key).get("regions") or []):
+        keys = {str(r.get(k) or "").strip().lower() for k in ("code", "id", "name", "geo_name")}
+        if keys & wanted and r.get("geo_name"):
+            names.add(r["geo_name"])
+    return names
+
+
+async def _serve_profile_plan(key: str, plan: dict, user: UserCtx, decision, node_colclass,
+                              geo: list[str], period: str | None, t0: float) -> dict:
+    nodes = [dict(n) for n in plan.get("nodes") or []]
+    warehouses = [dict(w) for w in plan.get("warehouses") or []]
+    movements = [dict(m) for m in plan.get("movements") or []]
+    runs = [dict(r) for r in plan.get("vehicleRuns") or []]
+    if geo:
+        names = _scope_region_names(key, geo)
+        nodes = [n for n in nodes if n.get("region") in names]
+        ids = {n["id"] for n in nodes}
+        movements = [m for m in movements if m.get("toId") in ids]
+        hubs = {m.get("fromId") for m in movements}
+        warehouses = [w for w in warehouses if w["id"] in hubs]
+        kept = []
+        for r in runs:
+            stops = [s for s in r.get("stops") or [] if s.get("nodeId") in ids]
+            if stops:
+                kept.append({**r, "stops": stops, "path": None})   # path redrawn client-side
+        runs = kept
+    if decision.masked_columns:
+        nodes, _ = masking.apply_masking(nodes, node_colclass, decision.masked_columns)
+        if {"lat", "lng"} & set(decision.masked_columns):
+            runs = [{**r, "path": None} for r in runs]                # exact vertices would unmask
+    for m in movements:
+        m["decision"] = None
+
+    periods = plan.get("periods") or []
+    current = period if period and any(p.get("id") == period for p in periods) \
+        else plan.get("currentPeriod")
+    region_names = sorted({n["region"] for n in nodes if n.get("region")})
+    selected = plan.get("selectedId")
+    if selected not in {m["id"] for m in movements}:
+        cur = [m for m in movements if m.get("period") == current]
+        selected = max(cur, key=lambda m: (bool(m.get("planned")), m.get("priority") or 0,
+                                           m.get("units") or 0, m["id"]))["id"] if cur else None
+
+    await ops_db.log_gateway_query(
+        user=user, method="GET", path="/api/ct/plan",
+        mart_scope=[f"profile:{key}/{_PROFILE_PLAN_FILE}"],
+        filters={"geography": geo} if geo else {},
+        row_count=len(movements), byte_count=None,
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        http_status=200, policy_decision="allow")
+    return {
+        "regions": [r for r in plan.get("regions") or [] if r.get("name") in region_names],
+        "regionNames": region_names,
+        "periods": periods,
+        "currentPeriod": current,
+        "commodities": plan.get("commodities") or [],
+        "warehouses": warehouses,
+        "nodes": nodes,
+        "movements": movements,
+        "vehicleRuns": runs,
+        "selectedId": selected,
+        "periodStats": plan.get("periodStats") or [],
+        "summary": plan.get("summary"),
+        "baseline": plan.get("baseline"),
+        "canDecide": False,
+        "kpis": [],
+        "source": plan.get("source") or {"kind": "profile_demo_plan", "profile": key},
+    }
 
 _SCHEMA = "marts.bi_supply"
 _BARE_SCHEMA = _SCHEMA.split(".", 1)[1]
@@ -339,6 +439,11 @@ async def ct_plan(period: str | None = Query(None, description="planning period 
 
     geo = decision.row_filter.get("geography") or []
     geo_clause = f" WHERE region_id IN {_sql_in(geo)}" if geo else ""
+
+    prof = _profile_plan()
+    if prof is not None:
+        return await _serve_profile_plan(prof[0], prof[1], user, decision, node_colclass,
+                                         geo, period, t0)
 
     try:
         stats_rows = (await trino_client.query(

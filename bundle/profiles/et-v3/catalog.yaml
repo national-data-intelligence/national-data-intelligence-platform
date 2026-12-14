@@ -10,15 +10,13 @@
 # learns why a widget is missing instead of assuming it broke.
 disable:
   # ── PAGES ────────────────────────────────────────────────────────────────
-  page:
-    - id: internal-bi/control-tower
-      why: >-
-        The Control Tower / PCT page reads the Zambian eLMIS supply marts
-        (mart_pct_demand_month -> mart_pct_forecast, incl. the elmis
-        consumption forecast). eLMIS is Zambia's supply system; Ethiopia's
-        supply story is the Resource page on HCMIS. Under et-v3 this page would
-        render Zambian supply data, so it is off here -- symmetric to zm-v1
-        disabling the Ethiopian-only pages (overview/disease/service/resource).
+  # internal-bi/control-tower is ON for et-v3. The bi_supply CT marts are Zambian
+  # eLMIS, so this profile carries its own plan, ct-plan.json: the EPSS operational
+  # plan (17 EPSS hubs, named facilities snapped to their real towns, every point
+  # inside its region), built by bundle/scripts/build-et-ct-plan.py. The gateway's
+  # /api/ct/plan serves it in place of the marts for this profile, behind the same
+  # OPA gate. Its stock-health rings read "no data" (those KPIs exist only in the
+  # Zambian marts) and plan decisions are off (they snapshot mart rows).
   widget:
     - id: pub-zm-kpi
       why: Zambia eLMIS supply KPI fetcher; Ethiopia's public story is DHIS2 coverage.
