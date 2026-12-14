@@ -21,8 +21,10 @@ PLAN = {
     "commodities": [{"key": "c1"}],
     "warehouses": [{"id": "w-ada", "name": "EPSS Adama Hub", "lat": 8.54, "lng": 39.27},
                    {"id": "w-mek", "name": "EPSS Mekelle Hub", "lat": 13.49, "lng": 39.47}],
-    "nodes": [{"id": "n1", "name": "Adama Hospital", "region": "Oromia", "lat": 8.55, "lng": 39.28},
-              {"id": "n2", "name": "Ayder Hospital", "region": "Tigray", "lat": 13.50, "lng": 39.48}],
+    "nodes": [{"id": "n1", "name": "Adama Hospital", "region": "Oromia", "regionId": "OR", "lat": 8.55, "lng": 39.28},
+              {"id": "n2", "name": "Ayder Hospital", "region": "Tigray", "regionId": "TI", "lat": 13.50, "lng": 39.48}],
+    "kpis": [{"regionId": "OR", "kpi": "osa_s8", "category": "c1", "month": "2026-06", "numerator": 8, "denominator": 10, "target": 90},
+             {"regionId": "TI", "kpi": "osa_s8", "category": "c1", "month": "2026-06", "numerator": 6, "denominator": 10, "target": 90}],
     "movements": [{"id": "m1", "period": "2025-M11", "fromId": "w-ada", "toId": "n1", "planned": True, "priority": 5, "units": 10},
                   {"id": "m2", "period": "2025-M11", "fromId": "w-mek", "toId": "n2", "planned": True, "priority": 9, "units": 10}],
     "vehicleRuns": [{"id": "r1", "originHubId": "w-ada", "stops": [{"nodeId": "n1", "seq": 1}],
@@ -85,7 +87,7 @@ def _run(monkeypatch, **dec):
 def test_serves_profile_plan_without_marts(env, monkeypatch):
     out = _run(monkeypatch)
     assert {n["id"] for n in out["nodes"]} == {"n1", "n2"}
-    assert out["canDecide"] is False and out["kpis"] == []
+    assert out["canDecide"] is False and len(out["kpis"]) == 2
     assert out["selectedId"] == "m2"
     assert env and env[-1]["mart_scope"] == ["profile:et-v3/ct-plan.json"]
     for r in out["vehicleRuns"]:
@@ -100,11 +102,13 @@ def test_region_scope_filters_everything(env, monkeypatch):
     assert [w["id"] for w in out["warehouses"]] == ["w-ada"]
     assert [r["id"] for r in out["vehicleRuns"]] == ["r1"] and out["vehicleRuns"][0]["path"] is None
     assert out["selectedId"] == "m1" and out["regionNames"] == ["Oromia"]
+    assert [k["regionId"] for k in out["kpis"]] == ["OR"]
 
 
 def test_unknown_scope_fails_closed(env, monkeypatch):
     out = _run(monkeypatch, geo=["NOPE"])
     assert out["nodes"] == [] and out["movements"] == [] and out["vehicleRuns"] == []
+    assert out["kpis"] == []
 
 
 def test_denied_caller_gets_403(env, monkeypatch):

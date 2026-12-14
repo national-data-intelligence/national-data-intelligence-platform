@@ -22,7 +22,9 @@ own plan as profile data, `<profile>/ct-plan.json` (same payload shape; for et-v
 the EPSS plan built by bundle/scripts/build-et-ct-plan.py). When the active
 profile has one, it is served instead of the marts, after the SAME OPA gate, with
 the same coordinate masking and region scope. Its lines are not warehouse rows,
-so plan decisions (which snapshot the mart row) are off: canDecide is false.
+so plan decisions (which snapshot the mart row) are off: canDecide is false. The
+stock-health KPIs come from the plan file too (computed from its own lines by the
+build script), scoped to the caller's regions like everything else.
 """
 from __future__ import annotations
 
@@ -75,8 +77,11 @@ async def _serve_profile_plan(key: str, plan: dict, user: UserCtx, decision, nod
     warehouses = [dict(w) for w in plan.get("warehouses") or []]
     movements = [dict(m) for m in plan.get("movements") or []]
     runs = [dict(r) for r in plan.get("vehicleRuns") or []]
+    kpis = [dict(k) for k in plan.get("kpis") or []]
     if geo:
         names = _scope_region_names(key, geo)
+        codes = {n.get("regionId") for n in nodes if n.get("region") in names} - {None}
+        kpis = [k for k in kpis if k.get("regionId") in codes]
         nodes = [n for n in nodes if n.get("region") in names]
         ids = {n["id"] for n in nodes}
         movements = [m for m in movements if m.get("toId") in ids]
@@ -127,7 +132,7 @@ async def _serve_profile_plan(key: str, plan: dict, user: UserCtx, decision, nod
         "summary": plan.get("summary"),
         "baseline": plan.get("baseline"),
         "canDecide": False,
-        "kpis": [],
+        "kpis": kpis,
         "source": plan.get("source") or {"kind": "profile_demo_plan", "profile": key},
     }
 

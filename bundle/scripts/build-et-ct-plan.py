@@ -175,6 +175,154 @@ def town_for(name: str) -> str | None:
     return None
 
 
+# The plan's six months end where HCMIS ends (as_of 2026-06-30, the Resource and
+# Overview pages' latest month), so every page of the dashboard shows the same "now".
+PLAN_MONTHS = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]
+EOP_MONTHS, MAX_MONTHS = 0.5, 3.0          # emergency order point / max (pct_kpi_definitions)
+DAYS = 30
+
+
+def align_periods(plan) -> None:
+    old = [p["id"] for p in plan["periods"]]
+    if len(old) != len(PLAN_MONTHS):
+        raise SystemExit(f"expected {len(PLAN_MONTHS)} periods, got {len(old)}")
+    pid = {o: f"{m[:4]}-M{m[5:]}" for o, m in zip(old, PLAN_MONTHS)}
+    tok = {o[-2:]: m[5:] for o, m in zip(old, PLAN_MONTHS)}        # "06" -> "01" in run ids
+    label = {o: __import__("datetime").date(int(m[:4]), int(m[5:]), 1).strftime("%B %Y")
+             for o, m in zip(old, PLAN_MONTHS)}
+
+    def run_id(rid):
+        m = re.match(r"^([A-Z]+)-(\d\d)-(\d\d)$", rid or "")
+        return f"{m.group(1)}-{tok.get(m.group(2), m.group(2))}-{m.group(3)}" if m else rid
+
+    for p in plan["periods"]:
+        p["label"] = label[p["id"]]
+        p["id"] = pid[p["id"]]
+    plan["currentPeriod"] = pid[plan["currentPeriod"]]
+    for s in plan.get("periodStats") or []:
+        s["label"] = label.get(s["period"], s.get("label"))
+        s["period"] = pid.get(s["period"], s["period"])
+    if plan.get("summary"):
+        plan["summary"]["period"] = pid.get(plan["summary"]["period"], plan["summary"]["period"])
+    for r in plan["vehicleRuns"]:
+        r["period"] = pid[r["period"]]
+        r["id"] = run_id(r["id"])
+    for m in plan["movements"]:
+        m["period"] = pid[m["period"]]
+        m["vehicleRunId"] = run_id(m.get("vehicleRunId"))
+
+
+def add_region_codes(plan, admin1_path) -> None:
+    """node.regionId = the profile's region code (OR, AM, ...): the KPI cards map a
+    region filter to its code, and region-scoped users are scoped by code."""
+    from pathlib import Path
+    ref = json.load(open(Path(admin1_path).parent.parent / "reference.json", encoding="utf-8"))
+    code = {r["geo_name"]: r["code"] for r in ref["regions"]}
+    for n in plan["nodes"]:
+        n["regionId"] = code.get(n["region"])
+    plan["_regionCodes"] = code
+
+
+# Facility stock relative to its region's HCMIS months of stock: a deterministic
+# log-normal factor per facility x commodity (median FACTOR_MEDIAN, spread FACTOR_SIGMA),
+# nudged by facility tier (hospitals hold more buffer than health posts/centres).
+FACTOR_MEDIAN, FACTOR_SIGMA = 0.75, 0.75
+TIER = {"Referral Hospital": 1.2, "General Hospital": 1.1, "Primary Hospital": 1.0,
+        "Health Center": 0.9, "Health Post": 0.8}
+
+
+def _std_normal(key: str) -> float:
+    h = int(hashlib.sha1(key.encode()).hexdigest(), 16)
+    u1 = ((h % 1_000_003) + 1) / 1_000_004
+    u2 = (((h // 1_000_003) % 1_000_003) + 1) / 1_000_004
+    return math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)
+
+
+def remodel_opening_stock(plan, admin1_path) -> None:
+    """The generator's openings are a fraction of a month for nearly every line, which
+    makes every stock KPI read like a collapse. Re-model each line's OPENING stock from
+    the region's HCMIS months of stock for that commodity and month (the figure the
+    Resource page shows), times a per-facility factor. Demand (signal), the shipment
+    (inbound / units) and the runs are untouched, so routing, fill and capacity hold;
+    the derived stock fields are recomputed from the new opening."""
+    from pathlib import Path
+    src = json.load(open(Path(admin1_path).parent.parent / "ct-plan-hcmis-mos.json", encoding="utf-8"))["mos"]
+    nodes = {n["id"]: n for n in plan["nodes"]}
+    for m in plan["movements"]:
+        amc = m.get("amc") or 0
+        n = nodes.get(m["toId"]) or {}
+        rid, mon = n.get("regionId"), m["period"][:4] + "-" + m["period"][-2:]
+        reg = src.get(rid) or {}
+        mos = (reg.get(m["drugShort"]) or {}).get(mon)
+        if mos is None:                                   # commodity absent in HCMIS: region mean
+            vals = [c[mon] for c in reg.values() if mon in c]
+            mos = sum(vals) / len(vals) if vals else 3.0
+        f = FACTOR_MEDIAN * math.exp(FACTOR_SIGMA * _std_normal(f"{m['toId']}:{m['drugShort']}:{mon}"))
+        f *= TIER.get(n.get("type"), 1.0)
+        w = m["why"]
+        opening = round(amc * mos * f)
+        w["opening"] = opening
+        w["prePlan"] = opening + w["signal"]
+        w["postPlan"] = w["prePlan"] + w["inbound"]
+        if amc:
+            m["mos"] = round(opening / amc, 2)
+            m["daysToStockout"] = min(round(DAYS * opening / amc), 365)
+
+
+def add_stock_health(plan) -> None:
+    """At-risk lines and the four stock-health KPIs, from the plan's own lines, using the
+    pct_kpi_definitions contracts and the HCMIS stockout-days method.
+
+    Per facility-product line: demand = -signal (this month's consumption), opening =
+    stock at the start, period-end stock = prePlan = opening - demand.
+      at risk          opening < EOP x amc (under ~15 days; below the emergency order point)
+      osa_s8           period-end stock > 0 (per facility x commodity category)
+      stockout_exposure  line had stockout days > 0
+      stockout_days_rate days_out = DAYS x unmet / demand  (HCMIS: days x (requested-issued)/requested)
+      mos_band         period-end MOS in [EOP, MAX]  (within_policy)
+    """
+    nodes = {n["id"]: n for n in plan["nodes"]}
+    for m in plan["movements"]:
+        amc = m.get("amc") or 0
+        m["atRisk"] = bool(amc) and m["why"]["opening"] < EOP_MONTHS * amc
+    rows: dict[tuple, list[float]] = {}
+
+    def add(key, num, den):
+        acc = rows.setdefault(key, [0.0, 0.0])
+        acc[0] += num
+        acc[1] += den
+
+    for m in plan["movements"]:
+        n = nodes.get(m["toId"])
+        rid = n and n.get("regionId")
+        if not rid:
+            continue
+        w, amc = m["why"], m.get("amc") or 0
+        demand = max(-w["signal"], 0)
+        end = w["prePlan"]
+        unmet = max(demand - w["opening"], 0)
+        days_out = DAYS * unmet / demand if demand else 0.0
+        mon = m["period"][:4] + "-" + m["period"][-2:]
+        add((rid, "osa_s8", m["drugShort"], mon), 1 if end > 0 else 0, 1)
+        add((rid, "stockout_exposure", "", mon), 1 if days_out > 0 else 0, 1)
+        add((rid, "stockout_days_rate", "", mon), min(days_out, DAYS), DAYS)
+        if amc > 0:
+            add((rid, "mos_band", "within_policy", mon), 1 if EOP_MONTHS <= end / amc <= MAX_MONTHS else 0, 1)
+    # Latest month and the one before, as the mart route returns (the cards' delta is
+    # month-on-month: they compare the last and first month they are given).
+    keep = set(sorted({mon for (_, _, _, mon) in rows})[-2:])
+    plan["kpis"] = [{"regionId": rid, "kpi": k, "category": c, "month": mon,
+                     "numerator": round(nd[0], 1), "denominator": round(nd[1], 1),
+                     "target": 90.0 if k == "osa_s8" else None}
+                    for (rid, k, c, mon), nd in sorted(rows.items()) if mon in keep]
+
+    cur = plan["currentPeriod"]
+    risk = [m for m in plan["movements"] if m["period"] == cur and m["atRisk"]]
+    if plan.get("summary"):
+        plan["summary"]["atRiskFacilities"] = len({m["toId"] for m in risk})
+        plan["summary"]["uncoveredNeeds"] = sum(1 for m in risk if not m.get("planned"))
+
+
 def main(raw_path, admin1_path, out_path) -> None:
     plan = json.load(open(raw_path, encoding="utf-8"))
     gj = json.load(open(admin1_path, encoding="utf-8"))
@@ -291,6 +439,11 @@ def main(raw_path, admin1_path, out_path) -> None:
         b = plan["baseline"]
         b["optimizedKm"], b["baselineKm"], b["kmSaved"] = opt, opt + saved, saved
         b["kmSavedPct"] = round(100 * saved / (opt + saved)) if opt + saved else 0
+
+    align_periods(plan)
+    add_region_codes(plan, admin1_path)
+    remodel_opening_stock(plan, admin1_path)
+    add_stock_health(plan)
 
     # Integrity: every node and path point inside Ethiopia's regions; nothing at sea.
     outside = [n["name"] for n in plan["nodes"] if region_of(n["lat"], n["lng"], regions) is None]
