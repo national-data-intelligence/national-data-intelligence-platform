@@ -225,6 +225,34 @@ def main(raw_path, admin1_path, out_path) -> None:
         pulled += 1
 
     nodes = {n["id"]: n for n in plan["nodes"]}
+
+    def tour_km(order, hub_pt):
+        seq = [hub_pt] + [(nodes[s["nodeId"]]["lat"], nodes[s["nodeId"]]["lng"]) for s in order] + [hub_pt]
+        return sum(km(seq[i], seq[i + 1]) for i in range(len(seq) - 1))
+
+    # Sequence each run's stops the way a dispatcher would: nearest stop next, then
+    # 2-opt to remove crossings. The generator's order zig-zagged across the region.
+    for r in plan["vehicleRuns"]:
+        hub = wh[r["originHubId"]]
+        hp = (hub["lat"], hub["lng"])
+        left, order, cur = list(r["stops"]), [], hp
+        while left:
+            nxt = min(left, key=lambda s: km(cur, (nodes[s["nodeId"]]["lat"], nodes[s["nodeId"]]["lng"])))
+            order.append(nxt)
+            left.remove(nxt)
+            cur = (nodes[nxt["nodeId"]]["lat"], nodes[nxt["nodeId"]]["lng"])
+        improved = True
+        while improved:
+            improved = False
+            for i in range(len(order) - 1):
+                for j in range(i + 1, len(order)):
+                    cand = order[:i] + order[i:j + 1][::-1] + order[j + 1:]
+                    if tour_km(cand, hp) + 1e-6 < tour_km(order, hp):
+                        order, improved = cand, True
+        for i, s in enumerate(order, 1):
+            s["seq"] = i
+        r["stops"] = order
+
     for r in plan["vehicleRuns"]:
         hub = wh[r["originHubId"]]
         pts = [(hub["lat"], hub["lng"])]
@@ -239,10 +267,30 @@ def main(raw_path, admin1_path, out_path) -> None:
         r["totalRoadKm"] = cum + back
         pts.append(pts[0])
         r["path"] = [[round(p[1], 4), round(p[0], 4)] for p in pts]
+    def road(a, b) -> int:
+        return round(km((a["lat"], a["lng"]), (b["lat"], b["lng"])) * ROAD_FACTOR)
+
     for m in plan["movements"]:
         a, b = wh.get(m["fromId"]), nodes.get(m["toId"])
         if a and b:
-            m["laneKm"] = round(km((a["lat"], a["lng"]), (b["lat"], b["lng"])) * ROAD_FACTOR)
+            m["laneKm"] = road(a, b)
+        base = wh.get(m.get("baselineHubId") or "")
+        if base and b:
+            m["baselineKm"] = road(base, b)
+
+    # "Km saved" = one dedicated out-and-back trip per stop, minus the shared route.
+    for r in plan["vehicleRuns"]:
+        hub = wh[r["originHubId"]]
+        naive = sum(2 * road(hub, nodes[s["nodeId"]]) for s in r["stops"])
+        r["kmSavedVsBaseline"] = max(naive - r["totalRoadKm"], 0)
+    cur = plan.get("currentPeriod")
+    cur_runs = [r for r in plan["vehicleRuns"] if r.get("period") == cur]
+    if plan.get("baseline") and cur_runs:
+        opt = sum(r["totalRoadKm"] for r in cur_runs)
+        saved = sum(r["kmSavedVsBaseline"] for r in cur_runs)
+        b = plan["baseline"]
+        b["optimizedKm"], b["baselineKm"], b["kmSaved"] = opt, opt + saved, saved
+        b["kmSavedPct"] = round(100 * saved / (opt + saved)) if opt + saved else 0
 
     # Integrity: every node and path point inside Ethiopia's regions; nothing at sea.
     outside = [n["name"] for n in plan["nodes"] if region_of(n["lat"], n["lng"], regions) is None]
